@@ -1,0 +1,48 @@
+[project]
+name = "ezmvm"
+version = "0.1.0"
+description = "EZ Music Video Maker: assemble fan music videos from a song and clips, with beat-synced transitions."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "imageio-ffmpeg>=0.5",   # ships a static FFmpeg binary, so nothing to install by hand
+    "tomli>=2.0; python_version < '3.11'",
+    "tomli-w>=1.0",
+]
+
+[project.optional-dependencies]
+gui = ["PySide6>=6.6"]
+librosa = ["librosa>=0.10"]
+
+[project.scripts]
+ezmvm = "ezmvm.cli:main"
+
+[project.gui-scripts]
+ezmvm-gui = "ezmvm.gui.app:main"
+
+# --- Built-in plugins register through the same entry points third-party plugins use. ---
+[project.entry-points."ezmvm.transitions"]
+builtin = "ezmvm.builtin.transitions:register"
+
+[project.entry-points."ezmvm.beat_detectors"]
+builtin = "ezmvm.builtin.beats:register"
+
+[project.entry-points."ezmvm.sequencers"]
+builtin = "ezmvm.builtin.sequencers:register"
+
+[project.entry-points."ezmvm.overlays"]
+builtin = "ezmvm.builtin.overlays:register"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ezmvm"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

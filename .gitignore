@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+# render outputs and scratch
+*.mp4
+!examples/**/*.mp4
+.ezmvm-work/

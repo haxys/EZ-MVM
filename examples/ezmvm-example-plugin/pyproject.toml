@@ -1,0 +1,17 @@
+[project]
+name = "ezmvm-example-plugin"
+version = "0.1.0"
+description = "Example third-party plugin for EZ Music Video Maker."
+requires-python = ">=3.10"
+dependencies = ["ezmvm"]
+
+# This is the whole integration: EZ-MVM discovers plugins through these entry points.
+[project.entry-points."ezmvm.transitions"]
+blinds = "ezmvm_example_plugin:Blinds"
+
+[project.entry-points."ezmvm.overlays"]
+cinema_bars = "ezmvm_example_plugin:CinemaBars"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

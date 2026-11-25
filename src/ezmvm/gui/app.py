@@ -1,0 +1,499 @@
+"""PySide6 front end. It only edits a `Project` and hands it to the same Renderer the CLI uses."""
+
+from __future__ import annotations
+
+import copy
+import logging
+import sys
+import threading
+from pathlib import Path
+
+try:
+    from PySide6.QtCore import QObject, Qt, QThread, Signal
+    from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox,
+                                   QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
+                                   QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit,
+                                   QProgressBar, QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
+except ImportError as exc:  # pragma: no cover
+    raise SystemExit("The GUI needs PySide6. Re-run the install script, or: uv sync --extra gui") from exc
+
+from ezmvm.config import (AudioSettings, Clip, CreditsSettings, IntroSettings, OverlaySpec, Project)
+from ezmvm.media import Cancelled
+from ezmvm.plugins import default_registry
+
+VIDEO_FILTER = "Video (*.mp4 *.mkv *.mov *.webm *.avi *.m4v);;All files (*)"
+AUDIO_FILTER = "Audio (*.mp3 *.wav *.flac *.ogg *.m4a *.aac *.opus);;All files (*)"
+IMAGE_FILTER = "Images (*.png *.webp *.jpg *.jpeg);;All files (*)"
+PROJECT_FILTER = "EZ-MVM project (*.toml)"
+RESOLUTIONS = {"1080p (1920x1080)": (1920, 1080), "720p (1280x720)": (1280, 720),
+               "4K (3840x2160)": (3840, 2160), "Vertical 1080x1920": (1080, 1920),
+               "Square 1080x1080": (1080, 1080)}
+POSITIONS = ["bottom-right", "bottom-left", "top-right", "top-left", "center"]
+
+
+class FilePicker(QWidget):
+    def __init__(self, caption: str, file_filter: str, save: bool = False) -> None:
+        super().__init__()
+        self.caption, self.file_filter, self.save = caption, file_filter, save
+        self.edit = QLineEdit()
+        btn = QPushButton("Browse…")
+        btn.clicked.connect(self._browse)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.edit, 1)
+        lay.addWidget(btn)
+
+    def _browse(self) -> None:
+        dlg = QFileDialog.getSaveFileName if self.save else QFileDialog.getOpenFileName
+        path, _ = dlg(self, self.caption, self.edit.text(), self.file_filter)
+        if path:
+            self.edit.setText(path)
+
+    def text(self) -> str:
+        return self.edit.text().strip()
+
+    def setText(self, value: str) -> None:
+        self.edit.setText(value)
+
+
+class RenderWorker(QObject):
+    progress = Signal(float, str)
+    finished = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, project: Project) -> None:
+        super().__init__()
+        self.project = project
+        self.cancel = threading.Event()
+
+    def run(self) -> None:
+        from ezmvm.render import Renderer
+        try:
+            out = Renderer(self.project, on_progress=lambda p: self.progress.emit(p.fraction, p.stage),
+                           cancel=self.cancel).render()
+            self.finished.emit(str(out))
+        except Cancelled:
+            self.failed.emit("Render cancelled.")
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class LogHandler(logging.Handler, QObject):
+    message = Signal(str)
+
+    def __init__(self) -> None:
+        logging.Handler.__init__(self)
+        QObject.__init__(self)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.message.emit(self.format(record))
+
+
+class MainWindow(QMainWindow):
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWindowTitle("EZ Music Video Maker")
+        self.resize(820, 720)
+        self.registry = default_registry()
+        self.project_path: Path | None = None
+        self.base_dir = Path.cwd()
+        self._thread: QThread | None = None
+        self._worker: RenderWorker | None = None
+
+        tabs = QTabWidget()
+        tabs.addTab(self._build_media_tab(), "Music && clips")
+        tabs.addTab(self._build_edit_tab(), "Beats && transitions")
+        tabs.addTab(self._build_extras_tab(), "Intro, watermark, credits")
+        tabs.addTab(self._build_output_tab(), "Output")
+
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 1000)
+        self.status = QLabel("Ready.")
+        self.log_view = QPlainTextEdit(readOnly=True)
+        self.log_view.setMaximumBlockCount(500)
+        self.log_view.setFixedHeight(110)
+
+        open_btn, save_btn = QPushButton("Open project…"), QPushButton("Save project…")
+        open_btn.clicked.connect(self.open_project)
+        save_btn.clicked.connect(self.save_project)
+        self.analyse_btn = QPushButton("Detect beats")
+        self.analyse_btn.clicked.connect(self.analyse)
+        self.render_btn = QPushButton("Render video")
+        self.render_btn.setDefault(True)
+        self.render_btn.clicked.connect(self.start_render)
+        self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn.setEnabled(False)
+        self.cancel_btn.clicked.connect(self.cancel_render)
+
+        buttons = QHBoxLayout()
+        for b in (open_btn, save_btn):
+            buttons.addWidget(b)
+        buttons.addStretch(1)
+        for b in (self.analyse_btn, self.render_btn, self.cancel_btn):
+            buttons.addWidget(b)
+
+        root = QWidget()
+        lay = QVBoxLayout(root)
+        lay.addWidget(tabs, 1)
+        lay.addLayout(buttons)
+        lay.addWidget(self.progress)
+        lay.addWidget(self.status)
+        lay.addWidget(self.log_view)
+        self.setCentralWidget(root)
+
+        self._log_handler = LogHandler()
+        self._log_handler.setFormatter(logging.Formatter("%(message)s"))
+        self._log_handler.message.connect(self.log_view.appendPlainText)
+        logging.getLogger("ezmvm").addHandler(self._log_handler)
+        logging.getLogger("ezmvm").setLevel(logging.INFO)
+        for err in self.registry.load_errors:
+            self.log_view.appendPlainText(f"warning: {err}")
+
+        self.load_into_widgets(Project())
+
+    # ------------------------------------------------------------------ tabs
+    def _build_media_tab(self) -> QWidget:
+        w = QWidget()
+        form = QFormLayout()
+        self.audio_pick = FilePicker("Choose song", AUDIO_FILTER)
+        self.audio_start = self._seconds()
+        self.audio_end = self._seconds(special="to the end")
+        form.addRow("Song", self.audio_pick)
+        form.addRow("Start at", self.audio_start)
+        form.addRow("End at", self.audio_end)
+
+        self.clip_list = QListWidget()
+        self.clip_list.setDragDropMode(QAbstractItemView.InternalMove)
+        self.clip_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        add, rm = QPushButton("Add clips…"), QPushButton("Remove")
+        add.clicked.connect(self._add_clips)
+        rm.clicked.connect(lambda: [self.clip_list.takeItem(self.clip_list.row(i))
+                                    for i in self.clip_list.selectedItems()])
+        row = QHBoxLayout()
+        row.addWidget(add)
+        row.addWidget(rm)
+        row.addStretch(1)
+        row.addWidget(QLabel("Drag to reorder."))
+
+        lay = QVBoxLayout(w)
+        lay.addLayout(form)
+        lay.addWidget(QLabel("Video clips"))
+        lay.addWidget(self.clip_list, 1)
+        lay.addLayout(row)
+        return w
+
+    def _build_edit_tab(self) -> QWidget:
+        w = QWidget()
+        beats = QGroupBox("Beat sync")
+        f = QFormLayout(beats)
+        self.detector = QComboBox()
+        for name, desc in self.registry.describe("beat_detectors"):
+            self.detector.addItem(name, name)
+            self.detector.setItemData(self.detector.count() - 1, desc, Qt.ToolTipRole)
+        self.every = QSpinBox(minimum=1, maximum=64)
+        self.min_shot = QDoubleSpinBox(minimum=0.1, maximum=30, singleStep=0.25, suffix=" s")
+        self.bpm_label = QLabel("Not analysed yet.")
+        f.addRow("Detector", self.detector)
+        f.addRow("Cut every", self.every)
+        f.addRow("Shortest shot", self.min_shot)
+        f.addRow("Tempo", self.bpm_label)
+
+        trans = QGroupBox("Transitions (tick the ones to use)")
+        t = QVBoxLayout(trans)
+        self.trans_list = QListWidget()
+        for name, desc in self.registry.describe("transitions"):
+            item = QListWidgetItem(f"{name}  ·  {desc}")
+            item.setData(Qt.UserRole, name)
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Unchecked)
+            self.trans_list.addItem(item)
+        tf = QFormLayout()
+        self.trans_mode = QComboBox()
+        self.trans_mode.addItems(["cycle", "random"])
+        self.trans_dur = QDoubleSpinBox(minimum=0.05, maximum=5, singleStep=0.05, suffix=" s")
+        self.sequencer = QComboBox()
+        for name, desc in self.registry.describe("sequencers"):
+            self.sequencer.addItem(f"{name}: {desc}", name)
+        tf.addRow("Order", self.trans_mode)
+        tf.addRow("Length", self.trans_dur)
+        tf.addRow("Clip order", self.sequencer)
+        t.addWidget(self.trans_list, 1)
+        t.addLayout(tf)
+
+        lay = QVBoxLayout(w)
+        lay.addWidget(beats)
+        lay.addWidget(trans, 1)
+        return w
+
+    def _build_extras_tab(self) -> QWidget:
+        w = QWidget()
+        self.intro_box = QGroupBox("Intro clip (played before every video)", checkable=True)
+        f = QFormLayout(self.intro_box)
+        self.intro_pick = FilePicker("Choose intro clip", VIDEO_FILTER)
+        f.addRow("Clip", self.intro_pick)
+
+        self.wm_box = QGroupBox("Watermark", checkable=True)
+        f = QFormLayout(self.wm_box)
+        self.wm_pick = FilePicker("Choose watermark image", IMAGE_FILTER)
+        self.wm_pos = QComboBox()
+        self.wm_pos.addItems(POSITIONS)
+        self.wm_opacity = QDoubleSpinBox(minimum=0.05, maximum=1, singleStep=0.05)
+        self.wm_scale = QDoubleSpinBox(minimum=0.02, maximum=1, singleStep=0.01)
+        f.addRow("Image", self.wm_pick)
+        f.addRow("Position", self.wm_pos)
+        f.addRow("Opacity", self.wm_opacity)
+        f.addRow("Width (fraction of video)", self.wm_scale)
+
+        self.credits_box = QGroupBox("Credits (end card)", checkable=True)
+        f = QFormLayout(self.credits_box)
+        self.credits_text = QPlainTextEdit(placeholderText="One credit per line, e.g.\nSong: Artist - Title")
+        self.credits_dur = QDoubleSpinBox(minimum=1, maximum=60, suffix=" s")
+        self.credits_size = QSpinBox(minimum=8, maximum=300)
+        f.addRow("Lines", self.credits_text)
+        f.addRow("Duration", self.credits_dur)
+        f.addRow("Font size", self.credits_size)
+
+        lay = QVBoxLayout(w)
+        for box in (self.intro_box, self.wm_box, self.credits_box):
+            lay.addWidget(box)
+        lay.addStretch(1)
+        return w
+
+    def _build_output_tab(self) -> QWidget:
+        w = QWidget()
+        f = QFormLayout(w)
+        self.out_pick = FilePicker("Save video as", "MP4 video (*.mp4)", save=True)
+        self.resolution = QComboBox()
+        self.resolution.addItems(RESOLUTIONS)
+        self.fps = QComboBox()
+        self.fps.addItems(["24", "25", "30", "50", "60"])
+        self.fit = QComboBox()
+        self.fit.addItem("Crop to fill the frame", "crop")
+        self.fit.addItem("Letterbox (keep whole image)", "pad")
+        self.crf = QSpinBox(minimum=0, maximum=51, toolTip="Lower is better quality and bigger files.")
+        self.fade_out = self._seconds()
+        f.addRow("Save to", self.out_pick)
+        f.addRow("Resolution", self.resolution)
+        f.addRow("Frame rate", self.fps)
+        f.addRow("Framing", self.fit)
+        f.addRow("Quality (CRF)", self.crf)
+        f.addRow("Music fade-out", self.fade_out)
+        return w
+
+    @staticmethod
+    def _seconds(special: str | None = None) -> QDoubleSpinBox:
+        s = QDoubleSpinBox(minimum=0, maximum=24 * 3600, decimals=2, singleStep=1, suffix=" s")
+        if special:
+            s.setSpecialValueText(special)
+        return s
+
+    def _add_clips(self) -> None:
+        paths, _ = QFileDialog.getOpenFileNames(self, "Add clips", str(self.base_dir), VIDEO_FILTER)
+        for p in paths:
+            item = QListWidgetItem(p)
+            item.setData(Qt.UserRole, Clip(path=p))
+            self.clip_list.addItem(item)
+
+    # ------------------------------------------------------------------ project <-> widgets
+    def load_into_widgets(self, p: Project) -> None:
+        self.base_dir = p.base_dir
+        self.audio_pick.setText(p.audio.path)
+        self.audio_start.setValue(p.audio.start)
+        self.audio_end.setValue(p.audio.end or 0)
+        self.clip_list.clear()
+        for c in p.clips:
+            item = QListWidgetItem(c.path)
+            item.setData(Qt.UserRole, c)  # keeps start/end trims that the list doesn't show
+            self.clip_list.addItem(item)
+
+        self._select(self.detector, p.beats.detector)
+        self.every.setValue(p.beats.every)
+        self.min_shot.setValue(p.beats.min_shot)
+        pool = set(p.transitions.pool)
+        for i in range(self.trans_list.count()):
+            item = self.trans_list.item(i)
+            item.setCheckState(Qt.Checked if item.data(Qt.UserRole) in pool else Qt.Unchecked)
+        self.trans_mode.setCurrentText(p.transitions.mode)
+        self.trans_dur.setValue(p.transitions.duration)
+        self._select(self.sequencer, p.sequencer.name)
+
+        self.intro_box.setChecked(p.intro is not None)
+        self.intro_pick.setText(p.intro.path if p.intro else "")
+        wm = next((o for o in p.overlays if o.type == "watermark"), None)
+        self.wm_box.setChecked(wm is not None)
+        wo = wm.options if wm else {}
+        self.wm_pick.setText(wo.get("path", ""))
+        self.wm_pos.setCurrentText(wo.get("position", "bottom-right"))
+        self.wm_opacity.setValue(float(wo.get("opacity", 0.6)))
+        self.wm_scale.setValue(float(wo.get("scale", 0.12)))
+        c = p.credits or CreditsSettings()
+        self.credits_box.setChecked(p.credits is not None)
+        self.credits_text.setPlainText("\n".join(c.lines))
+        self.credits_dur.setValue(c.duration)
+        self.credits_size.setValue(c.fontsize)
+        self._credits_extra = c
+
+        o = p.output
+        self.out_pick.setText(o.path)
+        res = next((k for k, v in RESOLUTIONS.items() if v == (o.width, o.height)), None)
+        if res is None:
+            res = f"Custom ({o.width}x{o.height})"
+            RESOLUTIONS[res] = (o.width, o.height)
+            self.resolution.addItem(res)
+        self.resolution.setCurrentText(res)
+        self.fps.setCurrentText(str(o.fps))
+        self._select(self.fit, o.fit)
+        self.crf.setValue(o.crf)
+        self.fade_out.setValue(p.audio.fade_out)
+        self._loaded = p
+
+    def project_from_widgets(self) -> Project:
+        base = self._loaded
+        p = copy.deepcopy(base)  # keeps settings the GUI doesn't expose (seeds, plugin options, ...)
+        p.base_dir, p.intro, p.credits = self.base_dir, None, None
+        p.audio = AudioSettings(path=self.audio_pick.text(), start=self.audio_start.value(),
+                                end=self.audio_end.value() or None, fade_out=self.fade_out.value())
+        p.clips = [self.clip_list.item(i).data(Qt.UserRole) or Clip(self.clip_list.item(i).text())
+                   for i in range(self.clip_list.count())]
+        p.beats.detector = self.detector.currentData()
+        p.beats.every = self.every.value()
+        p.beats.min_shot = self.min_shot.value()
+        checked = [self.trans_list.item(i).data(Qt.UserRole) for i in range(self.trans_list.count())
+                   if self.trans_list.item(i).checkState() == Qt.Checked]
+        # Keep the project's order (it matters in "cycle" mode); newly ticked ones go at the end.
+        pool = [n for n in base.transitions.pool if n in checked]
+        p.transitions.pool = pool + [n for n in checked if n not in pool] or ["cut"]
+        p.transitions.mode = self.trans_mode.currentText()
+        p.transitions.duration = self.trans_dur.value()
+        p.sequencer.name = self.sequencer.currentData()
+        if self.intro_box.isChecked() and self.intro_pick.text():
+            p.intro = IntroSettings(self.intro_pick.text())
+        # Keep any non-watermark overlays from the project file (e.g. from third-party plugins).
+        p.overlays = [o for o in base.overlays if o.type != "watermark"]
+        if self.wm_box.isChecked() and self.wm_pick.text():
+            wm = next((o for o in base.overlays if o.type == "watermark"), OverlaySpec("watermark"))
+            p.overlays.insert(0, OverlaySpec("watermark", {**wm.options, "path": self.wm_pick.text(),
+                                                           "position": self.wm_pos.currentText(),
+                                                           "opacity": round(self.wm_opacity.value(), 2),
+                                                           "scale": round(self.wm_scale.value(), 3)}))
+        if self.credits_box.isChecked():
+            c = self._credits_extra
+            p.credits = CreditsSettings(
+                lines=[ln for ln in self.credits_text.toPlainText().splitlines()],
+                duration=self.credits_dur.value(), fontsize=self.credits_size.value(),
+                font=c.font, color=c.color, background=c.background)
+        w, h = RESOLUTIONS[self.resolution.currentText()]
+        p.output.path, p.output.width, p.output.height = self.out_pick.text() or "output.mp4", w, h
+        p.output.fps = int(self.fps.currentText())
+        p.output.fit = self.fit.currentData()
+        p.output.crf = self.crf.value()
+        return p
+
+    @staticmethod
+    def _select(combo: QComboBox, value: str) -> None:
+        idx = combo.findData(value)
+        if idx < 0:
+            idx = combo.findText(value)
+        if idx >= 0:
+            combo.setCurrentIndex(idx)
+
+    # ------------------------------------------------------------------ actions
+    def open_project(self, path: str | None = None) -> None:
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(self, "Open project", str(self.base_dir), PROJECT_FILTER)
+        if not path:
+            return
+        try:
+            self.load_into_widgets(Project.load(path))
+            self.project_path = Path(path)
+            self.setWindowTitle(f"EZ Music Video Maker: {self.project_path.name}")
+        except Exception as exc:
+            QMessageBox.critical(self, "Could not open project", str(exc))
+
+    def save_project(self) -> None:
+        start = str(self.project_path or self.base_dir / "project.toml")
+        path, _ = QFileDialog.getSaveFileName(self, "Save project", start, PROJECT_FILTER)
+        if not path:
+            return
+        p = self.project_from_widgets()
+        p.save(path)
+        self.project_path = Path(path)
+        self.status.setText(f"Saved {path}")
+
+    def analyse(self) -> None:
+        from ezmvm.render import detect_beats
+        p = self.project_from_widgets()
+        try:
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            beats, duration = detect_beats(p, self.registry)
+        except Exception as exc:
+            QMessageBox.warning(self, "Beat detection failed", str(exc))
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        if len(beats) > 1:
+            import numpy as np
+            bpm = 60 / float(np.median(np.diff(beats)))
+            cuts = max(1, len(beats) // p.beats.every)
+            self.bpm_label.setText(f"~{bpm:.1f} BPM, {len(beats)} beats, about {cuts} cuts")
+        else:
+            self.bpm_label.setText("No clear beat found. Try the 'fixed' detector.")
+
+    def start_render(self) -> None:
+        p = self.project_from_widgets()
+        problems = p.validate()
+        if problems:
+            QMessageBox.warning(self, "Not ready to render", "\n".join(problems))
+            return
+        self._thread = QThread(self)
+        self._worker = RenderWorker(p)
+        self._worker.moveToThread(self._thread)
+        self._thread.started.connect(self._worker.run)
+        self._worker.progress.connect(self._on_progress)
+        self._worker.finished.connect(self._on_finished)
+        self._worker.failed.connect(self._on_failed)
+        for sig in (self._worker.finished, self._worker.failed):
+            sig.connect(self._thread.quit)
+        self._set_busy(True)
+        self._thread.start()
+
+    def cancel_render(self) -> None:
+        if self._worker:
+            self._worker.cancel.set()
+            self.status.setText("Cancelling…")
+
+    def _set_busy(self, busy: bool) -> None:
+        self.render_btn.setEnabled(not busy)
+        self.analyse_btn.setEnabled(not busy)
+        self.cancel_btn.setEnabled(busy)
+        if busy:
+            self.progress.setValue(0)
+
+    def _on_progress(self, frac: float, stage: str) -> None:
+        self.progress.setValue(int(frac * 1000))
+        self.status.setText({"analyse": "Finding the beat…", "shots": "Cutting clips…",
+                             "final": "Assembling the video…"}.get(stage, stage))
+
+    def _on_finished(self, path: str) -> None:
+        self._set_busy(False)
+        self.status.setText(f"Done: {path}")
+
+    def _on_failed(self, msg: str) -> None:
+        self._set_busy(False)
+        self.status.setText("Render failed." if msg != "Render cancelled." else msg)
+        if msg != "Render cancelled.":
+            QMessageBox.critical(self, "Render failed", msg)
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    win = MainWindow()
+    if argv:
+        win.open_project(argv[0])
+    win.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
