@@ -38,6 +38,27 @@ def cmd_render(args) -> int:
     return 0
 
 
+def cmd_animatic(args) -> int:
+    from .render import Renderer
+
+    project = Project.load(args.project)
+    if args.output:
+        project.animatic.path = str(Path(args.output).resolve())
+    if args.with_clips:
+        project.animatic.use_clips = True
+    Renderer(project, animatic=True, on_progress=_progress_printer(), keep_temp=args.keep_temp).render()
+    return 0
+
+
+def cmd_timeline(args) -> int:
+    from .render import Renderer
+    from .timeline import describe
+
+    project = Project.load(args.project)
+    print(describe(Renderer(project, animatic=not args.with_clips).timeline()))
+    return 0
+
+
 def cmd_beats(args) -> int:
     from .render import detect_beats
 
@@ -59,7 +80,7 @@ def cmd_plugins(args) -> int:
     for group in GROUPS:
         print(f"{group}:")
         for name, desc in reg.describe(group):
-            print(f"  {name:<14} {desc}")
+            print(f"  {name:<16} {desc}")
     for err in reg.load_errors:
         print(f"warning: {err}", file=sys.stderr)
     return 0
@@ -102,6 +123,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--output", help="override the output path")
     p.add_argument("--keep-temp", action="store_true", help="keep intermediate files for debugging")
     p.set_defaults(func=cmd_render)
+
+    p = sub.add_parser("animatic", help="render a quick low-res preview with color fields instead of footage")
+    p.add_argument("project")
+    p.add_argument("-o", "--output", help="override the output path")
+    p.add_argument("--with-clips", action="store_true", help="show real footage where it exists")
+    p.add_argument("--keep-temp", action="store_true", help="keep intermediate files for debugging")
+    p.set_defaults(func=cmd_animatic)
+
+    p = sub.add_parser("timeline", help="print the resolved sections, shots and transitions")
+    p.add_argument("project")
+    p.add_argument("--with-clips", action="store_true", help="resolve footage as the final render would")
+    p.set_defaults(func=cmd_timeline)
 
     p = sub.add_parser("beats", help="detect beats in an audio file")
     p.add_argument("audio")

@@ -1,68 +1,136 @@
-"""Turns a project plus detected beats into a concrete edit: cut points, shots and transitions."""
+"""Resolves a project into a concrete timeline: sections, their beat grids, shots, slots and transitions.
+
+The timeline is the single source of truth for both the final render and the animatic. A project can
+choreograph it explicitly (`[[sections]]` with `[[sections.shots]]`), leave it to the generator (cut
+every N beats, footage from the sequencer), or mix the two: explicit shots first, generated ones fill
+the rest of each section. A project with no sections behaves as one section covering the whole song.
+"""
 
 from __future__ import annotations
 
+import colorsys
 import random
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Sequence
 
 import numpy as np
 
-from .config import Project
+from .config import Project, SectionSpec, ShotSpec, SlotSpec
 from .media import probe
-from .plugins import Registry, Shot, SourceClip
+from .plugins import Layout, Registry, SourceClip
+
+# Distinct, readable section colors (used when a section doesn't set one).
+SECTION_COLORS = ["#3b6fd8", "#d8553b", "#2f9e6a", "#9b4fd1", "#d1a12f", "#2a9fb0", "#c8487e", "#6b7a2a"]
 
 
 @dataclass
-class Segment:
-    """One shot on the output timeline, and how it hands over to the next one."""
+class Slot:
+    """Resolved content for one layout slot."""
 
-    shot: Shot
-    start: float               # output time at which this shot first appears
-    end: float                 # output time of the next cut (the beat)
-    transition: str | None     # transition into the NEXT segment (None for the last one)
+    clip: Path | None          # None = placeholder
+    start: float               # in-point (seconds into the clip)
+    label: str
+    color: str
+
+
+@dataclass
+class TimelineShot:
+    start: float               # output time at which the shot appears
+    end: float                 # output time of the next cut
+    section: int
+    layout: str
+    slots: list[Slot]
+    transition: str | None     # into the next shot; None for the last shot
     transition_duration: float = 0.0
-
-
-@dataclass
-class EditPlan:
-    duration: float
-    beats: np.ndarray
-    cuts: list[float]
-    segments: list[Segment] = field(default_factory=list)
+    label: str = ""
+    spec_index: int | None = None  # index in its section's explicit `shots`, None if generated
 
     @property
-    def bpm(self) -> float | None:
-        if len(self.beats) < 2:
-            return None
-        return float(60.0 / np.median(np.diff(self.beats)))
+    def length(self) -> float:
+        """Footage needed: the slot plus the overlap consumed by the outgoing transition."""
+        return self.end - self.start + self.transition_duration
 
 
-def choose_cuts(beats: np.ndarray, duration: float, every: int, offset: int, min_shot: float) -> list[float]:
-    """Cut on every Nth beat, never closer than `min_shot` seconds. Returns boundaries incl. 0 and end."""
-    picked = [float(b) for b in beats[offset::every] if min_shot <= b <= duration - min_shot]
-    cuts = [0.0]
-    for b in picked:
-        if b - cuts[-1] >= min_shot:
+@dataclass
+class TimelineSection:
+    name: str
+    start: float
+    end: float
+    color: str
+    beats: np.ndarray          # beat times inside [start, end)
+    bpm: float | None
+    spec_index: int = 0        # index in project.sections (0 for the implicit whole-song section)
+
+
+@dataclass
+class Timeline:
+    duration: float
+    sections: list[TimelineSection]
+    shots: list[TimelineShot] = field(default_factory=list)
+
+    @property
+    def beats(self) -> np.ndarray:
+        parts = [s.beats for s in self.sections if len(s.beats)]
+        return np.concatenate(parts) if parts else np.array([])
+
+    @property
+    def cuts(self) -> list[float]:
+        return [s.start for s in self.shots] + [self.duration]
+
+
+# ----------------------------------------------------------------------------- helpers
+def shade(hex_color: str, k: int) -> str:
+    """Alternate lighter/darker variants of a color so consecutive placeholder shots are distinct."""
+    h = hex_color.lstrip("#")
+    if len(h) != 6:
+        return hex_color  # a named FFmpeg color: use as is
+    r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    hue, light, sat = colorsys.rgb_to_hls(r, g, b)
+    light = min(0.8, max(0.2, light + (0.12 if k % 2 else -0.06) + 0.04 * ((k // 2) % 3 - 1)))
+    r, g, b = colorsys.hls_to_rgb(hue, light, sat)
+    return "#{:02x}{:02x}{:02x}".format(*(round(c * 255) for c in (r, g, b)))
+
+
+def section_specs(project: Project, duration: float) -> list[SectionSpec]:
+    if project.sections:
+        return project.sections
+    return [SectionSpec(name="Song", start=0.0)]
+
+
+def section_grid(spec: SectionSpec, start: float, end: float, detected: np.ndarray) -> np.ndarray:
+    """Beat times inside [start, end): a fixed BPM grid if the section sets one, else detected beats."""
+    if spec.bpm:
+        period = 60.0 / spec.bpm
+        if spec.first_beat is not None:
+            anchor = spec.first_beat
+        else:  # phase the grid to the detected beat nearest the section start
+            inside = detected[(detected >= start - period) & (detected < end)]
+            anchor = float(inside[np.argmin(np.abs(inside - start))]) if len(inside) else start
+        k0 = np.ceil((start - anchor) / period - 1e-9)
+        grid = anchor + period * np.arange(k0, k0 + (end - start) / period + 2)
+        return grid[(grid >= start - 1e-9) & (grid < end - 1e-9)]
+    return detected[(detected >= start) & (detected < end)]
+
+
+def choose_cuts(beats: np.ndarray, start: float, end: float, every: int, offset: int,
+                min_shot: float) -> list[float]:
+    """Cut on every Nth beat, never closer than `min_shot` seconds. Includes both ends."""
+    cuts = [start]
+    for b in beats[offset::every]:
+        b = float(b)
+        if b - cuts[-1] >= min_shot - 0.03 and end - b >= min_shot - 0.03:
             cuts.append(b)
-    cuts.append(duration)
+    cuts.append(end)
     return cuts
-
-
-def pick_transitions(names: Sequence[str], count: int, mode: str, rng: random.Random) -> list[str]:
-    if not names:
-        names = ["cut"]
-    if mode == "random":
-        return [rng.choice(list(names)) for _ in range(count)]
-    if mode != "cycle":
-        raise ValueError("transitions.mode must be 'cycle' or 'random'")
-    return [names[i % len(names)] for i in range(count)]
 
 
 def source_clips(project: Project) -> list[SourceClip]:
     out = []
     for c in project.clips:
         path = project.resolve(c.path)
+        if not path.exists():
+            continue  # animatics run without footage
         info = probe(path)
         if not info.has_video:
             raise ValueError(f"{c.path} has no video stream")
@@ -75,39 +143,212 @@ def source_clips(project: Project) -> list[SourceClip]:
     return out
 
 
-def build_plan(project: Project, beats: np.ndarray, duration: float, registry: Registry) -> EditPlan:
-    b, t = project.beats, project.transitions
-    rng = random.Random(t.seed)
-    cuts = choose_cuts(beats, duration, b.every, b.offset, b.min_shot)
-    n = len(cuts) - 1
-    names = pick_transitions(t.pool, n - 1, t.mode, rng)
-    for name in set(names):
-        registry.get("transitions", name)  # fail early on typos
+def _columns(layout: str, registry: Registry) -> int:
+    return len(registry.create("layouts", layout).panels(1920, 1080))
 
-    # Transition k (between shot k and k+1) starts on the cut and runs into shot k+1, so it
-    # can't be longer than half of either neighbouring shot.
-    trans_durs = []
-    for k, name in enumerate(names):
-        cls = registry.get("transitions", name)
-        if not cls.uses_duration:
-            trans_durs.append(0.0)
+
+def auto_layout_transition(old: str, new: str, registry: Registry) -> str:
+    """A sensible transition for a change of layout."""
+    a, b = _columns(old, registry), _columns(new, registry)
+    if a == 3 and b == 1:
+        return "center_expand"
+    if a == 1 and b == 3:
+        return "columns_in"
+    return "column_cascade"
+
+
+# ----------------------------------------------------------------------------- resolution
+@dataclass
+class _Draft:
+    start: float
+    end: float
+    section: int
+    layout: str
+    spec_slots: list[SlotSpec]
+    transition: str | None
+    transition_duration: float | None
+    label: str
+    spec_index: int | None = None
+
+
+def _beats_after(beats: np.ndarray, t: float) -> np.ndarray:
+    """Beats strictly after t (a beat landing right on t counts as 'now', not 'next')."""
+    return beats[beats > t + 0.05]
+
+
+def _plan_section(i: int, spec: SectionSpec, sec: TimelineSection, project: Project) -> list[_Draft]:
+    """Cut one section into shots: explicit shots first, generated shots for whatever is left.
+
+    A shot that is N beats long ends on the Nth beat after it starts, so a section that begins on a
+    downbeat with `every = 4` cuts on beats 5, 9, 13, ... (counting the first beat as 1).
+    """
+    every = spec.every or project.beats.every
+    min_shot = project.beats.min_shot
+    drafts: list[_Draft] = []
+    pos = sec.start
+
+    for n, shot in enumerate(spec.shots):
+        if pos >= sec.end - 1e-6:
+            break
+        count = shot.beats or every
+        ahead = _beats_after(sec.beats, pos)
+        end = float(ahead[count - 1]) if count <= len(ahead) else sec.end
+        if sec.end - end < min_shot:  # don't leave a sliver at the end of the section
+            end = sec.end
+        drafts.append(_Draft(pos, end, i, shot.layout or spec.layout, shot.slots, shot.transition,
+                             shot.transition_duration, shot.label or f"{spec.name} {n + 1}", n))
+        pos = end
+
+    if pos < sec.end - 1e-6:
+        ahead = _beats_after(sec.beats, pos)
+        offset = project.beats.offset if not drafts and i == 0 else 0
+        cuts = choose_cuts(ahead[every - 1:], pos, sec.end, every, offset, min_shot)
+        for a, b in zip(cuts, cuts[1:]):
+            drafts.append(_Draft(a, b, i, spec.layout, [], None, None, f"{spec.name} {len(drafts) + 1}"))
+    return drafts
+
+
+def build_timeline(project: Project, detected: np.ndarray, duration: float, registry: Registry,
+                   footage: bool = True) -> Timeline:
+    """Resolve the project into a Timeline.
+
+    `footage=False` (animatics) keeps every slot a placeholder unless it names an existing clip.
+    """
+    specs = section_specs(project, duration)
+    kept_specs: list[SectionSpec] = []
+    sections: list[TimelineSection] = []
+    for i, spec in enumerate(specs):
+        start = max(0.0, spec.start)
+        nxt = specs[i + 1].start if i + 1 < len(specs) else duration
+        end = min(spec.end if spec.end is not None else nxt, duration)
+        if end - start <= 0.05:
             continue
-        limit = 0.5 * min(cuts[k + 1] - cuts[k], cuts[k + 2] - cuts[k + 1])
-        trans_durs.append(round(min(t.duration, limit), 3))
+        color = spec.color or SECTION_COLORS[i % len(SECTION_COLORS)]
+        sections.append(TimelineSection(spec.name, start, end, color, np.array([]), None, i))
+        kept_specs.append(spec)
+    if not sections:
+        raise ValueError("No sections fall inside the song")
+    # Gaps between sections become part of the previous section, so the video never goes blank.
+    for a, b in zip(sections, sections[1:]):
+        a.end = b.start
+    sections[0].start, sections[-1].end = 0.0, duration
+    for spec, sec in zip(kept_specs, sections):
+        sec.beats = section_grid(spec, sec.start, sec.end, detected)
+        sec.bpm = spec.bpm or (float(60 / np.median(np.diff(sec.beats))) if len(sec.beats) > 2 else None)
 
-    # Each shot covers its slot plus the overlap consumed by its outgoing transition.
-    lengths = [(cuts[k + 1] - cuts[k]) + (trans_durs[k] if k < n - 1 else 0.0) for k in range(n)]
-    sequencer = registry.create("sequencers", project.sequencer.name, **project.sequencer.options)
-    shots = sequencer.plan(source_clips(project), lengths, random.Random(project.sequencer.seed))
-    if len(shots) != n:
-        raise RuntimeError(f"Sequencer '{project.sequencer.name}' returned {len(shots)} shots, expected {n}")
+    drafts: list[_Draft] = []
+    for i, (spec, sec) in enumerate(zip(kept_specs, sections)):
+        drafts += _plan_section(i, spec, sec, project)
 
-    plan = EditPlan(duration=duration, beats=beats, cuts=cuts)
-    for k, shot in enumerate(shots):
-        last = k == n - 1
-        plan.segments.append(Segment(
-            shot=shot, start=cuts[k], end=cuts[k + 1],
-            transition=None if last else names[k],
-            transition_duration=0.0 if last else trans_durs[k],
-        ))
-    return plan
+    # Transitions: explicit per shot, else from the section's pool (or the global one).
+    rng = random.Random(project.transitions.seed)
+    names: list[str | None] = []
+    lc_count = 0
+    layout_change_at: set[int] = set()
+    for k, d in enumerate(drafts[:-1]):
+        if d.transition:
+            names.append(d.transition)
+            continue
+        nxt = drafts[k + 1]
+        if nxt.layout != d.layout and project.transitions.layout_change != []:
+            layout_change_at.add(k)
+            if project.transitions.layout_change:
+                names.append(project.transitions.layout_change[lc_count % len(project.transitions.layout_change)])
+                lc_count += 1
+            else:
+                names.append(auto_layout_transition(d.layout, nxt.layout, registry))
+            continue
+        pool = kept_specs[d.section].transitions or project.transitions.pool or ["cut"]
+        if project.transitions.mode == "random":
+            names.append(rng.choice(pool))
+        elif project.transitions.mode == "cycle":
+            # Cycle by position in the section, so pinning earlier shots doesn't reshuffle later ones.
+            c = sum(1 for e in drafts[:k] if e.section == d.section)
+            names.append(pool[c % len(pool)])
+        else:
+            raise ValueError("transitions.mode must be 'cycle' or 'random'")
+    names.append(None)
+
+    shots: list[TimelineShot] = []
+    for k, d in enumerate(drafts):
+        name = names[k]
+        dur = 0.0
+        if name:
+            cls = registry.get("transitions", name)
+            if cls.uses_duration:
+                default = (project.transitions.layout_change_duration if k in layout_change_at
+                           else project.transitions.duration)
+                want = d.transition_duration if d.transition_duration is not None else default
+                limit = 0.5 * min(d.end - d.start, drafts[k + 1].end - drafts[k + 1].start)
+                dur = round(min(want, limit), 3)
+        registry.get("layouts", d.layout)  # fail early on typos
+        shots.append(TimelineShot(d.start, d.end, d.section, d.layout, [], name, dur, d.label, d.spec_index))
+
+    _fill_slots(project, drafts, shots, sections, registry, footage)
+    return Timeline(duration, sections, shots)
+
+
+def _fill_slots(project: Project, drafts: Sequence[_Draft], shots: list[TimelineShot],
+                sections: list[TimelineSection], registry: Registry, footage: bool) -> None:
+    """Give every slot either explicit content, sequencer-picked footage, or a placeholder."""
+    clips = source_clips(project) if footage else []
+    needs: list[tuple[int, int]] = []  # (shot index, slot index) to fill from the sequencer
+    for k, (d, shot) in enumerate(zip(drafts, shots)):
+        layout = registry.get("layouts", d.layout)
+        names = layout.slots
+        color = shade(sections[d.section].color, k)
+        for j, slot_name in enumerate(names):
+            spec = d.spec_slots[j] if j < len(d.spec_slots) else SlotSpec()
+            label = spec.label or (d.label if len(names) == 1 else f"{d.label} · {slot_name}")
+            path = project.resolve(spec.clip) if spec.clip else None
+            if path is not None and not path.exists():
+                if footage:
+                    raise FileNotFoundError(f"Clip not found: {spec.clip}")
+                label, path = spec.label or Path(spec.clip).name, None
+            shot.slots.append(Slot(path, spec.start, label, spec.color or shade(color, j)))
+            # Labels are choreography notes; only an explicit color keeps a slot a color field.
+            if path is None and not spec.color and clips:
+                needs.append((k, j))
+
+    if needs:
+        sequencer = registry.create("sequencers", project.sequencer.name, **project.sequencer.options)
+        rng = random.Random(project.sequencer.seed)
+        # Match footage to slot shape: vertical clips fill tall slots (triptych columns), widescreen
+        # clips fill wide ones. A group with no matching clips falls back to all clips.
+        W, H = project.output.width, project.output.height
+        groups: dict[str, list[tuple[int, int]]] = {}
+        for k, j in needs:
+            panels = [pn for pn in registry.create("layouts", shots[k].layout).panels(W, H) if pn.slot == j]
+            shape = clip_shape(panels[0].w, panels[0].h) if panels else "horizontal"
+            groups.setdefault(shape, []).append((k, j))
+        for shape, group in groups.items():
+            pool = [c for c in clips if clip_shape_of(c.path) == shape] or clips
+            picked = sequencer.plan(pool, [shots[k].length for k, _ in group], rng)
+            if len(picked) != len(group):
+                raise RuntimeError(f"Sequencer '{project.sequencer.name}' returned {len(picked)} shots, "
+                                   f"expected {len(group)}")
+            for (k, j), pick in zip(group, picked):
+                slot = shots[k].slots[j]
+                slot.clip, slot.start, slot.label = pick.path, pick.start, pick.path.name
+
+
+def clip_shape(w: float, h: float) -> str:
+    ratio = w / h
+    return "square" if 0.95 <= ratio <= 1.05 else ("vertical" if ratio < 1 else "horizontal")
+
+
+def clip_shape_of(path: Path) -> str:
+    return probe(path).orientation or "horizontal"
+
+
+def describe(tl: Timeline) -> str:
+    """Plain-text table of the timeline, for the CLI."""
+    lines = []
+    for si, sec in enumerate(tl.sections):
+        bpm = f"{sec.bpm:.1f} BPM" if sec.bpm else "no beat"
+        lines.append(f"== {sec.name}  {sec.start:7.2f}s - {sec.end:7.2f}s  ({bpm}, {len(sec.beats)} beats)")
+        for shot in (s for s in tl.shots if s.section == si):
+            content = " | ".join(s.clip.name if s.clip else f"[{s.label}]" for s in shot.slots)
+            trans = f"-> {shot.transition} {shot.transition_duration:.2f}s" if shot.transition else ""
+            lines.append(f"   {shot.start:7.2f}s  {shot.end - shot.start:5.2f}s  {shot.layout:<16} {content}  {trans}")
+    return "\n".join(lines)

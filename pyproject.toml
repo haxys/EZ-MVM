@@ -24,6 +24,7 @@ ezmvm-gui = "ezmvm.gui.app:main"
 # --- Built-in plugins register through the same entry points third-party plugins use. ---
 [project.entry-points."ezmvm.transitions"]
 builtin = "ezmvm.builtin.transitions:register"
+layouts = "ezmvm.builtin.layout_transitions:register"
 
 [project.entry-points."ezmvm.beat_detectors"]
 builtin = "ezmvm.builtin.beats:register"
@@ -33,6 +34,9 @@ builtin = "ezmvm.builtin.sequencers:register"
 
 [project.entry-points."ezmvm.overlays"]
 builtin = "ezmvm.builtin.overlays:register"
+
+[project.entry-points."ezmvm.layouts"]
+builtin = "ezmvm.builtin.layouts:register"
 
 [dependency-groups]
 dev = ["pytest>=8"]

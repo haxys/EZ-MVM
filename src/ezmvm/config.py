@@ -48,6 +48,10 @@ class TransitionSettings:
     mode: str = "cycle"        # "cycle" through the pool or pick "random"ly
     duration: float = 0.3
     seed: int | None = None
+    # Transitions to use where the layout changes (e.g. triptych -> single). Leave unset for
+    # automatic picks (center_expand, columns_in, column_cascade); set to [] to use `pool` instead.
+    layout_change: list[str] | None = None
+    layout_change_duration: float = 0.6
 
 
 @dataclass
@@ -67,6 +71,53 @@ class Clip:
 @dataclass
 class IntroSettings:
     path: str
+    duration: float = 3.0      # only used for the placeholder when the file is missing (animatics)
+
+
+# ---------------------------------------------------------------- choreography
+@dataclass
+class SlotSpec:
+    """What fills one slot of a layout: a real clip, or a labelled color-field placeholder."""
+
+    clip: str | None = None
+    start: float = 0.0         # in-point within the clip
+    label: str | None = None
+    color: str | None = None
+
+
+@dataclass
+class ShotSpec:
+    beats: int | None = None   # length in beats of the section's grid (default: the section's `every`)
+    layout: str | None = None  # default: the section's layout
+    slots: list[SlotSpec] = field(default_factory=list)
+    transition: str | None = None           # transition into the next shot
+    transition_duration: float | None = None
+    label: str | None = None
+
+
+@dataclass
+class SectionSpec:
+    """A stretch of the song with its own tempo, pacing and look."""
+
+    name: str
+    start: float               # seconds from the start of the audio window
+    end: float | None = None   # default: the next section's start, or the end of the song
+    bpm: float | None = None   # fixed tempo; default: use detected beats
+    first_beat: float | None = None  # time of one beat in this section, to phase the bpm grid
+    color: str | None = None
+    every: int | None = None   # cut every N beats (default: beats.every)
+    layout: str = "single"
+    transitions: list[str] | None = None    # pool for this section (default: transitions.pool)
+    shots: list[ShotSpec] = field(default_factory=list)  # explicit shots; the rest are generated
+
+
+@dataclass
+class AnimaticSettings:
+    width: int = 640
+    height: int = 360
+    fps: int = 24
+    path: str | None = None    # default: <output>_animatic.mp4
+    use_clips: bool = False    # True: show real footage where available; False: color fields only
 
 
 @dataclass
@@ -96,6 +147,8 @@ class Project:
     intro: IntroSettings | None = None
     overlays: list[OverlaySpec] = field(default_factory=list)
     credits: CreditsSettings | None = None
+    sections: list[SectionSpec] = field(default_factory=list)
+    animatic: AnimaticSettings = field(default_factory=AnimaticSettings)
     base_dir: Path = field(default_factory=Path.cwd, repr=False, compare=False)
 
     # ---- paths -------------------------------------------------------------
@@ -114,12 +167,22 @@ class Project:
                 raise ValueError(f"Unknown setting(s) in [{dc.__name__}]: {', '.join(sorted(unknown))}")
             return dc(**raw)
 
+        def build_shot(raw):
+            raw = dict(raw)
+            slots = [build(SlotSpec, sl) for sl in raw.pop("slots", [])]
+            return build(ShotSpec, {**raw, "slots": slots})
+
+        def build_section(raw):
+            raw = dict(raw)
+            shots = [build_shot(sh) for sh in raw.pop("shots", [])]
+            return build(SectionSpec, {**raw, "shots": shots})
+
         overlays = []
         for raw in data.get("overlays", []):
             raw = dict(raw)
             overlays.append(OverlaySpec(type=raw.pop("type"), options=raw))
         unknown = set(data) - {"audio", "clips", "output", "beats", "transitions", "sequencer", "intro",
-                               "overlays", "credits"}
+                               "overlays", "credits", "sections", "animatic"}
         if unknown:
             raise ValueError(f"Unknown section(s): {', '.join(sorted(unknown))}")
         return cls(
@@ -132,12 +195,29 @@ class Project:
             intro=build(IntroSettings, data["intro"]) if data.get("intro") else None,
             overlays=overlays,
             credits=build(CreditsSettings, data["credits"]) if data.get("credits") else None,
+            sections=[build_section(sec) for sec in data.get("sections", [])],
+            animatic=build(AnimaticSettings, data.get("animatic", {})),
             base_dir=base_dir or Path.cwd(),
         )
 
     def to_dict(self) -> dict[str, Any]:
+        def prune(v):
+            if hasattr(v, "item") and not isinstance(v, (list, dict, str)):  # numpy scalar -> Python
+                v = v.item()
+            if isinstance(v, dict):
+                out = {}
+                for k, x in v.items():
+                    x = prune(x)
+                    if x is None or x == {} or (x == [] and k not in ("pool", "layout_change")):
+                        continue
+                    out[k] = x
+                return out
+            if isinstance(v, list):
+                return [prune(x) for x in v]
+            return v
+
         def clean(obj):
-            return {k: v for k, v in asdict(obj).items() if v is not None and v != {}}
+            return prune(asdict(obj))
 
         out: dict[str, Any] = {
             "audio": clean(self.audio),
@@ -152,6 +232,10 @@ class Project:
             out["credits"] = clean(self.credits)
         if self.overlays:
             out["overlays"] = [{"type": o.type, **o.options} for o in self.overlays]
+        if self.animatic != AnimaticSettings():
+            out["animatic"] = clean(self.animatic)
+        if self.sections:
+            out["sections"] = [clean(sec) for sec in self.sections]
         out["clips"] = [clean(c) for c in self.clips]
         return out
 
@@ -166,20 +250,35 @@ class Project:
         path.write_bytes(tomli_w.dumps(self.to_dict()).encode("utf-8"))
         self.base_dir = path.resolve().parent
 
-    def validate(self) -> list[str]:
-        """Return a list of human-readable problems (empty if the project looks renderable)."""
+    def has_explicit_footage(self) -> bool:
+        return any(sl.clip for sec in self.sections for sh in sec.shots for sl in sh.slots)
+
+    def validate(self, animatic: bool = False) -> list[str]:
+        """Return a list of human-readable problems (empty if the project looks renderable).
+
+        Animatics only need the song: missing clips, intro and watermark become placeholders.
+        """
         problems = []
         if not self.audio.path:
             problems.append("No audio track set.")
         elif not self.resolve(self.audio.path).exists():
             problems.append(f"Audio file not found: {self.audio.path}")
-        if not self.clips:
-            problems.append("Add at least one video clip.")
-        for c in self.clips:
-            if not self.resolve(c.path).exists():
-                problems.append(f"Clip not found: {c.path}")
-        if self.intro and not self.resolve(self.intro.path).exists():
-            problems.append(f"Intro clip not found: {self.intro.path}")
+        if not animatic:
+            if not self.clips and not self.has_explicit_footage():
+                problems.append("Add at least one video clip.")
+            for c in self.clips:
+                if not self.resolve(c.path).exists():
+                    problems.append(f"Clip not found: {c.path}")
+            for sec in self.sections:
+                for sh in sec.shots:
+                    for sl in sh.slots:
+                        if sl.clip and not self.resolve(sl.clip).exists():
+                            problems.append(f"Clip not found: {sl.clip} (section '{sec.name}')")
+            if self.intro and not self.resolve(self.intro.path).exists():
+                problems.append(f"Intro clip not found: {self.intro.path}")
+        starts = [sec.start for sec in self.sections]
+        if starts != sorted(starts):
+            problems.append("Sections must be listed in time order.")
         if self.output.width % 2 or self.output.height % 2:
             problems.append("Output width and height must be even numbers.")
         if self.beats.every < 1:
@@ -223,6 +322,29 @@ path = "clips/clip1.mp4"
 path = "clips/clip2.mp4"
 start = 5.0
 end = 60.0
+
+# Choreography (optional): split the song into sections with their own tempo, pacing and
+# layout, and place shots by hand. Preview it with `ezmvm animatic` before you have any footage.
+# See examples/choreography.toml for a full example.
+#
+# [[sections]]
+# name = "Verse"
+# start = 0.0
+# bpm = 120                 # optional: fixed tempo instead of detected beats
+# every = 4
+# layout = "single"         # single, triptych, triptych_mirror, triptych_repeat, split
+#
+#   [[sections.shots]]
+#   beats = 4
+#   layout = "triptych"
+#   slots = [{ label = "tiktok A" }, { label = "tiktok B" }, { label = "tiktok C" }]
+#   transition = "fadewhite"
+#
+# [[sections]]
+# name = "Chorus"
+# start = 32.0
+# every = 2
+# layout = "triptych_mirror"
 
 # Optional extras, uncomment to use:
 # [intro]

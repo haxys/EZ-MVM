@@ -9,3 +9,12 @@ build/
 *.mp4
 !examples/**/*.mp4
 .ezmvm-work/
+*.mov
+*.mkv
+*.webm
+*.avi
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.env

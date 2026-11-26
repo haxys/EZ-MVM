@@ -52,11 +52,31 @@ class MediaInfo:
     has_audio: bool
     width: int | None = None
     height: int | None = None
+    rotation: int = 0          # display rotation in degrees (phones store vertical video sideways)
+
+    @property
+    def display_size(self) -> tuple[int, int] | None:
+        """Width and height as the video is shown, after applying its rotation."""
+        if not self.width or not self.height:
+            return None
+        if self.rotation % 180:
+            return self.height, self.width
+        return self.width, self.height
+
+    @property
+    def orientation(self) -> str | None:
+        """'vertical', 'horizontal' or 'square' (within 5%), as displayed."""
+        size = self.display_size
+        if size is None:
+            return None
+        ratio = size[0] / size[1]
+        return "square" if 0.95 <= ratio <= 1.05 else ("vertical" if ratio < 1 else "horizontal")
 
 
 _DURATION_RE = re.compile(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)")
 _VIDEO_RE = re.compile(r"Stream #\S+.*?: Video:.*?(\d{2,5})x(\d{2,5})")
 _AUDIO_RE = re.compile(r"Stream #\S+.*?: Audio:")
+_ROTATION_RE = re.compile(r"(?:rotation of (-?\d+(?:\.\d+)?) degrees|rotate\s*:\s*(-?\d+))")
 
 
 @functools.lru_cache(maxsize=512)
@@ -82,7 +102,15 @@ def probe(path: str | Path) -> MediaInfo:
         has_audio=_AUDIO_RE.search(err) is not None,
         width=int(vm.group(1)) if vm else None,
         height=int(vm.group(2)) if vm else None,
+        rotation=_rotation(err),
     )
+
+
+def _rotation(err: str) -> int:
+    m = _ROTATION_RE.search(err)
+    if not m:
+        return 0
+    return int(round(float(m.group(1) or m.group(2)))) % 360
 
 
 def decode_audio(path: str | Path, sr: int = 22050, start: float = 0.0, duration: float | None = None) -> np.ndarray:
@@ -168,3 +196,16 @@ def default_font() -> Path | None:
         if out and Path(out).exists():
             return Path(out)
     return None
+
+
+def thumbnail(path: str | Path, dst: str | Path, width: int = 192) -> Path:
+    """Save one representative frame of a video (about a third of the way in) as an image."""
+    info = probe(path)
+    at = min(5.0, (info.duration or 0) / 3)
+    proc = subprocess.run(
+        [ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", f"{at:.2f}", "-i", str(path),
+         "-frames:v", "1", "-vf", f"scale={width}:-2", str(dst)],
+        capture_output=True, creationflags=_NO_WINDOW)
+    if proc.returncode != 0:
+        raise FFmpegError(proc.stderr.decode(errors="replace"))
+    return Path(dst)

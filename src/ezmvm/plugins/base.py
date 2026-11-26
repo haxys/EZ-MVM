@@ -25,6 +25,28 @@ class Plugin(ABC):
 
 
 # --------------------------------------------------------------------------- transitions
+@dataclass(frozen=True)
+class TransitionContext:
+    """What a layout-aware transition knows about the cut it bridges."""
+
+    width: int
+    height: int
+    fps: int
+    from_layout: str
+    to_layout: str
+    from_panels: tuple["Panel", ...]
+    to_panels: tuple["Panel", ...]
+
+    def columns(self) -> tuple[int, int]:
+        """(side, centre) column widths: from a three-column layout on either side, else thirds."""
+        for panels in (self.from_panels, self.to_panels):
+            if len(panels) == 3 and len({p.h for p in panels}) == 1 and all(p.y == 0 for p in panels):
+                ordered = sorted(panels, key=lambda p: p.x)
+                return ordered[0].w, ordered[1].w
+        side = (self.width // 3) // 2 * 2
+        return side, self.width - 2 * side
+
+
 class Transition(Plugin):
     """Joins two video streams in an FFmpeg filtergraph.
 
@@ -34,10 +56,15 @@ class Transition(Plugin):
 
     #: False for hard cuts: the planner then gives this transition zero duration.
     uses_duration: ClassVar[bool] = True
+    #: True if filter() wants a TransitionContext (layouts and panel geometry) as `ctx`.
+    layout_aware: ClassVar[bool] = False
 
     @abstractmethod
-    def filter(self, left: str, right: str, out: str, offset: float, duration: float) -> str:
-        """Return a filtergraph fragment reading [left] and [right] and writing [out]."""
+    def filter(self, left: str, right: str, out: str, offset: float, duration: float, **kw) -> str:
+        """Return a filtergraph fragment reading [left] and [right] and writing [out].
+
+        Layout-aware transitions receive `ctx: TransitionContext` as a keyword argument.
+        """
 
 
 # --------------------------------------------------------------------------- beat detection
@@ -94,6 +121,7 @@ class OverlayContext:
         return p if p.is_absolute() else (self.base_dir / p).resolve()
 
     _input_offset: int = 0
+    animatic: bool = False   # True when rendering a preview: missing files should become placeholders
 
 
 class Overlay(Plugin):
@@ -102,3 +130,27 @@ class Overlay(Plugin):
     @abstractmethod
     def filter(self, ctx: OverlayContext, inp: str, out: str) -> str:
         """Return a filtergraph fragment reading [inp] and writing [out]."""
+
+
+# --------------------------------------------------------------------------- layouts
+@dataclass(frozen=True)
+class Panel:
+    """A rectangle of the frame showing one slot's content (optionally mirrored)."""
+
+    x: int
+    y: int
+    w: int
+    h: int
+    slot: int
+    hflip: bool = False
+
+
+class Layout(Plugin):
+    """Splits the frame into panels. Several panels may show the same slot (e.g. mirrored sides)."""
+
+    #: Human-readable names of the slots, in order. len(slots) is how many sources a shot needs.
+    slots: ClassVar[list[str]] = ["main"]
+
+    @abstractmethod
+    def panels(self, width: int, height: int) -> list[Panel]:
+        """Return the panels for a frame of the given size. Panels must stay inside the frame."""

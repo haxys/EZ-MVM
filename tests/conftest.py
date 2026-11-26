@@ -17,6 +17,8 @@ def media(tmp_path_factory):
     make(d / "song.wav", "-f", "lavfi", "-i", f"aevalsrc='{click}':s=22050:d=8")
     make(d / "a.mp4", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=5")
     make(d / "b.mp4", "-f", "lavfi", "-i", "smptebars=s=200x200:r=30:d=3")
+    make(d / "tall.mp4", "-f", "lavfi", "-i", "testsrc2=s=180x320:r=25:d=5")  # vertical (phone) clip
+    make(d / "wide_rot.mp4", "-display_rotation", "90", "-i", str(d / "a.mp4"), "-c", "copy")  # stored sideways
     make(d / "intro.mp4", "-f", "lavfi", "-i", "color=c=blue:s=160x90:r=24:d=1")
     make(d / "logo.png", "-f", "lavfi", "-i", "color=c=yellow:s=64x32", "-frames:v", "1")
     return d

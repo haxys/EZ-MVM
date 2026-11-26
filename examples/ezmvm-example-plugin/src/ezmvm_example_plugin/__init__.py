@@ -11,7 +11,7 @@ class Blinds(Transition):
     name = "blinds"
     description = "Venetian blinds (example plugin)."
 
-    def filter(self, left, right, out, offset, duration):
+    def filter(self, left, right, out, offset, duration, **kw):
         size = int(self.options.get("size", 40))
         # xfade's custom mode: P runs from 1 to 0 over the transition; A is the old shot, B the new.
         expr = f"if(gt(mod(Y\\,{size})/{size}\\,P)\\,B\\,A)"

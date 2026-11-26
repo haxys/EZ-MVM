@@ -9,7 +9,8 @@ import threading
 from pathlib import Path
 
 try:
-    from PySide6.QtCore import QObject, Qt, QThread, Signal
+    from PySide6.QtCore import QObject, Qt, QThread, QUrl, Signal
+    from PySide6.QtGui import QDesktopServices
     from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox,
                                    QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
                                    QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit,
@@ -61,16 +62,17 @@ class RenderWorker(QObject):
     finished = Signal(str)
     failed = Signal(str)
 
-    def __init__(self, project: Project) -> None:
+    def __init__(self, project: Project, animatic: bool = False) -> None:
         super().__init__()
         self.project = project
+        self.animatic = animatic
         self.cancel = threading.Event()
 
     def run(self) -> None:
         from ezmvm.render import Renderer
         try:
             out = Renderer(self.project, on_progress=lambda p: self.progress.emit(p.fraction, p.stage),
-                           cancel=self.cancel).render()
+                           cancel=self.cancel, animatic=self.animatic).render()
             self.finished.emit(str(out))
         except Cancelled:
             self.failed.emit("Render cancelled.")
@@ -93,15 +95,21 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("EZ Music Video Maker")
-        self.resize(820, 720)
+        self.resize(1180, 760)
         self.registry = default_registry()
         self.project_path: Path | None = None
         self.base_dir = Path.cwd()
         self._thread: QThread | None = None
         self._worker: RenderWorker | None = None
 
+        from ezmvm.gui.timeline_editor import TimelineEditor
+
+        self.timeline = TimelineEditor(self.registry, base=lambda: self._loaded, current=self.project_from_widgets,
+                                       add_clips=self.add_clip_paths, remove_clips=self.remove_clip_paths)
         tabs = QTabWidget()
+        self.tabs = tabs
         tabs.addTab(self._build_media_tab(), "Music && clips")
+        tabs.addTab(self.timeline, "Timeline")
         tabs.addTab(self._build_edit_tab(), "Beats && transitions")
         tabs.addTab(self._build_extras_tab(), "Intro, watermark, credits")
         tabs.addTab(self._build_output_tab(), "Output")
@@ -118,9 +126,13 @@ class MainWindow(QMainWindow):
         save_btn.clicked.connect(self.save_project)
         self.analyse_btn = QPushButton("Detect beats")
         self.analyse_btn.clicked.connect(self.analyse)
+        self.animatic_btn = QPushButton("Preview animatic")
+        self.animatic_btn.setToolTip("Quick low-res render: color fields instead of footage, with beats, "
+                                     "sections and transitions marked. Needs only the song.")
+        self.animatic_btn.clicked.connect(lambda: self.start_render(animatic=True))
         self.render_btn = QPushButton("Render video")
         self.render_btn.setDefault(True)
-        self.render_btn.clicked.connect(self.start_render)
+        self.render_btn.clicked.connect(lambda: self.start_render())
         self.cancel_btn = QPushButton("Cancel")
         self.cancel_btn.setEnabled(False)
         self.cancel_btn.clicked.connect(self.cancel_render)
@@ -129,8 +141,10 @@ class MainWindow(QMainWindow):
         for b in (open_btn, save_btn):
             buttons.addWidget(b)
         buttons.addStretch(1)
-        for b in (self.analyse_btn, self.render_btn, self.cancel_btn):
+        for b in (self.analyse_btn, self.animatic_btn, self.render_btn, self.cancel_btn):
             buttons.addWidget(b)
+
+        tabs.currentChanged.connect(lambda i: self.timeline.reload() if tabs.widget(i) is self.timeline else None)
 
         root = QWidget()
         lay = QVBoxLayout(root)
@@ -287,6 +301,19 @@ class MainWindow(QMainWindow):
             s.setSpecialValueText(special)
         return s
 
+    def add_clip_paths(self, paths: list[str]) -> None:
+        for p in paths:
+            item = QListWidgetItem(p)
+            item.setData(Qt.UserRole, Clip(path=p))
+            self.clip_list.addItem(item)
+
+    def remove_clip_paths(self, paths: list[str]) -> None:
+        targets = {str(Path(p).resolve()) for p in paths}
+        for i in reversed(range(self.clip_list.count())):
+            clip = self.clip_list.item(i).data(Qt.UserRole) or Clip(self.clip_list.item(i).text())
+            if str(self._loaded.resolve(clip.path)) in targets:
+                self.clip_list.takeItem(i)
+
     def _add_clips(self) -> None:
         paths, _ = QFileDialog.getOpenFileNames(self, "Add clips", str(self.base_dir), VIDEO_FILTER)
         for p in paths:
@@ -346,6 +373,13 @@ class MainWindow(QMainWindow):
         self.crf.setValue(o.crf)
         self.fade_out.setValue(p.audio.fade_out)
         self._loaded = p
+        if hasattr(self, "timeline"):
+            self.timeline.history = type(self.timeline.history)()
+            self.timeline.analysis = None
+            self.timeline.inspector.clear()
+            self.timeline.canvas.selected_shot = self.timeline.canvas.selected_section = None
+            if self.tabs.currentWidget() is self.timeline:
+                self.timeline.reload()
 
     def project_from_widgets(self) -> Project:
         base = self._loaded
@@ -439,14 +473,14 @@ class MainWindow(QMainWindow):
         else:
             self.bpm_label.setText("No clear beat found. Try the 'fixed' detector.")
 
-    def start_render(self) -> None:
+    def start_render(self, animatic: bool = False) -> None:
         p = self.project_from_widgets()
-        problems = p.validate()
+        problems = p.validate(animatic=animatic)
         if problems:
             QMessageBox.warning(self, "Not ready to render", "\n".join(problems))
             return
         self._thread = QThread(self)
-        self._worker = RenderWorker(p)
+        self._worker = RenderWorker(p, animatic=animatic)
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.run)
         self._worker.progress.connect(self._on_progress)
@@ -464,6 +498,7 @@ class MainWindow(QMainWindow):
 
     def _set_busy(self, busy: bool) -> None:
         self.render_btn.setEnabled(not busy)
+        self.animatic_btn.setEnabled(not busy)
         self.analyse_btn.setEnabled(not busy)
         self.cancel_btn.setEnabled(busy)
         if busy:
@@ -477,6 +512,8 @@ class MainWindow(QMainWindow):
     def _on_finished(self, path: str) -> None:
         self._set_busy(False)
         self.status.setText(f"Done: {path}")
+        if self._worker is not None and self._worker.animatic and not QApplication.platformName() == "offscreen":
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))  # play it in the system's video player
 
     def _on_failed(self, msg: str) -> None:
         self._set_busy(False)

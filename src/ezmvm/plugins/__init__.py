@@ -6,7 +6,7 @@ Third-party packages add plugins by declaring an entry point in their pyproject.
     my_wipe = "my_package:MyWipe"          # a Plugin subclass
     my_pack = "my_package:register"        # or a function(registry) that registers several
 
-Groups: ezmvm.transitions, ezmvm.beat_detectors, ezmvm.sequencers, ezmvm.overlays.
+Groups: ezmvm.transitions, ezmvm.beat_detectors, ezmvm.sequencers, ezmvm.overlays, ezmvm.layouts.
 """
 
 from __future__ import annotations
@@ -16,8 +16,8 @@ import logging
 from importlib.metadata import entry_points
 from typing import Any
 
-from .base import (BeatDetector, Overlay, OverlayContext, Plugin, Sequencer, Shot, SourceClip,
-                   Transition)
+from .base import (BeatDetector, Layout, Overlay, OverlayContext, Panel, Plugin, Sequencer, Shot,
+                   SourceClip, Transition, TransitionContext)
 
 log = logging.getLogger(__name__)
 
@@ -26,6 +26,7 @@ GROUPS: dict[str, type[Plugin]] = {
     "beat_detectors": BeatDetector,
     "sequencers": Sequencer,
     "overlays": Overlay,
+    "layouts": Layout,
 }
 
 
@@ -89,4 +90,4 @@ def default_registry() -> Registry:
 
 
 __all__ = ["Registry", "default_registry", "PluginError", "GROUPS", "Plugin", "Transition", "BeatDetector",
-           "Sequencer", "Overlay", "OverlayContext", "Shot", "SourceClip"]
+           "Sequencer", "Overlay", "OverlayContext", "Shot", "SourceClip", "Layout", "Panel", "TransitionContext"]

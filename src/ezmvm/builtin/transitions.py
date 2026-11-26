@@ -10,7 +10,7 @@ class Cut(Transition):
     description = "Hard cut on the beat."
     uses_duration = False
 
-    def filter(self, left, right, out, offset, duration):
+    def filter(self, left, right, out, offset, duration, **kw):
         return f"[{left}][{right}]concat=n=2:v=1:a=0[{out}]"
 
 
@@ -19,7 +19,7 @@ class XfadeTransition(Transition):
 
     mode: str = "fade"
 
-    def filter(self, left, right, out, offset, duration):
+    def filter(self, left, right, out, offset, duration, **kw):
         return f"[{left}][{right}]xfade=transition={self.mode}:duration={duration:.3f}:offset={offset:.3f}[{out}]"
 
 

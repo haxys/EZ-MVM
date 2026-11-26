@@ -36,3 +36,38 @@ def test_third_party_registration():
     assert reg.create("transitions", "spin").filter("a", "b", "c", 1, 0.5).startswith("[a][b]")
     with pytest.raises(PluginError, match="Available: spin"):
         reg.get("transitions", "nope")
+
+
+def test_sections_round_trip(tmp_path):
+    raw = tomllib.loads("""
+[audio]
+path = "song.mp3"
+[[sections]]
+name = "Verse"
+start = 0.0
+bpm = 120
+  [[sections.shots]]
+  beats = 4
+  layout = "triptych"
+  slots = [{ label = "a" }, { clip = "x.mp4", start = 3.0 }, { label = "c", color = "#ff0000" }]
+[[sections]]
+name = "Chorus"
+start = 30.0
+""")
+    raw["transitions"] = {"layout_change": []}
+    p = Project.from_dict(raw)
+    assert p.sections[0].shots[0].slots[1].clip == "x.mp4"
+    p.save(tmp_path / "p.toml")
+    back = Project.load(tmp_path / "p.toml")
+    assert back.to_dict() == p.to_dict()
+    assert back.transitions.layout_change == []  # "off" must survive a save
+
+
+def test_layout_panels_tile_the_frame():
+    reg = default_registry()
+    for name in reg.names("layouts"):
+        layout = reg.create("layouts", name)
+        panels = layout.panels(1920, 1080)
+        assert sum(p.w * p.h for p in panels) == 1920 * 1080, name
+        assert {p.slot for p in panels} == set(range(len(layout.slots))), name
+        assert all(p.w % 2 == 0 and p.x + p.w <= 1920 for p in panels), name

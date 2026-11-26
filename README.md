@@ -29,6 +29,8 @@ transitions you like, and press **Render video**.
 ```sh
 ./ezmvm.sh init my_video.toml     # write a commented starter project
 ./ezmvm.sh render my_video.toml   # render it
+./ezmvm.sh animatic my_video.toml # quick low-res preview: color fields instead of footage
+./ezmvm.sh timeline my_video.toml # print sections, shots and transitions as a table
 ./ezmvm.sh beats song.mp3         # show the detected tempo
 ./ezmvm.sh plugins                # list transitions, beat detectors, overlays
 ./ezmvm.sh gui my_video.toml      # open a project in the app
@@ -36,10 +38,57 @@ transitions you like, and press **Render video**.
 
 Projects are plain TOML files (see `ezmvm init`), so the app and the CLI can open each other's projects.
 
+### Choreograph first, render later
+
+Split the song into **sections** (verse, chorus, drop...), each with its own tempo, cut pacing, layout and
+transitions, and place individual **shots** by hand where it matters. Every layout slot holds either a clip
+or a labelled color-field **placeholder** ("tiktok A", "wide: city at night").
+
+`ezmvm animatic` (or **Preview animatic** in the app) renders the whole video in a few seconds at 640x360,
+using placeholders for anything without footage. It burns in the section name and BPM, a beat flash, the
+name of each transition, and a section strip with a playhead, so you can check the flow against the music
+before any footage exists. Missing intro and watermark files become placeholders too.
+
+Layouts: `single`, `triptych` (three different sources), `triptych_mirror` (centre source, mirrored
+sides), `triptych_repeat` (one source three times), `split`. Three columns suit vertical clips: at 1080p
+each column is 640x1080, close to 9:16.
+
+**Timeline editor.** The app's **Timeline** tab shows the song's waveform, its sections, the beat grid,
+every shot (with a small icon of its layout) and the transitions between them. You can:
+- right-click the section lane to add, rename or delete sections, and drag the white handles to move them
+  (**S** adds a section at the playhead);
+- click a section to set its tempo, cut pacing, layout, transition pool and color;
+- click a shot to change its length in beats, layout, outgoing transition, and what goes in each slot
+  (a label, or a clip and its in-point). Editing a generated shot **pins** it: it becomes explicit
+  and stops following the section's rules. Pinned shots are drawn solid, generated ones dashed;
+- play the song (**Space**) with a moving playhead, and **tap tempo** (**T**, four or more taps on the
+  beat) to set the current section's BPM and phase by ear;
+- undo/redo every edit (**Ctrl+Z** / **Ctrl+Y**). **Preview animatic** renders what you see.
+
+**Clip bin.** Below the timeline, the bin shows every clip with a thumbnail, its length, orientation
+(vertical, horizontal, square; phone rotation metadata is respected) and how often it's used.
+- Drag a clip from the bin, or files straight from Explorer/Finder, onto a slot of a shot. Dropping
+  several clips fills that slot and the ones after it. Dropped files are added to the clip list.
+- **Fill empty slots** writes the footage the sequencer would choose into every slot that has no clip
+  or color yet, and pins every shot, so you can then swap clips one at a time.
+- Footage is matched to slot shape: vertical clips go to tall slots (triptych columns), widescreen clips
+  to full-frame shots. If no clip of the right shape exists, any clip is used.
+- **Show footage** draws thumbnails in the shots and makes **Preview animatic** use real footage where a
+  slot has it (`animatic.use_clips`, or `ezmvm animatic --with-clips`).
+
+**Layout transitions.** Where the layout changes, EZ-MVM picks a transition that knows both layouts:
+`columns_in` (single to three columns: the columns slide in from the left, right and top),
+`center_expand` (three columns to single: the new shot opens in the centre column and widens),
+`center_collapse`, `columns_out` and `column_cascade`. Set `transitions.layout_change` to a list to
+choose them yourself, or to `[]` to use the normal pool. They're built from cheap per-frame filters, so
+they cost about the same as a crossfade.
+
+See `examples/choreography.toml`. Projects without sections work as before: one section covering the song.
+
 ### Features
 - Beat detection with a built-in NumPy tracker (no heavy dependencies), a fixed-BPM grid, or optional librosa.
 - Cut every N beats, with a minimum shot length so fast songs don't turn into strobe lights.
-- 24 transitions out of the box (hard cut plus FFmpeg's `xfade` family), cycled or picked at random.
+- 29 transitions out of the box: hard cut, FFmpeg's `xfade` family, and five layout-aware column transitions.
 - Clips played in order or sampled at random; trim each clip with `start`/`end`.
 - Optional intro clip prepended to every video, image watermark, and a credits end card.
 - Crop-to-fill or letterbox framing, any resolution (including vertical), any frame rate.
@@ -47,9 +96,9 @@ Projects are plain TOML files (see `ezmvm init`), so the app and the CLI can ope
 ## How it works
 
 ```
-song ──> beat detector ──> cut points ──> sequencer picks footage per shot
-                                              │
-             shots normalised to size/fps (in parallel)
+song ──> beat detector ──> sections + beat grids ──> shots (explicit or generated)
+                                              │      slots: clip, sequencer pick, or placeholder
+            each shot composed from its layout's panels (in parallel)
                                               │
      one FFmpeg pass: transitions ─> overlays ─> [intro + main + credits] ─> MP4
 ```
@@ -59,17 +108,20 @@ song ──> beat detector ──> cut points ──> sequencer picks footage pe
 | `ezmvm/config.py` | Project model, loaded from and saved to TOML |
 | `ezmvm/plugins/` | Plugin base classes and the registry |
 | `ezmvm/builtin/` | Built-in plugins (registered through the same entry points as third-party ones) |
-| `ezmvm/timeline.py` | Beats to cut points, transition choice, shot lengths |
+| `ezmvm/timeline.py` | Resolves sections, beat grids, shots, slots and transitions into one timeline |
+| `ezmvm/edit.py` | Editing operations on the choreography (sections, pinning, tap tempo, undo), Qt-free |
 | `ezmvm/render.py` | Render pipeline; reports progress through one callback |
-| `ezmvm/cli.py`, `ezmvm/gui/` | Thin front ends over the same core |
+| `ezmvm/cli.py`, `ezmvm/gui/` | Thin front ends over the same core (`gui/timeline_editor.py` is the Timeline tab) |
 
 Plugins never call FFmpeg themselves; they return data (beat times, shot lists) or filtergraph snippets.
 That keeps them small and lets the core schedule and test them.
 
 ## Writing a plugin
 
-There are four plugin types: `Transition`, `BeatDetector`, `Sequencer` and `Overlay` (in `ezmvm.plugins`).
+There are five plugin types: `Transition`, `BeatDetector`, `Sequencer`, `Overlay` and `Layout` (in `ezmvm.plugins`).
 A plugin is a class with a `name`; it receives its options from the project file as keyword arguments.
+A transition that sets `layout_aware = True` also gets a `ctx` describing the layouts and panel geometry
+on both sides of the cut (see `ezmvm/builtin/layout_transitions.py`).
 Publish it through an entry point and EZ-MVM, including the app's dropdowns, picks it up automatically:
 
 ```toml

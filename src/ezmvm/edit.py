@@ -1,0 +1,243 @@
+"""Editing operations on a project's choreography, independent of any GUI.
+
+The timeline editor (and anything else, e.g. future CLI commands) changes the project only through
+these functions, so every edit is testable without Qt. They mutate `project.sections` in place and
+take a resolved `Timeline` where they need to know what is currently on screen.
+"""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .config import Project, SectionSpec, ShotSpec, SlotSpec
+from .timeline import Timeline
+
+MIN_SECTION = 0.5  # seconds
+
+
+def ensure_sections(project: Project) -> None:
+    """Give a project without sections one explicit section covering the whole song."""
+    if not project.sections:
+        project.sections = [SectionSpec(name="Song", start=0.0)]
+
+
+def section_at(tl: Timeline, t: float) -> int:
+    """Index (in tl.sections) of the section containing time t."""
+    for i, sec in enumerate(tl.sections):
+        if sec.start <= t < sec.end:
+            return i
+    return len(tl.sections) - 1
+
+
+def shot_at(tl: Timeline, t: float) -> int:
+    for k, shot in enumerate(tl.shots):
+        if shot.start <= t < shot.end:
+            return k
+    return len(tl.shots) - 1
+
+
+def _unique_name(project: Project, base: str) -> str:
+    names = {s.name for s in project.sections}
+    if base not in names:
+        return base
+    n = 2
+    while f"{base} {n}" in names:
+        n += 1
+    return f"{base} {n}"
+
+
+def add_section(project: Project, tl: Timeline, at: float, name: str | None = None) -> int:
+    """Split the section containing `at` into two. Returns the new section's index in project.sections.
+
+    The new section inherits the tempo, pacing and layout of the one it splits; explicit shots stay
+    with the earlier section (they are cut off at its new end if they no longer fit).
+    """
+    ensure_sections(project)
+    parent_i = tl.sections[section_at(tl, at)].spec_index
+    parent = project.sections[parent_i]
+    sec = tl.sections[section_at(tl, at)]
+    if at - sec.start < MIN_SECTION or sec.end - at < MIN_SECTION:
+        raise ValueError(f"Sections must be at least {MIN_SECTION}s long")
+    new = SectionSpec(name=name or _unique_name(project, "Section"), start=round(at, 3), bpm=parent.bpm,
+                      first_beat=parent.first_beat, every=parent.every, layout=parent.layout,
+                      transitions=list(parent.transitions) if parent.transitions else None)
+    project.sections.insert(parent_i + 1, new)
+    if parent.end is not None and parent.end > at:
+        parent.end = None
+    return parent_i + 1
+
+
+def remove_section(project: Project, index: int) -> None:
+    """Delete a section; the previous one (or the next, for the first) takes over its time."""
+    ensure_sections(project)
+    if len(project.sections) <= 1:
+        raise ValueError("A project needs at least one section")
+    removed = project.sections.pop(index)
+    if index == 0:
+        project.sections[0].start = removed.start
+
+
+def move_section_start(project: Project, index: int, t: float, duration: float) -> float:
+    """Move the boundary at the start of section `index`. Returns the time actually used."""
+    ensure_sections(project)
+    if index == 0:
+        return project.sections[0].start
+    lo = project.sections[index - 1].start + MIN_SECTION
+    hi = (project.sections[index + 1].start if index + 1 < len(project.sections) else duration) - MIN_SECTION
+    t = round(float(np.clip(t, lo, hi)), 3)
+    project.sections[index].start = t
+    return t
+
+
+def _beats_in(tl: Timeline, shot_index: int) -> int:
+    shot = tl.shots[shot_index]
+    beats = tl.sections[shot.section].beats
+    return int(np.sum((beats > shot.start + 0.05) & (beats <= shot.end + 0.05)))
+
+
+def pin_shot(project: Project, tl: Timeline, shot_index: int) -> tuple[int, int]:
+    """Make shot `shot_index` (and every shot before it in its section) explicit, as currently shown.
+
+    Length and layout are frozen; transitions stay automatic unless set (cycling is by position, so
+    pinning doesn't change them).
+
+    Generated shots can't be edited directly because they are recomputed from the section's rules;
+    pinning makes them explicit so they can be. Returns
+    (section index in project.sections, shot index in that section's `shots`).
+    """
+    ensure_sections(project)
+    shot = tl.shots[shot_index]
+    sec_i = tl.sections[shot.section].spec_index
+    spec = project.sections[sec_i]
+    in_section = [k for k, s in enumerate(tl.shots) if s.section == shot.section]
+    for k in in_section:
+        s = tl.shots[k]
+        if s.spec_index is None:
+            count = _beats_in(tl, k) or (spec.every or project.beats.every)
+            if abs(s.end - tl.sections[shot.section].end) < 1e-6:
+                count += 1  # more beats than remain: "to the end of the section", as shown
+            layout = None if s.layout == spec.layout else s.layout
+            spec.shots.append(ShotSpec(beats=count, layout=layout))  # transition stays automatic
+        if k == shot_index:
+            break
+    return sec_i, in_section.index(shot_index)
+
+
+def unpin_shots_from(project: Project, section_index: int, shot_spec_index: int) -> None:
+    """Drop explicit shots from `shot_spec_index` on, so the section generates them again."""
+    del project.sections[section_index].shots[shot_spec_index:]
+
+
+def set_slot(shot: ShotSpec, slot_index: int, **changes) -> None:
+    """Set fields (clip, start, label, color) of one slot, creating empty slots as needed."""
+    while len(shot.slots) <= slot_index:
+        shot.slots.append(SlotSpec())
+    for key, value in changes.items():
+        setattr(shot.slots[slot_index], key, value)
+
+
+def tap_tempo(taps: list[float]) -> tuple[float, float] | None:
+    """BPM and a beat time from tapped times (seconds). Needs at least 4 taps; uses the last 12."""
+    taps = sorted(taps)[-12:]
+    if len(taps) < 4:
+        return None
+    intervals = np.diff(taps)
+    period = float(np.median(intervals))
+    if period <= 0.2 or period > 2.0:
+        return None
+    # Least-squares fit of tap times to a straight grid gives a steadier phase than the last tap.
+    n = np.round((np.array(taps) - taps[0]) / period)
+    slope, intercept = np.polyfit(n, taps, 1)
+    return round(60.0 / float(slope), 2), round(float(intercept + slope * n[-1]), 3)
+
+
+@dataclass
+class History:
+    """Undo/redo of a project's choreography (sections and transition settings)."""
+
+    limit: int = 100
+    _undo: list = field(default_factory=list)
+    _redo: list = field(default_factory=list)
+
+    @staticmethod
+    def _snap(project: Project):
+        return copy.deepcopy((project.sections, project.transitions))
+
+    def record(self, project: Project) -> None:
+        """Call before every edit."""
+        self._undo.append(self._snap(project))
+        del self._undo[:-self.limit]
+        self._redo.clear()
+
+    def undo(self, project: Project) -> bool:
+        if not self._undo:
+            return False
+        self._redo.append(self._snap(project))
+        project.sections, project.transitions = self._undo.pop()
+        return True
+
+    def redo(self, project: Project) -> bool:
+        if not self._redo:
+            return False
+        self._undo.append(self._snap(project))
+        project.sections, project.transitions = self._redo.pop()
+        return True
+
+
+def project_path(project: Project, path: str | Path) -> str:
+    """How to store a path in the project file: relative to the project folder when inside it."""
+    from pathlib import Path as _P
+    p = _P(path).resolve()
+    try:
+        return p.relative_to(project.base_dir.resolve()).as_posix()
+    except ValueError:
+        return str(p)
+
+
+def assign_clips(project: Project, tl: Timeline, shot_index: int, slot_index: int, paths: list[str]) -> None:
+    """Put clips into a shot's slots, starting at `slot_index` (several paths fill the following slots).
+
+    The shot is pinned first. Clip in-points start at the clip's trim (from the clip list) or 0.
+    """
+    sec_i, shot_i = pin_shot(project, tl, shot_index)
+    shot = project.sections[sec_i].shots[shot_i]
+    trims = {str(project.resolve(c.path)): c.start for c in project.clips}
+    n_slots = len(tl.shots[shot_index].slots) or 1
+    for offset, path in enumerate(paths):
+        j = slot_index + offset
+        if j >= n_slots:
+            break
+        set_slot(shot, j, clip=project_path(project, path), start=trims.get(str(project.resolve(path)), 0.0))
+
+
+def autofill(project: Project, footage_tl: Timeline) -> int:
+    """Write the footage the sequencer would pick into every slot that has no clip yet.
+
+    `footage_tl` must be resolved with footage (build_timeline(..., footage=True)). Every shot gets
+    pinned, so the result is fully explicit and can then be adjusted shot by shot. Returns how many
+    slots were filled.
+    """
+    ensure_sections(project)
+    tl = footage_tl
+    # Pin each section once, through its last shot (pin_shot pins everything before it too).
+    last_in_section = {}
+    for k, shot in enumerate(tl.shots):
+        last_in_section[shot.section] = k
+    for k in last_in_section.values():
+        pin_shot(project, tl, k)
+    filled = 0
+    position: dict[int, int] = {}
+    for k, shot in enumerate(tl.shots):
+        shot_i = position.get(shot.section, 0)
+        position[shot.section] = shot_i + 1
+        spec = project.sections[tl.sections[shot.section].spec_index].shots[shot_i]
+        for j, slot in enumerate(shot.slots):
+            existing = spec.slots[j] if j < len(spec.slots) else None
+            if slot.clip is None or (existing and (existing.clip or existing.color)):
+                continue
+            set_slot(spec, j, clip=project_path(project, slot.clip), start=round(slot.start, 3))
+            filled += 1
+    return filled

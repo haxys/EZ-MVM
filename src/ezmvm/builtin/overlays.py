@@ -29,8 +29,15 @@ class Watermark(Overlay):
         opacity = float(self.options.get("opacity", 0.6))
         width = max(2, int(ctx.width * float(self.options.get("scale", 0.12))) // 2 * 2)
         margin = int(self.options.get("margin", round(ctx.height * 0.03)))
-        idx = ctx.add_input("-i", str(ctx.resolve(path)))
         x, y = (p.format(m=margin) for p in _POSITIONS[position])
+        if ctx.animatic and not ctx.resolve(path).exists():
+            # Preview without the image: a translucent box where the watermark will sit.
+            h = max(2, width // 2 // 2 * 2)
+            x, y = (e.replace("W", str(ctx.width)).replace("H", str(ctx.height))
+                    .replace("w", str(width)).replace("h", str(h)) for e in (x, y))
+            return (f"[{inp}]drawbox=x={x}:y={y}:w={width}:h={h}:color=white@{opacity * 0.6:.2f}:t=fill,"
+                    f"drawbox=x={x}:y={y}:w={width}:h={h}:color=white:t=2[{out}]")
+        idx = ctx.add_input("-i", str(ctx.resolve(path)))
         wm = f"wm{idx}"
         return (f"[{idx}:v]format=rgba,scale={width}:-2,colorchannelmixer=aa={opacity:.3f}[{wm}];"
                 f"[{inp}][{wm}]overlay=x={x}:y={y}:format=auto[{out}]")

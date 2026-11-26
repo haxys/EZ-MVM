@@ -1,4 +1,7 @@
-"""The render pipeline: analyse -> plan -> normalise shots -> one final FFmpeg pass.
+"""The render pipeline: analyse -> timeline -> compose each shot -> one final FFmpeg pass.
+
+The same pipeline renders the animatic: a fast, low-resolution preview in which slots without
+footage are labelled color fields, with section names, beat ticks and transition names burned in.
 
 Stages report progress through a single callback so the CLI and the GUI share this code unchanged.
 """
@@ -19,8 +22,8 @@ import numpy as np
 
 from .config import Project
 from .media import Cancelled, decode_audio, default_font, filter_script_args, probe, run_ffmpeg
-from .plugins import BeatDetector, OverlayContext, Registry, default_registry
-from .timeline import EditPlan, build_plan
+from .plugins import BeatDetector, Layout, OverlayContext, Registry, TransitionContext, default_registry
+from .timeline import Timeline, TimelineShot, build_timeline
 
 log = logging.getLogger(__name__)
 
@@ -60,6 +63,14 @@ def detect_beats(project: Project, registry: Registry | None = None) -> tuple[np
     return np.sort(beats[(beats >= 0) & (beats <= duration)]), duration
 
 
+def fit_filter(w: int, h: int, fit: str) -> str:
+    if fit == "pad":
+        return f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+    if fit == "crop":
+        return f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1"
+    raise ValueError("output.fit must be 'crop' or 'pad'")
+
+
 def scale_filter(w: int, h: int, fps: int, fit: str) -> str:
     if fit == "pad":
         geo = f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
@@ -70,16 +81,37 @@ def scale_filter(w: int, h: int, fps: int, fit: str) -> str:
     return f"{geo},setsar=1,fps={fps},format=yuv420p"
 
 
+@dataclass
+class Format:
+    width: int
+    height: int
+    fps: int
+    fit: str
+    crf: int
+    preset: str
+
+
+def _enable_any(times: list[tuple[float, float]]) -> str:
+    return "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in times)
+
+
 class Renderer:
     def __init__(self, project: Project, registry: Registry | None = None,
                  on_progress: ProgressFn | None = None, cancel: threading.Event | None = None,
-                 workers: int | None = None, keep_temp: bool = False) -> None:
+                 workers: int | None = None, keep_temp: bool = False, animatic: bool = False) -> None:
         self.p = project
         self.reg = registry or default_registry()
         self.on_progress = on_progress or (lambda _p: None)
         self.cancel = cancel or threading.Event()
         self.workers = workers or max(1, min(4, (os.cpu_count() or 2) // 2))
         self.keep_temp = keep_temp
+        self.animatic = animatic
+        o, a = project.output, project.animatic
+        if animatic:
+            self.fmt = Format(a.width, a.height, a.fps, o.fit, 26, "ultrafast")
+        else:
+            self.fmt = Format(o.width, o.height, o.fps, o.fit, o.crf, o.preset)
+        self.font: str | None = None  # font file name inside the work dir
 
     # Overall progress budget per stage.
     _STAGES = {"analyse": (0.0, 0.05), "shots": (0.05, 0.55), "final": (0.55, 1.0)}
@@ -92,26 +124,42 @@ class Renderer:
         if self.cancel.is_set():
             raise Cancelled()
 
+    def output_path(self) -> Path:
+        if not self.animatic:
+            return self.p.resolve(self.p.output.path)
+        if self.p.animatic.path:
+            return self.p.resolve(self.p.animatic.path)
+        main = self.p.resolve(self.p.output.path)
+        return main.with_name(f"{main.stem}_animatic.mp4")
+
+    def timeline(self) -> Timeline:
+        beats, duration = detect_beats(self.p, self.reg)
+        footage = not self.animatic or self.p.animatic.use_clips
+        return build_timeline(self.p, beats, duration, self.reg, footage=footage)
+
     # ------------------------------------------------------------------ public
     def render(self) -> Path:
-        problems = self.p.validate()
+        problems = self.p.validate(animatic=self.animatic)
         if problems:
             raise ValueError("Project is not ready:\n  - " + "\n  - ".join(problems))
-        out_path = self.p.resolve(self.p.output.path)
+        out_path = self.output_path()
         out_path.parent.mkdir(parents=True, exist_ok=True)
 
         self._report("analyse", 0)
-        beats, duration = detect_beats(self.p, self.reg)
-        plan = build_plan(self.p, beats, duration, self.reg)
-        bpm = f"{plan.bpm:.1f}" if plan.bpm else "?"
-        log.info("Detected %d beats (~%s BPM); %d shots", len(beats), bpm, len(plan.segments))
+        tl = self.timeline()
+        bpms = ", ".join(f"{s.name} {s.bpm:.0f}" for s in tl.sections if s.bpm) or "no beat"
+        log.info("%d sections (BPM: %s), %d shots", len(tl.sections), bpms, len(tl.shots))
         self._report("analyse", 1)
         self._check()
 
         work = Path(tempfile.mkdtemp(prefix="ezmvm-"))
         try:
-            shot_files = self._render_shots(plan, work)
-            self._render_final(plan, shot_files, work, out_path)
+            font = self._font_path()
+            if font:
+                self.font = "font" + font.suffix.lower()
+                shutil.copyfile(font, work / self.font)
+            shot_files = self._render_shots(tl, work)
+            self._render_final(tl, shot_files, work, out_path)
         finally:
             if self.keep_temp:
                 log.info("Kept temporary files in %s", work)
@@ -120,50 +168,122 @@ class Renderer:
         log.info("Wrote %s", out_path)
         return out_path
 
-    # ------------------------------------------------------------------ stage 1
-    def _render_shots(self, plan: EditPlan, work: Path) -> list[Path]:
-        """Cut every shot to exact length at the output size/fps, so the final pass is uniform."""
-        o = self.p.output
-        vf = scale_filter(o.width, o.height, o.fps, o.fit)
-        total = len(plan.segments)
+    def _font_path(self) -> Path | None:
+        c = self.p.credits
+        if c and c.font:
+            return self.p.resolve(c.font)
+        return default_font()
+
+    def _text(self, work: Path, name: str, text: str, size: int, x: str, y: str, color: str = "white",
+              box: bool = False, enable: str | None = None) -> str:
+        """A drawtext filter reading its text from a file in the work dir (no escaping needed)."""
+        if not self.font:
+            return "null"
+        (work / name).write_text(text, encoding="utf-8")
+        f = (f"drawtext=fontfile={self.font}:textfile={name}:expansion=none:fontsize={size}:"
+             f"fontcolor={color}:x={x}:y={y}")
+        if box:
+            f += f":box=1:boxcolor=black@0.55:boxborderw={max(2, size // 4)}"
+        if enable:
+            f += f":enable='{enable}'"
+        return f
+
+    # ------------------------------------------------------------------ stage 1: compose shots
+    def _render_shots(self, tl: Timeline, work: Path) -> list[Path]:
+        total = len(tl.shots)
         done = [0.0] * total
         lock = threading.Lock()
 
         def one(i: int) -> Path:
             self._check()
-            seg = plan.segments[i]
-            length = seg.shot.length
-            dst = work / f"shot_{i:04d}.mp4"
-            # Freeze the last frame if the source is too short, then trim to the exact length.
-            filt = f"{vf},tpad=stop_mode=clone:stop_duration={length:.3f},trim=duration={length:.3f},setpts=PTS-STARTPTS"
 
             def prog(f: float) -> None:
                 with lock:
                     done[i] = f
                     self._report("shots", sum(done) / total)
 
-            run_ffmpeg(["-ss", f"{seg.shot.start:.3f}", "-t", f"{length + 0.5:.3f}", "-i", str(seg.shot.path),
-                        "-an", "-vf", filt, "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
-                        "-g", str(o.fps), str(dst)],
-                       expected_duration=length, on_progress=prog, cancel=self.cancel)
-            return dst
+            return self._compose_shot(i, tl.shots[i], work, prog)
 
         with ThreadPoolExecutor(self.workers) as pool:
             return list(pool.map(one, range(total)))
 
-    # ------------------------------------------------------------------ stage 2
-    def _render_final(self, plan: EditPlan, shots: list[Path], work: Path, out_path: Path) -> None:
-        o, p = self.p.output, self.p
+    def _compose_shot(self, i: int, shot: TimelineShot, work: Path, prog) -> Path:
+        """Render one shot at exact length: every layout panel filled with footage or a placeholder."""
+        f = self.fmt
+        length = shot.length
+        layout = self.reg.create("layouts", shot.layout)
+        assert isinstance(layout, Layout)
+        panels = layout.panels(f.width, f.height)
+        inputs: list[str] = []
+        graph = [f"color=c=black:s={f.width}x{f.height}:r={f.fps}:d={length:.3f}[base]"]
+        labels: list[tuple[str, int, int]] = []  # (stream label, x, y)
+        n_inputs = 0
+
+        for j, slot in enumerate(shot.slots):
+            mine = [p for p in panels if p.slot == j]
+            if not mine:
+                continue
+            if slot.clip is not None:
+                inputs += ["-ss", f"{slot.start:.3f}", "-t", f"{length + 0.5:.3f}", "-i", str(slot.clip)]
+                src = (f"[{n_inputs}:v]fps={f.fps},tpad=stop_mode=clone:stop_duration={length:.3f},"
+                       f"trim=duration={length:.3f},setpts=PTS-STARTPTS")
+                n_inputs += 1
+                names = [f"c{j}_{k}" for k in range(len(mine))]
+                graph.append(f"{src},split={len(mine)}" + "".join(f"[{n}]" for n in names) if len(mine) > 1
+                             else f"{src}[{names[0]}]")
+                for k, (pnl, nm) in enumerate(zip(mine, names)):
+                    flip = ",hflip" if pnl.hflip else ""
+                    graph.append(f"[{nm}]{fit_filter(pnl.w, pnl.h, f.fit)}{flip}[p{j}_{k}]")
+                    labels.append((f"p{j}_{k}", pnl.x, pnl.y))
+            else:
+                for k, pnl in enumerate(mine):
+                    text = slot.label
+                    size = int(max(10, min(pnl.h / 9, pnl.w * 0.92 / (0.58 * max(len(text), 6)))))
+                    border = max(2, min(pnl.w, pnl.h) // 90)
+                    draw = self._text(work, f"label_{i}_{j}_{k}.txt", text, size, "(w-text_w)/2", "(h-text_h)/2")
+                    if pnl.hflip:
+                        draw += "," + self._text(work, f"mirror_{i}_{j}_{k}.txt", "mirrored", max(9, size * 2 // 3),
+                                                 "(w-text_w)/2", f"(h+text_h)/2+{size}")
+                    graph.append(f"color=c={slot.color}:s={pnl.w}x{pnl.h}:r={f.fps}:d={length:.3f},"
+                                 f"drawbox=x=0:y=0:w=iw:h=ih:color=black@0.35:t={border},{draw}[p{j}_{k}]")
+                    labels.append((f"p{j}_{k}", pnl.x, pnl.y))
+
+        cur = "base"
+        for n, (lbl, x, y) in enumerate(labels):
+            graph.append(f"[{cur}][{lbl}]overlay=x={x}:y={y}:eof_action=pass[o{n}]")
+            cur = f"o{n}"
+        graph.append(f"[{cur}]trim=duration={length:.3f},setpts=PTS-STARTPTS,format=yuv420p[v]")
+
+        script = work / f"shot_{i:04d}.txt"
+        script.write_text(";\n".join(graph), encoding="utf-8")
+        dst = work / f"shot_{i:04d}.mp4"
+        crf = "16" if not self.animatic else str(self.fmt.crf)
+        run_ffmpeg([*inputs, *filter_script_args(script.name), "-map", "[v]", "-an",
+                    "-c:v", "libx264", "-preset", "veryfast" if not self.animatic else "ultrafast",
+                    "-crf", crf, "-g", str(f.fps), dst.name],
+                   cwd=work, expected_duration=length, on_progress=prog, cancel=self.cancel)
+        return dst
+
+    # ------------------------------------------------------------------ stage 2: assemble
+    def _render_final(self, tl: Timeline, shots: list[Path], work: Path, out_path: Path) -> None:
+        f, p = self.fmt, self.p
         inputs: list[list[str]] = [["-i", s.name] for s in shots]  # cwd=work keeps names short
         graph: list[str] = []
 
         for i in range(len(shots)):
             graph.append(f"[{i}:v]settb=AVTB,setpts=PTS-STARTPTS[s{i}]")
         cur = "s0"
-        for k, seg in enumerate(plan.segments[:-1]):
-            trans = self.reg.create("transitions", seg.transition)
+        for k, shot in enumerate(tl.shots[:-1]):
+            trans = self.reg.create("transitions", shot.transition)
             nxt = f"x{k}"
-            graph.append(trans.filter(cur, f"s{k + 1}", nxt, seg.end, seg.transition_duration))
+            kw = {}
+            if getattr(trans, "layout_aware", False):
+                after = tl.shots[k + 1]
+                kw["ctx"] = TransitionContext(
+                    f.width, f.height, f.fps, shot.layout, after.layout,
+                    tuple(self.reg.create("layouts", shot.layout).panels(f.width, f.height)),
+                    tuple(self.reg.create("layouts", after.layout).panels(f.width, f.height)))
+            graph.append(trans.filter(cur, f"s{k + 1}", nxt, shot.end, shot.transition_duration, **kw))
             cur = nxt
 
         # Song.
@@ -175,23 +295,26 @@ class Renderer:
         graph.append(f"[{a_idx}:a]{AUDIO_FMT},atrim=duration={a_dur:.3f},asetpts=PTS-STARTPTS{afade}[amain]")
 
         # Overlays (main section only, so the intro and credits stay clean).
-        ctx = OverlayContext(o.width, o.height, o.fps, plan.duration, p.base_dir, inputs, _input_offset=0)
+        ctx = OverlayContext(f.width, f.height, f.fps, tl.duration, p.base_dir, inputs, _input_offset=0,
+                             animatic=self.animatic)
         for j, spec in enumerate(p.overlays):
             ov = self.reg.create("overlays", spec.type, **spec.options)
             nxt = f"ov{j}"
             graph.append(ov.filter(ctx, cur, nxt))
             cur = nxt
+        if self.animatic:
+            graph.append(f"[{cur}]{self._burn_ins(tl, work)}[anim]")
+            cur = "anim"
         graph.append(f"[{cur}]format=yuv420p,setsar=1[vmain]")
 
         parts = [("vmain", "amain")]
-        total = plan.duration
-
+        total = tl.duration
         if p.intro:
-            iv, ia, dur = self._intro(inputs, graph)
+            iv, ia, dur = self._intro(inputs, graph, work)
             parts.insert(0, (iv, ia))
             total += dur
         if p.credits:
-            cv, ca = self._credits(inputs, graph, work)
+            cv, ca = self._credits(graph, work)
             parts.append((cv, ca))
             total += p.credits.duration
 
@@ -206,44 +329,82 @@ class Renderer:
         script.write_text(";\n".join(graph), encoding="utf-8")
         args = [a for inp in inputs for a in inp]
         args += [*filter_script_args(script.name), "-map", f"[{vout}]", "-map", f"[{aout}]",
-                 "-c:v", "libx264", "-preset", o.preset, "-crf", str(o.crf), "-pix_fmt", "yuv420p",
-                 "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", str(out_path)]
+                 "-c:v", "libx264", "-preset", f.preset, "-crf", str(f.crf), "-pix_fmt", "yuv420p",
+                 "-c:a", "aac", "-b:a", "256k" if not self.animatic else "128k",
+                 "-movflags", "+faststart", str(out_path)]
         run_ffmpeg(args, cwd=work, expected_duration=total,
-                   on_progress=lambda f: self._report("final", f), cancel=self.cancel)
+                   on_progress=lambda fr: self._report("final", fr), cancel=self.cancel)
 
-    def _intro(self, inputs: list[list[str]], graph: list[str]) -> tuple[str, str, float]:
-        o = self.p.output
+    def _burn_ins(self, tl: Timeline, work: Path, prefix: str = "bi") -> str:
+        """Animatic guides: section strip with playhead, section name, beat ticks, transition names."""
+        f = self.fmt
+        W, H, D = f.width, f.height, tl.duration
+        bar = max(6, H // 40)
+        size = max(10, H // 24)
+        filters = []
+        # Section strip along the bottom, with a playhead.
+        for sec in tl.sections:
+            x0, x1 = int(sec.start / D * W), int(sec.end / D * W)
+            filters.append(f"drawbox=x={x0}:y={H - bar}:w={max(1, x1 - x0)}:h={bar}:color={sec.color}:t=fill")
+        # Section name, top-left.
+        for si, sec in enumerate(tl.sections):
+            bpm = f"  {sec.bpm:.0f} BPM" if sec.bpm else ""
+            filters.append(self._text(work, f"sec_{si}.txt", f"{sec.name}{bpm}", size, str(size // 2), str(size // 2),
+                                      box=True, enable=f"between(t,{sec.start:.3f},{sec.end:.3f})"))
+        # Beat ticks: a dot that flashes on every beat (chunked to keep expressions short).
+        beats = [float(b) for b in tl.beats]
+        dot = max(8, H // 22)
+        for c in range(0, len(beats), 60):
+            chunk = beats[c:c + 60]
+            en = _enable_any([(b, b + 0.1) for b in chunk])
+            filters.append(f"drawbox=x={W - dot - size // 2}:y={size // 2}:w={dot}:h={dot}:color=white:t=fill:enable='{en}'")
+        # Transition name at each cut.
+        for k, shot in enumerate(tl.shots[:-1]):
+            show = max(shot.transition_duration, 0.4)
+            filters.append(self._text(work, f"tr_{k}.txt", f"{shot.transition}", size, "(w-text_w)/2",
+                                      f"h-{bar}-text_h-{size}", color="yellow", box=True,
+                                      enable=f"between(t,{shot.end:.3f},{shot.end + show:.3f})"))
+        # Playhead: drawbox can't move over time, so overlay a small bar whose x follows t.
+        head = f"color=c=white:s=3x{bar + 3}:r={f.fps}:d={D:.3f}"
+        return (",".join(filters) + f"[{prefix}_g];{head}[{prefix}_ph];"
+                f"[{prefix}_g][{prefix}_ph]overlay=x='t/{D:.3f}*{W}':y={H - bar - 3}")
+
+    def _intro(self, inputs: list[list[str]], graph: list[str], work: Path) -> tuple[str, str, float]:
+        f = self.fmt
         path = self.p.resolve(self.p.intro.path)
+        if not path.exists():  # animatic without the file: a labelled placeholder
+            dur = self.p.intro.duration
+            draw = self._text(work, "intro.txt", f"INTRO ({path.name})", max(10, f.height // 14),
+                              "(w-text_w)/2", "(h-text_h)/2")
+            graph.append(f"color=c=#444444:s={f.width}x{f.height}:r={f.fps}:d={dur:.3f},{draw},"
+                         f"format=yuv420p,setsar=1,settb=AVTB[iv]")
+            graph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f},aformat=sample_fmts=fltp[ia]")
+            return "iv", "ia", dur
         info = probe(path)
         idx = len(inputs)
         inputs.append(["-i", str(path)])
         dur = info.duration or 0.0
-        graph.append(f"[{idx}:v]{scale_filter(o.width, o.height, o.fps, o.fit)},settb=AVTB,setpts=PTS-STARTPTS[iv]")
+        graph.append(f"[{idx}:v]{scale_filter(f.width, f.height, f.fps, f.fit)},trim=duration={dur:.3f},"
+                     f"settb=AVTB,setpts=PTS-STARTPTS[iv]")
         if info.has_audio:
             graph.append(f"[{idx}:a]{AUDIO_FMT},apad,atrim=duration={dur:.3f},asetpts=PTS-STARTPTS[ia]")
         else:
             graph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f},aformat=sample_fmts=fltp[ia]")
         return "iv", "ia", dur
 
-    def _credits(self, inputs: list[list[str]], graph: list[str], work: Path) -> tuple[str, str]:
-        o, c = self.p.output, self.p.credits
-        font = self.p.resolve(c.font) if c.font else default_font()
-        if font is None or not Path(font).exists():
+    def _credits(self, graph: list[str], work: Path) -> tuple[str, str]:
+        f, c = self.fmt, self.p.credits
+        if not self.font:
             raise ValueError("No font found for the credits. Set credits.font to a .ttf file.")
-        # Copy the font and write each line to a file in the work dir, so nothing in the
-        # filtergraph needs escaping (Windows drive letters and quotes break drawtext options).
-        shutil.copyfile(font, work / ("font" + Path(font).suffix))
-        fontname = "font" + Path(font).suffix
         lines = c.lines or [""]
-        spacing = int(c.fontsize * 1.5)
+        scale = f.height / self.p.output.height  # keep proportions in the animatic
+        fontsize = max(8, int(c.fontsize * scale))
+        spacing = int(fontsize * 1.5)
         top = f"(h-{spacing * len(lines)})/2"
         fade = min(0.75, c.duration / 4)
-        draws = []
-        for i, line in enumerate(lines):
-            (work / f"credit_{i}.txt").write_text(line, encoding="utf-8")
-            draws.append(f"drawtext=fontfile={fontname}:textfile=credit_{i}.txt:expansion=none:"
-                         f"fontsize={c.fontsize}:fontcolor={c.color}:x=(w-text_w)/2:y={top}+{i * spacing}")
-        graph.append(f"color=c={c.background}:s={o.width}x{o.height}:r={o.fps}:d={c.duration:.3f},"
+        draws = [self._text(work, f"credit_{i}.txt", line, fontsize, "(w-text_w)/2", f"{top}+{i * spacing}",
+                            color=c.color) for i, line in enumerate(lines)]
+        graph.append(f"color=c={c.background}:s={f.width}x{f.height}:r={f.fps}:d={c.duration:.3f},"
                      f"{','.join(draws)},fade=t=in:d={fade:.3f},fade=t=out:st={c.duration - fade:.3f}:d={fade:.3f},"
                      f"format=yuv420p,setsar=1,settb=AVTB[cv]")
         graph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={c.duration:.3f},aformat=sample_fmts=fltp[ca]")
@@ -252,3 +413,7 @@ class Renderer:
 
 def render(project: Project, **kwargs) -> Path:
     return Renderer(project, **kwargs).render()
+
+
+def render_animatic(project: Project, **kwargs) -> Path:
+    return Renderer(project, animatic=True, **kwargs).render()

@@ -1,0 +1,80 @@
+# Choreograph a video before you have any footage, then preview it with:
+#   ezmvm animatic examples/choreography.toml
+# Only the song needs to exist. Every slot without a clip renders as a labelled color field.
+
+[audio]
+path = "song.mp3"
+
+[output]
+path = "my_video.mp4"
+
+[beats]
+every = 4          # default cut cadence: every 4 beats
+min_shot = 0.4
+
+[transitions]
+pool = ["fade", "cut"]
+duration = 0.3
+# Where the layout changes (single <-> triptych), a layout-aware transition is picked automatically.
+# Uncomment to choose them yourself, or set to [] to use `pool` there too.
+# layout_change = ["center_expand", "columns_in"]
+layout_change_duration = 0.6
+
+[animatic]
+width = 640
+height = 360
+use_clips = false  # true: show real footage in the preview where it's assigned
+
+[intro]
+path = "intro.mp4"
+duration = 3.0     # placeholder length while intro.mp4 doesn't exist yet
+
+[[overlays]]
+type = "watermark"
+path = "logo.png"
+
+[credits]
+duration = 6.0
+lines = ["Song: Artist - Title", "Footage: Show Name", "Edited by: You"]
+
+# ---- Sections: each has its own tempo, pacing, layout and transitions --------------------
+
+[[sections]]
+name = "Intro"
+start = 0.0
+bpm = 92           # set the tempo yourself, or leave it out to use detected beats
+every = 8
+layout = "single"
+transitions = ["fadeblack"]
+
+[[sections]]
+name = "Verse 1"
+start = 20.9
+every = 4
+layout = "single"
+
+  # Explicit shots come first; the rest of the section is generated from the defaults above.
+  [[sections.shots]]
+  beats = 8
+  slots = [{ label = "wide: city at night" }]
+  transition = "slideleft"
+
+  [[sections.shots]]
+  beats = 4
+  layout = "triptych"
+  slots = [{ label = "tiktok A" }, { label = "tiktok B" }, { label = "tiktok C" }]
+  transition = "fadewhite"
+
+  [[sections.shots]]
+  beats = 4
+  layout = "triptych_mirror"
+  slots = [{ label = "lead singer" }, { label = "crowd", clip = "clips/crowd.mp4", start = 12.5 }]
+
+[[sections]]
+name = "Chorus"
+start = 62.6
+bpm = 128          # the song speeds up here
+every = 2
+layout = "triptych_mirror"
+transitions = ["cut", "cut", "wipeleft"]
+color = "#d8553b"

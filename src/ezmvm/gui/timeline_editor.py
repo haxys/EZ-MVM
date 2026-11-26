@@ -1,0 +1,1054 @@
+"""Timeline editor: see and shape the choreography of a video against its song.
+
+Lanes, top to bottom: time ruler, sections, waveform, beat grid, shots (with transitions between
+them). The editor never owns the project: it reads the live project from the main window, changes
+it only through `ezmvm.edit`, and re-resolves the timeline after every edit.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from typing import Callable
+
+import numpy as np
+from PySide6.QtCore import QMimeData, QObject, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QIcon, QKeySequence, QPainter, QPainterPath, QPen,
+                           QPixmap, QShortcut)
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout,
+                               QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton,
+                               QScrollArea, QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QToolButton,
+                               QVBoxLayout, QWidget)
+
+from ezmvm import edit
+from ezmvm.config import Project
+from ezmvm.media import decode_audio, probe, thumbnail
+from ezmvm.plugins import Registry
+from ezmvm.render import ANALYSIS_SR, audio_window
+from ezmvm.timeline import Timeline, build_timeline
+
+log = logging.getLogger(__name__)
+
+try:  # Playback is optional: the editor works without a multimedia backend.
+    from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+except Exception:  # pragma: no cover
+    QMediaPlayer = None
+
+RULER, SECTIONS, WAVE, BEATS, SHOTS = 22, 30, 56, 16, 86
+LANE_Y = {"ruler": 0, "sections": RULER, "wave": RULER + SECTIONS, "beats": RULER + SECTIONS + WAVE,
+          "shots": RULER + SECTIONS + WAVE + BEATS}
+HEIGHT = RULER + SECTIONS + WAVE + BEATS + SHOTS + 8
+HANDLE = 5  # px either side of a section boundary that grabs it
+
+
+@dataclass
+class Analysis:
+    key: tuple
+    beats: np.ndarray
+    duration: float
+    peaks: np.ndarray  # max |amplitude| per 10 ms
+    sr_peaks: int = 100
+
+
+def _fmt_time(t: float) -> str:
+    return f"{int(t // 60)}:{t % 60:04.1f}" if t % 1 else f"{int(t // 60)}:{int(t % 60):02d}"
+
+
+class TimelineCanvas(QWidget):
+    seek = Signal(float)
+    shot_selected = Signal(int)
+    section_selected = Signal(int)
+    boundary_dragged = Signal(int, float, bool)  # timeline section index, time, finished
+    context_requested = Signal(str, float, object)  # lane, time, global QPoint
+    clips_dropped = Signal(int, int, list)  # shot index, slot index, file paths
+
+    def __init__(self, registry: Registry) -> None:
+        super().__init__()
+        self.registry = registry
+        self.tl: Timeline | None = None
+        self.analysis: Analysis | None = None
+        self.pps = 40.0  # pixels per second
+        self.playhead = 0.0
+        self.selected_shot: int | None = None
+        self.selected_section: int | None = None
+        self.message = "Choose a song on the first tab to start."
+        self._drag: int | None = None
+        self.thumbs: dict[str, QPixmap] = {}   # clip path -> thumbnail, filled by the editor
+        self.drop_target: tuple[int, int] | None = None
+        self.setAcceptDrops(True)
+        self.setMinimumHeight(HEIGHT)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+
+    # ------------------------------------------------------------ geometry
+    def x(self, t: float) -> float:
+        return 8 + t * self.pps
+
+    def t(self, x: float) -> float:
+        return max(0.0, (x - 8) / self.pps)
+
+    def set_data(self, tl: Timeline | None, analysis: Analysis | None) -> None:
+        self.tl, self.analysis = tl, analysis
+        duration = tl.duration if tl else 0
+        self.setFixedSize(int(self.x(duration) + 40), HEIGHT)
+        self.update()
+
+    def set_zoom(self, pps: float) -> None:
+        self.pps = float(np.clip(pps, 4, 600))
+        self.set_data(self.tl, self.analysis)
+
+    def lane_at(self, y: float) -> str:
+        for name in ("shots", "beats", "wave", "sections"):
+            if y >= LANE_Y[name]:
+                return name
+        return "ruler"
+
+    def boundary_near(self, x: float) -> int | None:
+        if not self.tl:
+            return None
+        for i, sec in enumerate(self.tl.sections[1:], start=1):
+            if abs(self.x(sec.start) - x) <= HANDLE:
+                return i
+        return None
+
+    # ------------------------------------------------------------ painting
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        pal = self.palette()
+        p.fillRect(self.rect(), pal.base())
+        if not self.tl:
+            p.setPen(pal.text().color())
+            p.drawText(self.rect().adjusted(16, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, self.message)
+            return
+        self._paint_ruler(p)
+        self._paint_sections(p)
+        self._paint_wave(p)
+        self._paint_beats(p)
+        self._paint_shots(p)
+        x = self.x(self.playhead)
+        p.setPen(QPen(QColor("#e53935"), 2))
+        p.drawLine(QPointF(x, 0), QPointF(x, HEIGHT))
+
+    def _paint_ruler(self, p: QPainter) -> None:
+        text = self.palette().text().color()
+        p.setPen(text)
+        p.setFont(QFont(self.font().family(), 8))
+        step = next(s for s in (0.5, 1, 2, 5, 10, 15, 30, 60, 120) if s * self.pps >= 60)
+        t = 0.0
+        while t <= self.tl.duration:
+            x = self.x(t)
+            p.drawLine(QPointF(x, RULER - 6), QPointF(x, RULER))
+            p.drawText(QPointF(x + 2, RULER - 8), _fmt_time(t))
+            t += step
+
+    def _paint_sections(self, p: QPainter) -> None:
+        y = LANE_Y["sections"]
+        p.setFont(QFont(self.font().family(), 9, QFont.Bold))
+        for i, sec in enumerate(self.tl.sections):
+            r = QRectF(self.x(sec.start), y + 2, (sec.end - sec.start) * self.pps, SECTIONS - 4)
+            p.fillRect(r, QColor(sec.color))
+            if i == self.selected_section:
+                p.setPen(QPen(self.palette().highlight().color(), 3))
+                p.drawRect(r.adjusted(1, 1, -1, -1))
+            p.setPen(Qt.white)
+            bpm = f"  {sec.bpm:.0f} BPM" if sec.bpm else ""
+            p.drawText(r.adjusted(6, 0, -4, 0), Qt.AlignVCenter | Qt.AlignLeft, f"{sec.name}{bpm}")
+            if i > 0:  # drag handle
+                p.fillRect(QRectF(r.left() - 2, y, 4, SECTIONS), QColor("white"))
+
+    def _paint_wave(self, p: QPainter) -> None:
+        a = self.analysis
+        y0, h = LANE_Y["wave"], WAVE
+        mid = y0 + h / 2
+        p.setPen(QPen(self.palette().mid().color(), 1))
+        p.drawLine(QPointF(self.x(0), mid), QPointF(self.x(self.tl.duration), mid))
+        if a is None or not len(a.peaks):
+            return
+        scale = (h / 2 - 3) / max(1e-6, float(a.peaks.max()))
+        color = self.palette().text().color()
+        color.setAlpha(150)
+        p.setPen(QPen(color, 1))
+        bins_per_px = a.sr_peaks / self.pps
+        for px in range(int(self.x(0)), int(self.x(a.duration))):
+            t0 = self.t(px)
+            i0 = int(t0 * a.sr_peaks)
+            i1 = max(i0 + 1, int(i0 + bins_per_px))
+            v = float(a.peaks[i0:i1].max()) * scale if i0 < len(a.peaks) else 0
+            p.drawLine(QPointF(px, mid - v), QPointF(px, mid + v))
+
+    def _paint_beats(self, p: QPainter) -> None:
+        y0 = LANE_Y["beats"]
+        color = self.palette().text().color()
+        p.setPen(QPen(color, 1))
+        for b in self.tl.beats:
+            x = self.x(float(b))
+            p.drawLine(QPointF(x, y0 + 3), QPointF(x, y0 + BEATS - 3))
+        cuts = {round(s.start, 3) for s in self.tl.shots}
+        p.setPen(QPen(QColor("#e5a400"), 2))
+        for c in cuts:
+            x = self.x(c)
+            p.drawLine(QPointF(x, y0), QPointF(x, y0 + BEATS))
+
+    def _layout_icon(self, p: QPainter, layout: str, rect: QRectF) -> None:
+        try:
+            panels = self.registry.create("layouts", layout).panels(160, 90)
+        except Exception:
+            return
+        sx, sy = rect.width() / 160, rect.height() / 90
+        p.setPen(QPen(QColor(255, 255, 255, 220), 1))
+        p.setBrush(QColor(0, 0, 0, 60))
+        for pn in panels:
+            p.drawRect(QRectF(rect.left() + pn.x * sx, rect.top() + pn.y * sy, pn.w * sx, pn.h * sy))
+        p.setBrush(Qt.NoBrush)
+
+    def _panel_rects(self, layout: str, r: QRectF):
+        try:
+            panels = self.registry.create("layouts", layout).panels(160, 90)
+        except Exception:
+            return []
+        sx, sy = r.width() / 160, r.height() / 90
+        return [(pn, QRectF(r.left() + pn.x * sx, r.top() + pn.y * sy, pn.w * sx, pn.h * sy)) for pn in panels]
+
+    def _paint_panels(self, p: QPainter, k: int, shot, r: QRectF) -> None:
+        """Clip thumbnails in each panel of the shot (mirrored where the layout mirrors), and the drop target."""
+        for pn, pr in self._panel_rects(shot.layout, r):
+            slot = shot.slots[pn.slot] if pn.slot < len(shot.slots) else None
+            pix = self.thumbs.get(str(slot.clip)) if slot and slot.clip else None
+            if pix is not None and not pix.isNull() and pr.width() > 4:
+                # Scale to cover the panel, crop the centre.
+                scale = max(pr.width() / pix.width(), pr.height() / pix.height())
+                sw, sh = pr.width() / scale, pr.height() / scale
+                src = QRectF((pix.width() - sw) / 2, (pix.height() - sh) / 2, sw, sh)
+                p.save()
+                p.setClipRect(pr)
+                if pn.hflip:
+                    p.translate(pr.left() + pr.right(), 0)
+                    p.scale(-1, 1)
+                p.drawPixmap(pr, pix, src)
+                p.restore()
+            if self.drop_target == (k, pn.slot):
+                p.fillRect(pr, QColor(255, 255, 255, 140))
+
+    def slot_at(self, x: float, y: float) -> tuple[int, int] | None:
+        """(shot, slot) under a point in the shots lane, or None."""
+        if not self.tl or self.lane_at(y) != "shots":
+            return None
+        k = edit.shot_at(self.tl, self.t(x))
+        shot = self.tl.shots[k]
+        r = QRectF(self.x(shot.start) + 1, LANE_Y["shots"] + 4, (shot.end - shot.start) * self.pps - 2, SHOTS - 30)
+        for pn, pr in self._panel_rects(shot.layout, r):
+            if pr.contains(QPointF(x, min(max(y, pr.top() + 1), pr.bottom() - 1))):
+                return k, pn.slot
+        return k, 0
+
+    # ------------------------------------------------------------ drag and drop
+    def dragEnterEvent(self, e) -> None:
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    def dragMoveEvent(self, e) -> None:
+        pos = e.position()
+        self.drop_target = self.slot_at(pos.x(), pos.y())
+        self.update()
+        if self.drop_target is not None:
+            e.acceptProposedAction()
+        else:
+            e.ignore()
+
+    def dragLeaveEvent(self, _e) -> None:
+        self.drop_target = None
+        self.update()
+
+    def dropEvent(self, e) -> None:
+        target = self.slot_at(e.position().x(), e.position().y())
+        self.drop_target = None
+        self.update()
+        paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+        if target is not None and paths:
+            e.acceptProposedAction()
+            self.clips_dropped.emit(target[0], target[1], paths)
+
+    def _paint_shots(self, p: QPainter) -> None:
+        y0 = LANE_Y["shots"] + 4
+        h = SHOTS - 30
+        p.setFont(QFont(self.font().family(), 8))
+        for k, shot in enumerate(self.tl.shots):
+            r = QRectF(self.x(shot.start) + 1, y0, (shot.end - shot.start) * self.pps - 2, h)
+            color = QColor(shot.slots[0].color if shot.slots else self.tl.sections[shot.section].color)
+            p.fillRect(r, color)
+            self._paint_panels(p, k, shot, r)
+            pinned = shot.spec_index is not None
+            pen = QPen(QColor("white") if pinned else QColor(255, 255, 255, 120), 2 if pinned else 1)
+            if not pinned:
+                pen.setStyle(Qt.DashLine)
+            if k == self.selected_shot:
+                pen = QPen(self.palette().highlight().color(), 3)
+            p.setPen(pen)
+            p.drawRect(r.adjusted(1, 1, -1, -1))
+            if r.width() > 40:
+                self._layout_icon(p, shot.layout, QRectF(r.left() + 5, r.top() + 5, 32, 18))
+            if r.width() > 50 and not any(s.clip and str(s.clip) in self.thumbs for s in shot.slots):
+                p.setPen(Qt.white)
+                labels = " | ".join(s.clip.name if s.clip else s.label for s in shot.slots)
+                p.drawText(r.adjusted(5, 26, -4, -2), Qt.AlignTop | Qt.AlignLeft | Qt.TextWordWrap, labels)
+        # Transitions: a band as long as the transition, a diamond on the cut, and its name.
+        ty = y0 + h + 4
+        metrics = p.fontMetrics()
+        for k, shot in enumerate(self.tl.shots[:-1]):
+            x = self.x(shot.end)
+            if shot.transition_duration > 0:
+                band = QRectF(x, y0, shot.transition_duration * self.pps, h)
+                p.fillRect(band, QColor(255, 255, 255, 70))
+            path = QPainterPath()
+            path.moveTo(x, ty)
+            path.lineTo(x + 5, ty + 5)
+            path.lineTo(x, ty + 10)
+            path.lineTo(x - 5, ty + 5)
+            path.closeSubpath()
+            p.fillPath(path, QColor("#e5a400"))
+            # Name, shortened to fit before the next transition's diamond.
+            room = self.x(self.tl.shots[k + 1].end) - x - 14 if k + 2 < len(self.tl.shots) else 200
+            name = metrics.elidedText(shot.transition or "", Qt.ElideRight, int(room))
+            if room > 18:
+                p.setPen(self.palette().text().color())
+                p.drawText(QPointF(x + 7, ty + 9), name)
+
+    # ------------------------------------------------------------ mouse
+    def mousePressEvent(self, e) -> None:
+        if not self.tl:
+            return
+        pos = e.position()
+        lane, t = self.lane_at(pos.y()), self.t(pos.x())
+        if e.button() == Qt.RightButton:
+            self.context_requested.emit(lane, t, e.globalPosition().toPoint())
+            return
+        if lane == "sections":
+            b = self.boundary_near(pos.x())
+            if b is not None:
+                self._drag = b
+                return
+            self.section_selected.emit(edit.section_at(self.tl, t))
+        elif lane == "shots":
+            self.shot_selected.emit(edit.shot_at(self.tl, t))
+        else:
+            self.seek.emit(t)
+
+    def mouseMoveEvent(self, e) -> None:
+        pos = e.position()
+        if self._drag is not None:
+            self.boundary_dragged.emit(self._drag, self.t(pos.x()), False)
+            return
+        near = self.lane_at(pos.y()) == "sections" and self.boundary_near(pos.x()) is not None
+        self.setCursor(Qt.SizeHorCursor if near else Qt.ArrowCursor)
+
+    def mouseReleaseEvent(self, e) -> None:
+        if self._drag is not None:
+            self.boundary_dragged.emit(self._drag, self.t(e.position().x()), True)
+            self._drag = None
+
+    def mouseDoubleClickEvent(self, e) -> None:
+        if self.tl and self.lane_at(e.position().y()) == "sections":
+            self.context_requested.emit("rename", self.t(e.position().x()), None)
+
+
+class Inspector(QStackedWidget):
+    """Property panel for the selected section or shot. Emits edits as functions on the project."""
+
+    changed = Signal(object, bool)  # fn(project, timeline) -> None, needs_pin
+
+    def __init__(self, registry: Registry) -> None:
+        super().__init__()
+        self.registry = registry
+        self._loading = False
+        self._shot: int | None = None
+        self._section_spec: int | None = None
+        self._section_color = "#888888"
+        self.setMinimumWidth(280)
+        empty = QLabel("Click a section or a shot to edit it.\n\nRight-click the section lane to add "
+                       "or remove sections. Drag the white handles to move them.")
+        empty.setWordWrap(True)
+        empty.setAlignment(Qt.AlignTop)
+        self.addWidget(empty)
+        self.addWidget(self._build_section_page())
+        self.addWidget(self._build_shot_page())
+
+    # ------------------------------------------------------------ section page
+    def _build_section_page(self) -> QWidget:
+        w = QGroupBox("Section")
+        f = QFormLayout(w)
+        self.s_name = QLineEdit()
+        self.s_bpm = QDoubleSpinBox(minimum=0, maximum=400, decimals=2, singleStep=0.5)
+        self.s_bpm.setSpecialValueText("detect")
+        self.s_every = QSpinBox(minimum=0, maximum=64)
+        self.s_every.setSpecialValueText("default")
+        self.s_layout = QComboBox()
+        self.s_layout.addItems(self.registry.names("layouts"))
+        self.s_trans = QListWidget()
+        self.s_trans.setMaximumHeight(140)
+        for name in self.registry.names("transitions"):
+            item = QListWidgetItem(name)
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Unchecked)
+            self.s_trans.addItem(item)
+        self.s_color = QPushButton("Color…")
+        self.s_info = QLabel()
+        self.s_info.setWordWrap(True)
+        f.addRow("Name", self.s_name)
+        f.addRow("Tempo (BPM)", self.s_bpm)
+        f.addRow("Cut every N beats", self.s_every)
+        f.addRow("Layout", self.s_layout)
+        f.addRow("Transitions\n(none = global)", self.s_trans)
+        f.addRow("", self.s_color)
+        f.addRow(self.s_info)
+
+        def setter(attr, getter):
+            return lambda *_: self._emit_section(lambda spec: setattr(spec, attr, getter()))
+
+        self.s_name.editingFinished.connect(setter("name", lambda: self.s_name.text().strip() or "Section"))
+        self.s_bpm.valueChanged.connect(setter("bpm", lambda: self.s_bpm.value() or None))
+        self.s_every.valueChanged.connect(setter("every", lambda: self.s_every.value() or None))
+        self.s_layout.currentTextChanged.connect(setter("layout", self.s_layout.currentText))
+        self.s_trans.itemChanged.connect(setter("transitions", lambda: [
+            self.s_trans.item(i).text() for i in range(self.s_trans.count())
+            if self.s_trans.item(i).checkState() == Qt.Checked] or None))
+        self.s_color.clicked.connect(self._pick_color)
+        return w
+
+    def _pick_color(self) -> None:
+        c = QColorDialog.getColor(QColor(self._section_color), self, "Section color")
+        if c.isValid():
+            self._emit_section(lambda spec: setattr(spec, "color", c.name()))
+
+    def _emit_section(self, fn: Callable) -> None:
+        if self._loading or self._section_spec is None:
+            return
+        i = self._section_spec
+        self.changed.emit(lambda project, tl: fn(project.sections[i]), False)
+
+    def show_section(self, project: Project, tl: Timeline, index: int) -> None:
+        sec = tl.sections[index]
+        spec = project.sections[sec.spec_index]
+        self._section_spec, self._section_color = sec.spec_index, sec.color
+        self._loading = True
+        self.s_name.setText(spec.name)
+        self.s_bpm.setValue(spec.bpm or 0)
+        self.s_every.setValue(spec.every or 0)
+        self.s_layout.setCurrentText(spec.layout)
+        pool = set(spec.transitions or [])
+        for i in range(self.s_trans.count()):
+            it = self.s_trans.item(i)
+            it.setCheckState(Qt.Checked if it.text() in pool else Qt.Unchecked)
+        pinned = len(spec.shots)
+        detected = f"{sec.bpm:.1f} BPM" if sec.bpm else "no beat found"
+        self.s_info.setText(f"{_fmt_time(sec.start)} to {_fmt_time(sec.end)}, {len(sec.beats)} beats "
+                            f"({detected}). {pinned} pinned shot(s).")
+        self._loading = False
+        self.setCurrentIndex(1)
+
+    # ------------------------------------------------------------ shot page
+    def _build_shot_page(self) -> QWidget:
+        w = QGroupBox("Shot")
+        lay = QVBoxLayout(w)
+        f = QFormLayout()
+        self.h_info = QLabel()
+        self.h_info.setWordWrap(True)
+        self.h_beats = QSpinBox(minimum=1, maximum=256)
+        self.h_layout = QComboBox()
+        self.h_layout.addItems(self.registry.names("layouts"))
+        self.h_trans = QComboBox()
+        self.h_trans.addItem("(automatic)", None)
+        for name in self.registry.names("transitions"):
+            self.h_trans.addItem(name, name)
+        self.h_dur = QDoubleSpinBox(minimum=0, maximum=5, singleStep=0.05, decimals=2, suffix=" s")
+        self.h_dur.setSpecialValueText("default")
+        f.addRow(self.h_info)
+        f.addRow("Length (beats)", self.h_beats)
+        f.addRow("Layout", self.h_layout)
+        f.addRow("Transition out", self.h_trans)
+        f.addRow("Transition length", self.h_dur)
+        lay.addLayout(f)
+        self.h_slots = QVBoxLayout()
+        lay.addLayout(self.h_slots)
+        self.h_unpin = QPushButton("Unpin (let the section generate this shot again)")
+        lay.addWidget(self.h_unpin)
+        lay.addStretch(1)
+
+        self.h_beats.valueChanged.connect(lambda v: self._emit_shot(lambda s: setattr(s, "beats", v)))
+        self.h_layout.currentTextChanged.connect(lambda v: self._emit_shot(lambda s: setattr(s, "layout", v)))
+        self.h_trans.currentIndexChanged.connect(
+            lambda _: self._emit_shot(lambda s: setattr(s, "transition", self.h_trans.currentData())))
+        self.h_dur.valueChanged.connect(
+            lambda v: self._emit_shot(lambda s: setattr(s, "transition_duration", v or None)))
+        self.h_unpin.clicked.connect(self._unpin)
+        return w
+
+    def _emit_shot(self, fn: Callable) -> None:
+        if self._loading or self._shot is None:
+            return
+        k = self._shot
+
+        def apply(project, tl):
+            sec_i, shot_i = edit.pin_shot(project, tl, k)
+            fn(project.sections[sec_i].shots[shot_i])
+        self.changed.emit(apply, True)
+
+    def _unpin(self) -> None:
+        k = self._shot
+        if k is None:
+            return
+
+        def apply(project, tl):
+            shot = tl.shots[k]
+            if shot.spec_index is not None:
+                edit.unpin_shots_from(project, tl.sections[shot.section].spec_index, shot.spec_index)
+        self.changed.emit(apply, False)
+
+    def show_shot(self, project: Project, tl: Timeline, index: int) -> None:
+        from ezmvm.gui.app import FilePicker, VIDEO_FILTER  # local import avoids a cycle
+        shot = tl.shots[index]
+        self._shot = index
+        self._loading = True
+        beats = edit._beats_in(tl, index)
+        state = "pinned" if shot.spec_index is not None else "generated (editing pins it)"
+        trans = f", then {shot.transition} ({shot.transition_duration:.2f}s)" if shot.transition else ""
+        self.h_info.setText(f"{tl.sections[shot.section].name}: {_fmt_time(shot.start)} to "
+                            f"{_fmt_time(shot.end)} ({shot.end - shot.start:.2f}s){trans}. {state}.")
+        self.h_beats.setValue(max(1, beats))
+        self.h_layout.setCurrentText(shot.layout)
+        spec_shot = None
+        if shot.spec_index is not None:
+            spec_shot = project.sections[tl.sections[shot.section].spec_index].shots[shot.spec_index]
+        explicit_trans = spec_shot.transition if spec_shot else None
+        self.h_trans.setCurrentIndex(max(0, self.h_trans.findData(explicit_trans)) if explicit_trans else 0)
+        self.h_dur.setValue((spec_shot.transition_duration or 0) if spec_shot else 0)
+        self.h_unpin.setEnabled(shot.spec_index is not None)
+
+        while self.h_slots.count():
+            item = self.h_slots.takeAt(0)
+            old = item.widget()
+            if old is not None:
+                old.hide()  # deleteLater alone leaves it painted until the next event loop
+                old.setParent(None)
+                old.deleteLater()
+        names = self.registry.get("layouts", shot.layout).slots
+        for j, slot_name in enumerate(names):
+            box = QGroupBox(f"Slot: {slot_name}")
+            g = QFormLayout(box)
+            spec_slot = spec_shot.slots[j] if spec_shot and j < len(spec_shot.slots) else None
+            label = QLineEdit(spec_slot.label if spec_slot and spec_slot.label else "")
+            label.setPlaceholderText(shot.slots[j].label if j < len(shot.slots) else "")
+            clip = FilePicker("Choose clip", VIDEO_FILTER)
+            clip.setText(spec_slot.clip if spec_slot and spec_slot.clip else "")
+            start = QDoubleSpinBox(minimum=0, maximum=24 * 3600, decimals=2, suffix=" s")
+            start.setValue(spec_slot.start if spec_slot else 0)
+            g.addRow("Label", label)
+            g.addRow("Clip", clip)
+            g.addRow("Clip starts at", start)
+            label.editingFinished.connect(lambda j=j, w=label: self._emit_shot(
+                lambda s: edit.set_slot(s, j, label=w.text().strip() or None)))
+            clip.edit.editingFinished.connect(lambda j=j, w=clip: self._emit_shot(
+                lambda s: edit.set_slot(s, j, clip=w.text() or None)))
+            clip.edit.textChanged.connect(lambda _t, j=j, w=clip: self._emit_shot(
+                lambda s: edit.set_slot(s, j, clip=w.text() or None)) if not w.edit.hasFocus() else None)
+            start.valueChanged.connect(lambda v, j=j: self._emit_shot(lambda s: edit.set_slot(s, j, start=v)))
+            self.h_slots.addWidget(box)
+        self._loading = False
+        self.setCurrentIndex(2)
+
+    def clear(self) -> None:
+        self._shot = None
+        self._section_spec = None
+        self.setCurrentIndex(0)
+
+
+class ThumbLoader(QObject):
+    """Makes clip thumbnails on a background thread; `ready` fires on the GUI thread."""
+
+    ready = Signal(str, str)  # clip path, image path
+
+    def __init__(self) -> None:
+        super().__init__()
+        import tempfile
+        from concurrent.futures import ThreadPoolExecutor
+        self.dir = tempfile.mkdtemp(prefix="ezmvm-thumbs-")
+        self.pool = ThreadPoolExecutor(2)
+        self.requested: set[str] = set()
+
+    def request(self, path: str) -> None:
+        if path in self.requested:
+            return
+        self.requested.add(path)
+        dst = f"{self.dir}/{abs(hash(path))}.jpg"
+
+        def work():
+            try:
+                thumbnail(path, dst)
+                self.ready.emit(path, dst)
+            except Exception as exc:  # unreadable clip: no thumbnail
+                log.warning("No thumbnail for %s: %s", path, exc)
+        self.pool.submit(work)
+
+
+class ClipBin(QListWidget):
+    """The project's clips, draggable onto shots. Shows orientation and how often each clip is used."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setViewMode(QListWidget.IconMode)
+        self.setIconSize(QSize(128, 72))
+        self.setGridSize(QSize(150, 118))
+        self.setResizeMode(QListWidget.Adjust)
+        self.setMovement(QListWidget.Static)
+        self.setWordWrap(True)
+        self.setDragEnabled(True)
+        self.setDragDropMode(QAbstractItemView.DragOnly)
+        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
+
+    def mimeData(self, items):
+        data = QMimeData()
+        data.setUrls([QUrl.fromLocalFile(it.data(Qt.UserRole)) for it in items])
+        return data
+
+    def populate(self, entries: list[tuple[str, str, int]], thumbs: dict[str, QPixmap]) -> None:
+        """entries: (absolute path, info text, times used)."""
+        selected = {it.data(Qt.UserRole) for it in self.selectedItems()}
+        self.clear()
+        for path, info, used in entries:
+            from pathlib import Path as _P
+            name = _P(path).name
+            item = QListWidgetItem(f"{name}\n{info}" + (f" · used {used}×" if used else ""))
+            item.setData(Qt.UserRole, path)
+            item.setToolTip(path)
+            if path in thumbs:
+                item.setIcon(QIcon(thumbs[path]))
+            self.addItem(item)
+            item.setSelected(path in selected)
+
+
+class TimelineEditor(QWidget):
+    """The Timeline tab. `base()` returns the project being edited (mutable), `current()` returns
+    a resolved copy that includes the other tabs' settings."""
+
+    def __init__(self, registry: Registry, base: Callable[[], Project], current: Callable[[], Project],
+                 add_clips: Callable[[list[str]], None] | None = None,
+                 remove_clips: Callable[[list[str]], None] | None = None) -> None:
+        super().__init__()
+        self.registry, self.base, self.current = registry, base, current
+        self.add_clips_cb = add_clips or (lambda paths: None)
+        self.remove_clips_cb = remove_clips or (lambda paths: None)
+        self.thumbs: dict[str, QPixmap] = {}
+        self.loader = ThumbLoader()
+        self.loader.ready.connect(self._thumb_ready)
+        self.history = edit.History()
+        self.analysis: Analysis | None = None
+        self.tl: Timeline | None = None
+        self._taps: list[float] = []
+        self._tap_section: int | None = None
+
+        self.canvas = TimelineCanvas(registry)
+        self.scroll = QScrollArea()
+        self.scroll.setWidget(self.canvas)
+        self.scroll.setWidgetResizable(False)
+        self.scroll.setFixedHeight(HEIGHT + 24)
+        self.inspector = Inspector(registry)
+
+        bar = QHBoxLayout()
+        self.play_btn = QToolButton(text="▶ Play")
+        self.play_btn.setToolTip("Play / pause (Space)")
+        add_btn = QToolButton(text="+ Section at playhead")
+        add_btn.setToolTip("Split the section under the playhead (S)")
+        self.tap_btn = QToolButton(text="Tap tempo")
+        self.tap_btn.setToolTip("While playing, tap T on the beat (4+ taps) to set the section's tempo")
+        zoom_in, zoom_out = QToolButton(text="Zoom +"), QToolButton(text="Zoom −")
+        undo, redo = QToolButton(text="Undo"), QToolButton(text="Redo")
+        refresh = QToolButton(text="Re-detect beats")
+        self.status = QLabel()
+        for wdg in (self.play_btn, add_btn, self.tap_btn, zoom_in, zoom_out, undo, redo, refresh):
+            bar.addWidget(wdg)
+        bar.addStretch(1)
+        bar.addWidget(self.status)
+
+        right = QSplitter(Qt.Horizontal)
+        top = QWidget()
+        tl_lay = QVBoxLayout(top)
+        tl_lay.setContentsMargins(0, 0, 0, 0)
+        tl_lay.addWidget(self.scroll)
+        legend = QLabel("Dashed shots are generated from the section's rules; solid ones are pinned. "
+                        "Orange ticks are cuts, diamonds are transitions. Ctrl+wheel zooms.")
+        legend.setWordWrap(True)
+        tl_lay.addWidget(legend)
+        bin_bar = QHBoxLayout()
+        bin_bar.addWidget(QLabel("<b>Clips</b> (drag onto a shot; vertical clips suit the columns of a triptych)"))
+        bin_bar.addStretch(1)
+        add_clips = QPushButton("Add clips…")
+        rm_clips = QPushButton("Remove")
+        fill = QPushButton("Fill empty slots")
+        fill.setToolTip("Put footage into every slot that has none, matching vertical clips to tall slots and "
+                        "widescreen clips to wide ones. This pins every shot.")
+        self.footage_box = QCheckBox("Show footage")
+        self.footage_box.setToolTip("Show the clips the final render would use, here and in the animatic")
+        for wdg in (add_clips, rm_clips, fill, self.footage_box):
+            bin_bar.addWidget(wdg)
+        tl_lay.addLayout(bin_bar)
+        self.bin = ClipBin()
+        tl_lay.addWidget(self.bin, 1)
+        add_clips.clicked.connect(self._browse_clips)
+        rm_clips.clicked.connect(lambda: self._remove_selected_clips())
+        fill.clicked.connect(self.fill_empty_slots)
+        self.footage_box.toggled.connect(self._toggle_footage)
+        right.addWidget(top)
+        inspector_scroll = QScrollArea()
+        inspector_scroll.setWidget(self.inspector)
+        inspector_scroll.setWidgetResizable(True)
+        inspector_scroll.setMinimumWidth(320)
+        right.addWidget(inspector_scroll)
+        right.setStretchFactor(0, 3)
+        right.setStretchFactor(1, 1)
+
+        lay = QVBoxLayout(self)
+        lay.addLayout(bar)
+        lay.addWidget(right, 1)
+
+        self.canvas.seek.connect(self.seek)
+        self.canvas.shot_selected.connect(self.select_shot)
+        self.canvas.section_selected.connect(self.select_section)
+        self.canvas.boundary_dragged.connect(self._drag_boundary)
+        self.canvas.context_requested.connect(self._context)
+        self.canvas.clips_dropped.connect(self.assign_clips)
+        self.canvas.thumbs = self.thumbs
+        self.inspector.changed.connect(self._apply_inspector)
+        self.play_btn.clicked.connect(self.toggle_play)
+        add_btn.clicked.connect(lambda: self.add_section(self.canvas.playhead))
+        self.tap_btn.clicked.connect(self.tap)
+        zoom_in.clicked.connect(lambda: self.canvas.set_zoom(self.canvas.pps * 1.5))
+        zoom_out.clicked.connect(lambda: self.canvas.set_zoom(self.canvas.pps / 1.5))
+        undo.clicked.connect(self.undo)
+        redo.clicked.connect(self.redo)
+        refresh.clicked.connect(lambda: self.reload(force=True))
+        for key, fn in (("Space", self.toggle_play), ("T", self.tap), ("S", lambda: self.add_section(self.canvas.playhead)),
+                        (QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo)):
+            sc = QShortcut(QKeySequence(key), self)
+            sc.setContext(Qt.WidgetWithChildrenShortcut)
+            sc.activated.connect(fn)
+        self.canvas.wheelEvent = self._wheel
+
+        self.player = None
+        if QMediaPlayer is not None:
+            try:
+                self.player = QMediaPlayer(self)
+                self._audio_out = QAudioOutput(self)
+                self.player.setAudioOutput(self._audio_out)
+                self.player.mediaStatusChanged.connect(self._media_status)
+            except Exception as exc:  # pragma: no cover
+                log.warning("Audio playback unavailable: %s", exc)
+                self.player = None
+        self.play_btn.setEnabled(self.player is not None)
+        self._timer = QTimer(self, interval=33, timeout=self._tick)
+        self._loaded_media: str | None = None
+        self._pending_seek: int | None = None
+
+    # ------------------------------------------------------------ data
+    def _audio_key(self, p: Project) -> tuple | None:
+        if not p.audio.path:
+            return None
+        path = p.resolve(p.audio.path)
+        if not path.exists():
+            return None
+        return (str(path), p.audio.start, p.audio.end, p.beats.detector, repr(sorted(p.beats.options.items())))
+
+    def reload(self, force: bool = False) -> None:
+        """Re-analyse the song if it changed, then re-resolve and redraw."""
+        p = self.current()
+        key = self._audio_key(p)
+        if key is None:
+            self.analysis, self.tl = None, None
+            self.canvas.message = "Choose a song on the first tab to start."
+            self.canvas.set_data(None, None)
+            return
+        if force or self.analysis is None or self.analysis.key != key:
+            from PySide6.QtWidgets import QApplication
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                path, start, duration = audio_window(p)
+                samples = decode_audio(path, ANALYSIS_SR, start, duration)
+                detector = self.registry.create("beat_detectors", p.beats.detector, **p.beats.options)
+                beats = np.asarray(detector.detect(samples, ANALYSIS_SR), dtype=float)
+                beats = np.sort(beats[(beats >= 0) & (beats <= duration)])
+                hop = ANALYSIS_SR // 100
+                n = len(samples) // hop
+                peaks = np.abs(samples[: n * hop]).reshape(n, hop).max(axis=1) if n else np.zeros(1)
+                self.analysis = Analysis(key, beats, duration, peaks)
+                if self.canvas.pps == 40.0 and self.scroll.viewport().width() > 100:
+                    self.canvas.pps = max(4.0, (self.scroll.viewport().width() - 60) / duration)
+            except Exception as exc:
+                self.analysis, self.tl = None, None
+                self.canvas.message = f"Could not analyse the song: {exc}"
+                self.canvas.set_data(None, None)
+                return
+            finally:
+                QApplication.restoreOverrideCursor()
+        self.refresh()
+
+    def refresh(self) -> None:
+        if self.analysis is None:
+            self.reload()
+            return
+        current = self.current()
+        self.footage_box.blockSignals(True)
+        self.footage_box.setChecked(current.animatic.use_clips)
+        self.footage_box.blockSignals(False)
+        try:
+            self.tl = build_timeline(current, self.analysis.beats, self.analysis.duration,
+                                     self.registry, footage=current.animatic.use_clips)
+        except Exception as exc:
+            self.status.setText(f"⚠ {exc}")
+            return
+        self._populate_bin(current)
+        n_pinned = sum(1 for s in self.tl.shots if s.spec_index is not None)
+        self.status.setText(f"{len(self.tl.sections)} sections, {len(self.tl.shots)} shots ({n_pinned} pinned)")
+        self.canvas.set_data(self.tl, self.analysis)
+        # Keep the inspector in sync with what's selected.
+        if self.canvas.selected_shot is not None and self.canvas.selected_shot < len(self.tl.shots):
+            self.inspector.show_shot(self.base(), self.tl, self.canvas.selected_shot)
+        elif self.canvas.selected_section is not None and self.canvas.selected_section < len(self.tl.sections):
+            self.inspector.show_section(self.base(), self.tl, self.canvas.selected_section)
+
+    def apply(self, fn: Callable[[Project, Timeline], None]) -> bool:
+        """Run one edit against the live project, with undo, then refresh. Returns success."""
+        if self.tl is None:
+            return False
+        project = self.base()
+        self.history.record(project)
+        try:
+            edit.ensure_sections(project)
+            fn(project, self.tl)
+        except ValueError as exc:
+            self.history.undo(project)
+            self.status.setText(f"⚠ {exc}")
+            return False
+        self.refresh()
+        return True
+
+    # ------------------------------------------------------------ actions
+    def select_shot(self, k: int) -> None:
+        self.canvas.selected_shot, self.canvas.selected_section = k, None
+        self.canvas.update()
+        edit.ensure_sections(self.base())
+        self.inspector.show_shot(self.base(), self.tl, k)
+
+    def select_section(self, i: int) -> None:
+        self.canvas.selected_section, self.canvas.selected_shot = i, None
+        self.canvas.update()
+        edit.ensure_sections(self.base())
+        self.inspector.show_section(self.base(), self.tl, i)
+
+    def add_section(self, at: float) -> None:
+        if self.apply(lambda p, tl: edit.add_section(p, tl, at)):
+            self.select_section(edit.section_at(self.tl, at))
+
+    def remove_section(self, i: int) -> None:
+        idx = self.tl.sections[i].spec_index
+        if self.apply(lambda p, tl: edit.remove_section(p, idx)):
+            self.inspector.clear()
+            self.canvas.selected_section = None
+
+    def rename_section(self, i: int) -> None:
+        spec_i = self.tl.sections[i].spec_index
+        name, ok = QInputDialog.getText(self, "Rename section", "Name", text=self.tl.sections[i].name)
+        if ok and name.strip():
+            self.apply(lambda p, tl: setattr(p.sections[spec_i], "name", name.strip()))
+
+    def _drag_boundary(self, i: int, t: float, finished: bool) -> None:
+        spec_i = self.tl.sections[i].spec_index
+        project = self.base()
+        if not getattr(self, "_dragging", False):
+            self.history.record(project)
+            self._dragging = True
+        edit.move_section_start(project, spec_i, t, self.tl.duration)
+        self.refresh()
+        if finished:
+            self._dragging = False
+
+    def _apply_inspector(self, fn, _needs_pin) -> None:
+        self.apply(fn)
+
+    def _context(self, lane: str, t: float, pos) -> None:
+        i = edit.section_at(self.tl, t)
+        if lane == "rename":
+            self.rename_section(i)
+            return
+        menu = QMenu(self)
+        if lane in ("sections", "ruler", "wave", "beats"):
+            menu.addAction(f"Add section at {_fmt_time(t)}", lambda: self.add_section(t))
+            menu.addAction(f"Rename '{self.tl.sections[i].name}'…", lambda: self.rename_section(i))
+            act = menu.addAction(f"Delete '{self.tl.sections[i].name}'", lambda: self.remove_section(i))
+            act.setEnabled(len(self.tl.sections) > 1)
+        elif lane == "shots":
+            k = edit.shot_at(self.tl, t)
+            menu.addAction("Pin this shot", lambda: self.apply(lambda p, tl: edit.pin_shot(p, tl, k)))
+            shot = self.tl.shots[k]
+            if shot.spec_index is not None:
+                si = self.tl.sections[shot.section].spec_index
+                menu.addAction("Unpin from here", lambda: self.apply(
+                    lambda p, tl: edit.unpin_shots_from(p, si, shot.spec_index)))
+        menu.exec(pos)
+
+    def undo(self) -> None:
+        if self.history.undo(self.base()):
+            self.refresh()
+
+    def redo(self) -> None:
+        if self.history.redo(self.base()):
+            self.refresh()
+
+    def _wheel(self, e) -> None:
+        if e.modifiers() & Qt.ControlModifier:
+            t = self.canvas.t(e.position().x())
+            self.canvas.set_zoom(self.canvas.pps * (1.25 if e.angleDelta().y() > 0 else 0.8))
+            self.scroll.horizontalScrollBar().setValue(int(self.canvas.x(t) - e.position().x()
+                                                           + self.scroll.horizontalScrollBar().value()))
+        else:
+            bar = self.scroll.horizontalScrollBar()
+            bar.setValue(bar.value() - e.angleDelta().y())
+
+    # ------------------------------------------------------------ clips
+    def _populate_bin(self, project: Project) -> None:
+        used: dict[str, int] = {}
+        for shot in self.tl.shots:
+            for slot in shot.slots:
+                if slot.clip is not None:
+                    used[str(slot.clip)] = used.get(str(slot.clip), 0) + 1
+        entries = []
+        for c in project.clips:
+            path = str(project.resolve(c.path))
+            try:
+                info = probe(path)
+                text = f"{info.duration or 0:.1f}s · {info.orientation or '?'}"
+                self.loader.request(path)
+            except Exception:
+                text = "missing"
+            entries.append((path, text, used.get(path, 0)))
+        self.bin.populate(entries, self.thumbs)
+
+    def _thumb_ready(self, path: str, image: str) -> None:
+        self.thumbs[path] = QPixmap(image)
+        for i in range(self.bin.count()):
+            item = self.bin.item(i)
+            if item.data(Qt.UserRole) == path:
+                item.setIcon(QIcon(self.thumbs[path]))
+        self.canvas.update()
+
+    def _browse_clips(self) -> None:
+        from PySide6.QtWidgets import QFileDialog
+        from ezmvm.gui.app import VIDEO_FILTER
+        paths, _ = QFileDialog.getOpenFileNames(self, "Add clips", str(self.base().base_dir), VIDEO_FILTER)
+        if paths:
+            self.add_clips_cb(paths)
+            self.refresh()
+
+    def _remove_selected_clips(self) -> None:
+        paths = [it.data(Qt.UserRole) for it in self.bin.selectedItems()]
+        if paths:
+            self.remove_clips_cb(paths)
+            self.refresh()
+
+    def assign_clips(self, shot_index: int, slot_index: int, paths: list[str]) -> None:
+        """Drop handler: clips onto a shot's slot (new files are added to the clip list too)."""
+        known = {str(self.current().resolve(c.path)) for c in self.current().clips}
+        new = [p for p in paths if str(self.current().resolve(p)) not in known]
+        if new:
+            self.add_clips_cb(new)
+        if self.apply(lambda p, tl: edit.assign_clips(p, tl, shot_index, slot_index, paths)):
+            self.select_shot(shot_index)
+
+    def fill_empty_slots(self) -> None:
+        current = self.current()
+        if not current.clips:
+            self.status.setText("⚠ Add some clips first")
+            return
+        try:
+            footage_tl = build_timeline(current, self.analysis.beats, self.analysis.duration, self.registry,
+                                        footage=True)
+        except Exception as exc:
+            self.status.setText(f"⚠ {exc}")
+            return
+        count = []
+        self.apply(lambda p, tl: count.append(edit.autofill(p, footage_tl)))
+        if count:
+            self.status.setText(f"Filled {count[0]} slots")
+
+    def _toggle_footage(self, on: bool) -> None:
+        self.base().animatic.use_clips = on
+        self.refresh()
+
+    # ------------------------------------------------------------ playback & tap tempo
+    def seek(self, t: float) -> None:
+        self.canvas.playhead = t
+        self.canvas.update()
+        if self.player is not None and self._loaded_media:
+            self.player.setPosition(int((self._audio_start() + t) * 1000))
+
+    def _audio_start(self) -> float:
+        return max(0.0, self.current().audio.start)
+
+    def toggle_play(self) -> None:
+        if self.player is None or self.tl is None:
+            return
+        if self.player.playbackState() == QMediaPlayer.PlayingState:
+            self.player.pause()
+            self._timer.stop()
+            self.play_btn.setText("▶ Play")
+            return
+        path = self.analysis.key[0]
+        pos = int((self._audio_start() + self.canvas.playhead) * 1000)
+        if self._loaded_media != path:
+            self.player.setSource(QUrl.fromLocalFile(path))
+            self._loaded_media = path
+            self._pending_seek = pos  # seeking before the media has loaded is ignored
+        self.player.setPosition(pos)
+        self.player.play()
+        self._timer.start()
+        self.play_btn.setText("❚❚ Pause")
+
+    def _media_status(self, status) -> None:
+        if self._pending_seek is not None and status in (QMediaPlayer.LoadedMedia, QMediaPlayer.BufferedMedia):
+            self.player.setPosition(self._pending_seek)
+            self._pending_seek = None
+
+    def _tick(self) -> None:
+        t = self.player.position() / 1000 - self._audio_start()
+        if self.tl and t >= self.tl.duration:
+            self.toggle_play()
+            return
+        self.canvas.playhead = max(0.0, t)
+        self.canvas.update()
+        x = self.canvas.x(self.canvas.playhead)
+        bar = self.scroll.horizontalScrollBar()
+        view = self.scroll.viewport().width()
+        if not bar.value() + 40 < x < bar.value() + view - 40:
+            bar.setValue(int(x - 80))
+
+    def tap(self) -> None:
+        if self.tl is None:
+            return
+        t = self.canvas.playhead
+        if self._taps and (t - self._taps[-1] > 2.0 or t < self._taps[-1]):
+            self._taps = []
+        if not self._taps:
+            self._tap_section = edit.section_at(self.tl, t)
+        self._taps.append(t)
+        result = edit.tap_tempo(self._taps)
+        if result is None:
+            self.status.setText(f"Tap {len(self._taps)}… keep tapping on the beat")
+            return
+        bpm, beat = result
+        spec_i = self.tl.sections[self._tap_section].spec_index
+        project = self.base()
+        if len(self._taps) == 4:
+            self.history.record(project)
+        edit.ensure_sections(project)
+        project.sections[spec_i].bpm, project.sections[spec_i].first_beat = bpm, beat
+        self.refresh()
+        self.status.setText(f"Tapped {bpm:.1f} BPM into '{project.sections[spec_i].name}'")

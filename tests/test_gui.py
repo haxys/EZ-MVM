@@ -1,0 +1,87 @@
+"""Offscreen smoke tests for the GUI (skipped when PySide6 or Qt's system libraries are missing)."""
+
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+QtWidgets = pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
+
+from ezmvm.config import Project, SectionSpec  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+@pytest.fixture
+def window(app, media, tmp_path):
+    from ezmvm.gui.app import MainWindow
+
+    p = Project(base_dir=media)
+    p.audio.path = str(media / "song.wav")
+    p.beats.min_shot = 0.25
+    p.sections = [SectionSpec("Verse", 0.0, bpm=120, first_beat=0.0)]
+    p.save(tmp_path / "p.toml")
+    w = MainWindow()
+    w.open_project(str(tmp_path / "p.toml"))
+    w.tabs.setCurrentWidget(w.timeline)
+    yield w
+    w.close()
+
+
+def test_timeline_editing_round_trip(window, tmp_path):
+    ed = window.timeline
+    assert ed.tl is not None and len(ed.tl.shots) > 2
+    ed.add_section(4.0)
+    assert [s.start for s in window._loaded.sections] == [0.0, 4.0]
+
+    ed.select_shot(1)
+    ed.inspector.h_layout.setCurrentText("triptych_mirror")
+    assert ed.tl.shots[1].layout == "triptych_mirror" and ed.tl.shots[1].spec_index == 1
+
+    ed.select_section(1)
+    ed.inspector.s_every.setValue(2)
+    assert window._loaded.sections[1].every == 2
+    ed.undo()
+    assert window._loaded.sections[1].every is None
+
+    # Tap tempo at 100 BPM into the second section.
+    for i in range(6):
+        ed.canvas.playhead = 4.2 + 0.6 * i
+        ed.tap()
+    assert abs(window._loaded.sections[1].bpm - 100) < 1
+
+    out = tmp_path / "saved.toml"
+    window.project_from_widgets().save(out)
+    back = Project.load(out)
+    assert back.sections[0].shots[1].layout == "triptych_mirror"
+    assert abs(back.sections[1].bpm - 100) < 1
+
+
+def test_boundary_drag_and_delete(window):
+    ed = window.timeline
+    ed.add_section(4.0)
+    ed._drag_boundary(1, 5.0, False)
+    ed._drag_boundary(1, 5.5, True)
+    assert window._loaded.sections[1].start == 5.5
+    ed.undo()  # the whole drag is one undo step
+    assert window._loaded.sections[1].start == 4.0
+    ed.remove_section(1)
+    assert len(window._loaded.sections) == 1
+
+
+def test_drop_clips_on_slots(window, media):
+    ed = window.timeline
+    ed.select_shot(0)
+    ed.inspector.h_layout.setCurrentText("triptych")
+    ed.assign_clips(0, 2, [str(media / "tall.mp4")])
+    assert ed.tl.shots[0].slots[2].clip.name == "tall.mp4"
+    assert any(c.path.endswith("tall.mp4") for c in window.project_from_widgets().clips)  # added to the bin
+    assert ed.bin.count() == 1
+    # The canvas maps a point in the right third of the shot to slot 2.
+    from ezmvm.gui.timeline_editor import LANE_Y
+    shot = ed.tl.shots[0]
+    x = ed.canvas.x(shot.start + 0.9 * (shot.end - shot.start))
+    assert ed.canvas.slot_at(x, LANE_Y["shots"] + 20) == (0, 2)
