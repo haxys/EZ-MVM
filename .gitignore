@@ -18,3 +18,7 @@ build/
 .coverage
 htmlcov/
 .env
+# OS clutter
+.DS_Store
+Thumbs.db
+desktop.ini
