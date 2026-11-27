@@ -85,3 +85,19 @@ def test_drop_clips_on_slots(window, media):
     shot = ed.tl.shots[0]
     x = ed.canvas.x(shot.start + 0.9 * (shot.end - shot.start))
     assert ed.canvas.slot_at(x, LANE_Y["shots"] + 20) == (0, 2)
+
+
+def test_scene_split_dialog_adds_clips(window, media, tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "a.mp4").write_bytes((media / "a.mp4").read_bytes())
+    before = window.clip_list.count()
+    dlg = window.open_scene_split()
+    dlg.src.edit.setText(str(src))
+    dlg.dst.edit.setText(str(tmp_path / "clips"))
+    dlg.start()
+    assert dlg.wait()
+    QtWidgets.QApplication.processEvents()
+    assert [r.source.name for r in dlg.results] == ["a.mp4"]
+    assert window.clip_list.count() == before + len(dlg.results[0].clips) >= before + 1
+    dlg.close()

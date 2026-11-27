@@ -11,7 +11,7 @@ import random
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, Sequence
+from typing import Any, ClassVar, Iterable, Sequence
 
 import numpy as np
 
@@ -154,3 +154,21 @@ class Layout(Plugin):
     @abstractmethod
     def panels(self, width: int, height: int) -> list[Panel]:
         """Return the panels for a frame of the given size. Panels must stay inside the frame."""
+
+
+# --------------------------------------------------------------------------- scene detection
+class SceneDetector(Plugin):
+    """Finds the hard cuts already present in a video, so it can be split into one clip per scene.
+
+    The core decodes the video and feeds the detector small RGB frames; the detector never runs FFmpeg.
+    """
+
+    #: (width, height) the core scales frames to before calling detect(). Small is fast and averages out noise.
+    analysis_size: ClassVar[tuple[int, int]] = (128, 72)
+
+    @abstractmethod
+    def detect(self, frames: Iterable[tuple[float, np.ndarray]], duration: float | None = None) -> list[float]:
+        """Consume (time in seconds, HxWx3 uint8 RGB) pairs in order; return the times where new scenes start.
+
+        0.0 is implied and must not be returned. `duration` is the video's length when known.
+        """

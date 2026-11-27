@@ -75,6 +75,44 @@ def cmd_beats(args) -> int:
     return 0
 
 
+def cmd_split(args) -> int:
+    from .scenes import SplitOptions, batch_split
+
+    det_opts = {k: v for k, v in (("threshold", args.threshold), ("min_score", args.min_score),
+                                  ("min_length", args.min_length)) if v is not None}
+    opts = SplitOptions(detector=args.detector, detector_options=det_opts, accurate=not args.fast,
+                        recursive=args.recursive, overwrite=args.overwrite, dry_run=args.dry_run)
+    last = [""]
+
+    def show(frac: float, msg: str) -> None:
+        line = f"\r[{'#' * int(frac * 25):<25}] {int(frac * 100):3d}%  {msg[:60]:<60}"
+        if line != last[0]:
+            last[0] = line
+            sys.stderr.write(line)
+            sys.stderr.flush()
+
+    results = batch_split(args.input, args.output, opts, on_progress=show)
+    sys.stderr.write("\n")
+    if not results:
+        print(f"No videos found in {args.input}" + ("" if args.recursive else " (use -r for sub-folders)"))
+        return 0
+    failed = 0
+    for r in results:
+        name = r.source.name
+        if r.error:
+            failed += 1
+            print(f"{name}: FAILED: {r.error}")
+        elif r.skipped:
+            print(f"{name}: skipped ({r.skipped})")
+        else:
+            n = len(r.cuts) + 1
+            what = f"{n} scene{'s' if n != 1 else ''}"
+            print(f"{name}: {what}" + ("" if args.dry_run else f", {len(r.clips)} clips written"))
+            if args.dry_run and r.cuts:
+                print("  cuts at " + ", ".join(f"{t:.2f}s" for t in r.cuts))
+    return 1 if failed else 0
+
+
 def cmd_plugins(args) -> int:
     reg = default_registry()
     for group in GROUPS:
@@ -141,6 +179,28 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-d", "--detector", default="spectral")
     p.add_argument("--list", action="store_true", help="print every beat time")
     p.set_defaults(func=cmd_beats)
+
+    p = sub.add_parser("split", help="split every video in a folder into one clip per scene",
+                       description="Detect the hard cuts already in each video in INPUT and write each scene "
+                                   "as its own clip in OUTPUT (which must be a different folder). Clips are "
+                                   "named <video>_scene001.mp4 and so on; OUTPUT/scenes.csv records where each "
+                                   "came from. Videos already split are skipped, so an interrupted run resumes.")
+    p.add_argument("input", help="folder of source videos")
+    p.add_argument("output", help="folder for the clips (created if missing)")
+    p.add_argument("-d", "--detector", default="adaptive", help="scene detector plugin (default: adaptive)")
+    p.add_argument("--threshold", type=float,
+                   help="adaptive: how many times above nearby frames a change must be to count (default 3; "
+                        "lower finds more cuts)")
+    p.add_argument("--min-score", type=float,
+                   help="smallest frame change, 0-255, that can be a cut (adaptive default 12, threshold 30)")
+    p.add_argument("--min-length", type=float, help="shortest scene in seconds; shorter ones merge (default 0.6)")
+    p.add_argument("--fast", action="store_true",
+                   help="stream-copy instead of re-encoding: much faster and lossless, but cuts snap to the "
+                        "next keyframe, so clips can start late")
+    p.add_argument("-r", "--recursive", action="store_true", help="include sub-folders (mirrored in OUTPUT)")
+    p.add_argument("--overwrite", action="store_true", help="redo videos that already have clips in OUTPUT")
+    p.add_argument("-n", "--dry-run", action="store_true", help="only report the scenes found; write nothing")
+    p.set_defaults(func=cmd_split)
 
     p = sub.add_parser("init", help="write a starter project file")
     p.add_argument("project", nargs="?", default="project.toml")
