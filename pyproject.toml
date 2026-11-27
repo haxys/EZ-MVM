@@ -38,6 +38,9 @@ builtin = "ezmvm.builtin.overlays:register"
 [project.entry-points."ezmvm.layouts"]
 builtin = "ezmvm.builtin.layouts:register"
 
+[project.entry-points."ezmvm.scene_detectors"]
+builtin = "ezmvm.builtin.scenes:register"
+
 [dependency-groups]
 dev = ["pytest>=8"]
 

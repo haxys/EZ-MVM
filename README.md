@@ -32,11 +32,40 @@ transitions you like, and press **Render video**.
 ./ezmvm.sh animatic my_video.toml # quick low-res preview: color fields instead of footage
 ./ezmvm.sh timeline my_video.toml # print sections, shots and transitions as a table
 ./ezmvm.sh beats song.mp3         # show the detected tempo
+./ezmvm.sh split raw/ clips/      # pre-process: save every scene of every video in raw/ as a clip
 ./ezmvm.sh plugins                # list transitions, beat detectors, overlays
 ./ezmvm.sh gui my_video.toml      # open a project in the app
 ```
 
 Projects are plain TOML files (see `ezmvm init`), so the app and the CLI can open each other's projects.
+
+### Pre-process long videos into scene clips
+
+`ezmvm split INPUT OUTPUT` (or **Split videos into scenes…** on the app's *Music & clips* tab) finds the
+cuts already in each video in INPUT and writes every scene as its own clip in OUTPUT, as
+`<video>_scene001.mp4` and so on. OUTPUT must be a different folder; `OUTPUT/scenes.csv` records where each
+clip came from, and videos that already have clips are skipped, so an interrupted run picks up where it left off.
+
+How cuts are found (the `adaptive` scene detector): each frame is compared with the one before on both a
+small HSV copy of the picture and its color histogram, and a cut is called only when that change jumps
+well above the frames around it. So pans and shaky footage, where every frame changes, don't split; a
+flash that returns to the same picture within ~0.35 s doesn't split; and scenes shorter than 0.6 s merge
+into the next. Slow fades and dissolves have no single frame that jumps, so they stay inside one clip.
+
+| Option | Default | Effect |
+|---|---|---|
+| `--threshold` | 3 | how many times above nearby frames a change must be; lower finds more cuts |
+| `--min-length` | 0.6 s | shortest scene; shorter ones merge into the next |
+| `--min-score` | 12 | smallest change (0-255) that can count as a cut |
+| `--fast` | off | stream copy instead of re-encoding (see below) |
+| `-r` | off | include sub-folders, mirrored in OUTPUT |
+| `-n` / `--dry-run` | off | only print the cuts found, to tune the options |
+
+By default clips are re-encoded (x264, CRF 17) with a keyframe forced at each cut, so every clip starts on
+exactly the right frame. `--fast` copies the streams instead: lossless and many times quicker, but a copy
+can only start on a keyframe, so each cut moves to the next keyframe and a clip can start late and carry
+the first frames of the next scene. Scene detectors are plugins (`ezmvm.scene_detectors`); `threshold`
+is the simple fixed-cutoff version, kept for comparison.
 
 ### Choreograph first, render later
 

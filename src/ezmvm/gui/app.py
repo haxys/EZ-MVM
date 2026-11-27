@@ -180,12 +180,17 @@ class MainWindow(QMainWindow):
         self.clip_list.setDragDropMode(QAbstractItemView.InternalMove)
         self.clip_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
         add, rm = QPushButton("Add clips…"), QPushButton("Remove")
+        split = QPushButton("Split videos into scenes…")
+        split.setToolTip("Pre-process a folder of long videos: save every scene (between the cuts already in "
+                         "them) as its own clip, in another folder.")
+        split.clicked.connect(self.open_scene_split)
         add.clicked.connect(self._add_clips)
         rm.clicked.connect(lambda: [self.clip_list.takeItem(self.clip_list.row(i))
                                     for i in self.clip_list.selectedItems()])
         row = QHBoxLayout()
         row.addWidget(add)
         row.addWidget(rm)
+        row.addWidget(split)
         row.addStretch(1)
         row.addWidget(QLabel("Drag to reorder."))
 
@@ -313,6 +318,12 @@ class MainWindow(QMainWindow):
             clip = self.clip_list.item(i).data(Qt.UserRole) or Clip(self.clip_list.item(i).text())
             if str(self._loaded.resolve(clip.path)) in targets:
                 self.clip_list.takeItem(i)
+
+    def open_scene_split(self):
+        from ezmvm.gui.scene_split import SceneSplitDialog
+        dlg = SceneSplitDialog(self, detectors=self.registry.names("scene_detectors"), on_clips=self.add_clip_paths)
+        dlg.open()
+        return dlg
 
     def _add_clips(self) -> None:
         paths, _ = QFileDialog.getOpenFileNames(self, "Add clips", str(self.base_dir), VIDEO_FILTER)
