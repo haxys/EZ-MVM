@@ -131,3 +131,32 @@ def test_avoid_reusing_the_same_moment():
     first = align(visual, GRID, length=2.0, lo=0.0, hi=10.0, hint=1.0)
     again = align(visual, GRID, length=2.0, lo=0.0, hi=10.0, hint=1.0, avoid=[first.start])
     assert abs(again.start - first.start) >= 1.0
+
+
+def test_single_beat_clip_is_never_retimed_and_prefers_a_major_beat():
+    # One marked beat: shift only, never speed. Major beats at 0 and 2 (bars of 4 at 120 BPM).
+    a = align([5.3], GRID, length=4.0, lo=0.0, hi=20.0, hint=4.0, strong=[0.0, 2.0])
+    assert a.rate == 1.0 and a.hits == 1 and a.strong_hits == 1
+    assert abs((5.3 - a.start) - 2.0) < 1e-6 or abs(5.3 - a.start) < 1e-6
+    # Without major beats it takes the nearest beat instead.
+    b = align([5.3], GRID, length=4.0, lo=0.0, hi=20.0, hint=4.0)
+    assert b.strong_hits == 0 and abs(b.start - 3.8) < 1e-6
+    # Even when a speed change would be free (max_speed set), one beat never retimes the clip.
+    assert align([5.3], GRID, length=4.0, lo=0.0, hi=20.0, hint=4.0, max_speed=0.5).rate == 1.0
+
+
+def test_two_beats_prefer_the_major_beat_too():
+    a = align([1.0, 1.5], GRID, length=4.0, lo=0.0, hi=20.0, hint=0.0, strong=[0.0, 2.0])
+    assert a.hits == 2 and a.strong_hits == 1
+
+
+def test_timeline_lands_single_beats_on_bar_starts(media):
+    p = Project(base_dir=media, clips=[Clip("a.mp4", beats=[2.3])])
+    p.beats.min_shot = 0.25
+    p.transitions.pool = ["cut"]
+    p.sections = [SectionSpec("Verse", 0.0, bpm=120, first_beat=0.0, shots=[
+        ShotSpec(beats=8, slots=[SlotSpec(clip="a.mp4", start=0.0)])])]  # one 4 s shot = two bars
+    tl = build_timeline(p, np.array([]), 8.0, REG, footage=True)
+    slot = tl.shots[0].slots[0]
+    landed = tl.shots[0].start + (2.3 - slot.start)
+    assert slot.rate == 1.0 and min(abs(landed - b) for b in (0.0, 2.0)) < 1e-6

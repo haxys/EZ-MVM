@@ -120,8 +120,11 @@ Mark those moments and EZ-MVM lines them up with the music's beats wherever the 
   marking by hand is the main way in. `ezmvm clipbeats CLIP… [--project P]` does the same from the CLI.
 - When a slot shows a clip with marked beats, its in-point moves (by up to 2 s, within the clip's trim)
   so the marked beats that are on screen land on a beat of the music. The limit keeps shots cut from one
-  long clip from all jumping to its single best moment. If one more beat can be landed by
-  changing speed slightly, the clip plays up to 10% faster or slower. An impact that would land off the
+  long clip from all jumping to its single best moment. Major beats (the first beat of each
+  bar, counted from the section's first beat) are preferred, so a clip with a single marked beat lands
+  it on a bar start whenever one is on screen; a major beat hidden under the incoming transition
+  doesn't count. Only a clip with two or more marked beats can change speed: if that lands one more
+  beat, it plays up to 10% faster or slower. A one-beat clip is only ever moved, never retimed. An impact that would land off the
   beat counts against a choice; one landing exactly between two beats counts half. Where nothing fits,
   the in-point stays as it was.
 - Per slot, untick **Line up marked beats with the music** in the shot inspector to keep its in-point
@@ -139,6 +142,7 @@ max_speed = 0.1    # largest speed change, 0.1 = 90%..110%; 0 = never change spe
 tolerance = 0.06   # seconds; about two frames at 30 fps
 half_beats = true  # an impact halfway between two beats counts half
 max_shift = 2.0    # seconds the in-point may move from where the sequencer (or you) put it
+beats_per_bar = 4  # major beats are every 4th beat from a section's first beat; 0 = all beats alike
 ```
 
 `ezmvm timeline P --with-clips` shows the result per slot: `clip.mp4@1.23 ♪2 x1.04` is in-point 1.23 s,

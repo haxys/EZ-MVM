@@ -80,6 +80,7 @@ class ClipSyncSettings:
     tolerance: float = 0.06    # a visual beat this close (seconds) to a music beat counts as on the beat
     half_beats: bool = True    # also accept the off-beat halfway between two beats (at half credit)
     max_shift: float = 2.0     # how far (seconds) sync may move a slot's in-point from where it was
+    beats_per_bar: int = 4     # major beats are every Nth beat from a section's first beat; 0 = treat all alike
 
 
 @dataclass
