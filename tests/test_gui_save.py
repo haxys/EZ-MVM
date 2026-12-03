@@ -1,0 +1,83 @@
+"""Save / Save As in the GUI: Save reuses the project's file, Save As always asks."""
+
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+QtWidgets = pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
+
+from ezmvm.config import Project  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+@pytest.fixture
+def dialog(monkeypatch):
+    """Stand-in for the save dialog that records each time it is shown."""
+    calls, answers = [], []
+
+    def fake(*args, **kwargs):
+        calls.append(args)
+        return (answers.pop(0) if answers else ""), ""
+
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", staticmethod(fake))
+    return calls, answers
+
+
+@pytest.fixture
+def window(app):
+    from ezmvm.gui.app import MainWindow
+
+    w = MainWindow()
+    yield w
+    w.close()
+
+
+def test_new_project_asks_once_then_reuses_file(window, dialog, tmp_path):
+    calls, answers = dialog
+    assert window.windowTitle().startswith("Untitled")
+    target = tmp_path / "mine.toml"
+    answers.append(str(target))
+    assert window.save_project()
+    assert len(calls) == 1 and target.exists()
+    assert window.windowTitle().startswith("mine.toml") and not window.isWindowModified()
+
+    window.every.setValue(window.every.value() + 1)
+    window._check_modified()
+    assert window.isWindowModified()
+    assert window.save_project()
+    assert len(calls) == 1  # no second prompt
+    assert Project.load(target).beats.every == window.every.value()
+    assert not window.isWindowModified()
+
+
+def test_opened_project_saves_back_to_its_file(window, dialog, tmp_path):
+    calls, answers = dialog
+    path = tmp_path / "opened.toml"
+    Project().save(path)
+    window.open_project(str(path))
+    assert window.windowTitle().startswith("opened.toml")
+    window.min_shot.setValue(1.5)
+    assert window.save_project()
+    assert calls == [] and Project.load(path).beats.min_shot == 1.5
+
+    # Save As still asks, and later saves go to the new file.
+    other = tmp_path / "copy.toml"
+    answers.append(str(other))
+    assert window.save_project_as()
+    assert len(calls) == 1 and window.project_path == other
+    window.min_shot.setValue(2.0)
+    window.save_project()
+    assert Project.load(other).beats.min_shot == 2.0 and Project.load(path).beats.min_shot == 1.5
+
+
+def test_cancelled_save_as_keeps_current_file(window, dialog, tmp_path):
+    path = tmp_path / "keep.toml"
+    Project().save(path)
+    window.open_project(str(path))
+    assert not window.save_project_as()  # dialog cancelled
+    assert window.project_path == path
