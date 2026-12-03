@@ -29,29 +29,37 @@ class Alignment:
     hits: int = 0         # visual beats that land on a music beat while the shot is on screen
     half_hits: int = 0    # ... that land halfway between two beats
     misses: int = 0       # ... that are on screen but land off the beat
+    strong_hits: int = 0  # ... of the hits, how many land on a major beat (the first beat of a bar)
     score: float = 0.0
 
 
+STRONG_BONUS = 0.75  # extra credit for an impact on a major beat: worth more than an extra half-beat hit
+
+
 def _score(visual: np.ndarray, full: np.ndarray, half: np.ndarray, start: float, rate: float,
-           window: float, tol: float) -> tuple[float, int, int, int]:
+           window: float, tol: float, strong: np.ndarray | None = None) -> tuple[float, int, int, int, int]:
     t = (visual - start) / rate                     # output time (from the shot's first frame) of each beat
     t = t[(t >= -tol) & (t < window - tol)]         # only beats that are on screen count
     if not len(t):
-        return 0.0, 0, 0, 0
+        return 0.0, 0, 0, 0, 0
     d_full = np.min(np.abs(t[:, None] - full[None, :]), axis=1) if len(full) else np.full(len(t), np.inf)
     d_half = np.min(np.abs(t[:, None] - half[None, :]), axis=1) if len(half) else np.full(len(t), np.inf)
     hit = d_full <= tol
     half_hit = ~hit & (d_half <= tol)
     miss = ~hit & ~half_hit
     hits, halves, misses = int(hit.sum()), int(half_hit.sum()), int(miss.sum())
+    strongs = 0
+    if strong is not None and len(strong):
+        strongs = int((hit & (np.min(np.abs(t[:, None] - strong[None, :]), axis=1) <= tol)).sum())
     # An on-screen impact that lands off the beat is what looks wrong, so it costs half a hit.
-    return hits + 0.5 * halves - 0.5 * misses - 2.0 * abs(rate - 1.0), hits, halves, misses
+    score = hits + STRONG_BONUS * strongs + 0.5 * halves - 0.5 * misses - 2.0 * abs(rate - 1.0)
+    return score, hits, halves, misses, strongs
 
 
 def align(visual: Sequence[float], music: Sequence[float], length: float, lo: float, hi: float,
           hint: float, window: float | None = None, max_speed: float = 0.1, tolerance: float = 0.06,
           half_beats: bool = True, max_shift: float | None = None,
-          avoid: Sequence[float] = ()) -> Alignment:
+          avoid: Sequence[float] = (), strong: Sequence[float] = ()) -> Alignment:
     """Best in-point (and speed) for a clip so its visual beats land on the music's beats.
 
     visual:  the clip's visual beats, in seconds into the file.
@@ -63,21 +71,27 @@ def align(visual: Sequence[float], music: Sequence[float], length: float, lo: fl
     max_shift: how far (seconds) the in-point may move from `hint`. Without a limit every shot that uses
              a long clip would jump to the same best-scoring moment; the limit keeps the variety the
              sequencer (or the user) chose.
+    strong:  the major beats (first beat of each bar) among `music`, same timing. A hit there scores more,
+             so a clip with one marked beat lands it on a major beat whenever one is in reach.
     avoid:   in-points already used for this clip; landing within half a shot of one costs one and a half hits,
              so two shots don't show the same moment unless it's clearly the only good one.
 
-    Speed changes are considered only when they land at least one more beat than normal speed can, and
-    never by more than `max_speed` (0.1 = 90%..110%).
+    Speed changes need two marked beats: a clip with only one is never retimed, only moved. With two
+    or more, speed changes only when that lands more beats than normal speed can, and never by more
+    than `max_speed` (0.1 = 90%..110%).
     """
+    if len(visual) < 2:
+        max_speed = 0.0
     window = length if window is None else window
     v = np.sort(np.asarray([b for b in visual if lo - tolerance <= b <= hi + tolerance], dtype=float))
     full = np.sort(np.asarray([m for m in music if -tolerance <= m < window], dtype=float))
     half = (full[:-1] + full[1:]) / 2 if half_beats and len(full) > 1 else np.array([])
+    strong_arr = np.sort(np.asarray([m for m in strong if -tolerance <= m < window], dtype=float))
     def reused(a: float) -> float:
         return 1.5 if any(abs(a - u) < 0.5 * length for u in avoid) else 0.0
 
-    base = _score(v, full, half, hint, 1.0, window, tolerance)
-    best = Alignment(hint, 1.0, base[1], base[2], base[3], base[0] - reused(hint))
+    base = _score(v, full, half, hint, 1.0, window, tolerance, strong_arr)
+    best = Alignment(hint, 1.0, base[1], base[2], base[3], base[4], base[0] - reused(hint))
     if not len(v) or not len(full):
         return best
 
@@ -106,9 +120,9 @@ def align(visual: Sequence[float], music: Sequence[float], length: float, lo: fl
         if max_shift is not None and abs(a - hint) > max_shift + 1e-6:
             continue
         a = min(max(a, lo), top)
-        sc, h, hh, mi = _score(v, full, half, a, r, window, tolerance)
+        sc, h, hh, mi, st = _score(v, full, half, a, r, window, tolerance, strong_arr)
         sc -= reused(a)
-        cand = Alignment(round(a, 3), r, h, hh, mi, sc)
+        cand = Alignment(round(a, 3), r, h, hh, mi, st, sc)
         if key(cand) > key(best):
             best = cand
     return best
@@ -136,9 +150,15 @@ def sync_timeline(project: Project, tl, settings: ClipSyncSettings | None = None
         return 0
     changed = 0
     used: dict[str, list[float]] = {}
-    for shot in tl.shots:
-        music = tl.sections[shot.section].beats
-        rel = np.asarray(music, dtype=float) - shot.start
+    for k, shot in enumerate(tl.shots):
+        incoming = tl.shots[k - 1].transition_duration if k > 0 else 0.0
+        music = np.asarray(tl.sections[shot.section].beats, dtype=float)
+        rel = music - shot.start
+        # Major beats: the first beat of each bar, counting bars from the section's first beat.
+        bpb = settings.beats_per_bar
+        strong = music[::bpb] - shot.start if bpb and bpb > 0 else np.array([])
+        # A major beat hidden under the incoming transition (e.g. the cut itself, mid-fade) doesn't count.
+        strong = strong[strong >= incoming - settings.tolerance] if incoming > 0 else strong
         for slot in shot.slots:
             if slot.clip is None or not slot.sync:
                 continue
@@ -155,7 +175,7 @@ def sync_timeline(project: Project, tl, settings: ClipSyncSettings | None = None
             res = align(beats, rel, shot.length, lo, hi, hint=slot.start, window=shot.end - shot.start,
                         max_speed=settings.max_speed, tolerance=settings.tolerance,
                         half_beats=settings.half_beats, max_shift=settings.max_shift,
-                        avoid=used.get(str(slot.clip), ()))
+                        avoid=used.get(str(slot.clip), ()), strong=strong)
             used.setdefault(str(slot.clip), []).append(res.start)
             if res.start != slot.start or res.rate != 1.0:
                 changed += 1
