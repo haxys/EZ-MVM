@@ -158,24 +158,35 @@ def test_split_layouts_render(media, tmp_path):
 
 
 # ----------------------------------------------------------------------------- 2/3 + 1/3
-def test_wide_layouts_are_a_background_with_a_third_on_top():
-    from ezmvm.plugins.base import visible_columns
-
+def test_wide_layouts_line_up_with_the_triptych():
     tri = [(p.x, p.w) for p in REG.create("layouts", "triptych").panels(1920, 1080)]
     left = REG.create("layouts", "wide_left").panels(1920, 1080)
     right = REG.create("layouts", "wide_right").panels(1920, 1080)
-    # The wide clip fills the frame (no extra crop); the narrow one is drawn over a third of it.
-    assert [(p.x, p.w, p.slot) for p in left] == [(0, 1920, 0), (1280, 640, 1)]
-    assert [(p.x, p.w, p.slot) for p in right] == [(0, 1920, 1), (0, 640, 0)]
-    assert visible_columns(left, 1920) == [(0, 1280), (1280, 640)]
-    assert visible_columns(right, 1920) == [(0, 640), (640, 1280)]
-    assert left[1].x == tri[2][0] and right[1].w == tri[0][1]  # seams sit on triptych column edges
+    assert [(p.x, p.w, p.slot) for p in left] == [(0, 1280, 0), (1280, 640, 1)]
+    assert [(p.x, p.w, p.slot) for p in right] == [(0, 640, 0), (640, 1280, 1)]
+    assert left[1].x == tri[2][0] and right[1].x == tri[1][0]  # seams sit on triptych column edges
     assert REG.get("layouts", "wide_left").slots == ["wide", "narrow"]
     assert REG.get("layouts", "wide_right").slots == ["narrow", "wide"]
 
 
+def test_overlapping_panels_count_what_is_visible():
+    from ezmvm.plugins import Panel
+    from ezmvm.plugins.base import visible_columns
+
+    inset = [Panel(0, 0, 1920, 1080, 1), Panel(0, 0, 640, 1080, 0)]  # a background with a third drawn on top
+    assert visible_columns(inset, 1920) == [(0, 640), (640, 1280)]
+
+
 def test_inset_is_drawn_over_the_background(media, tmp_path):
+    from ezmvm.plugins import Layout, Panel
     from ezmvm.render import render_animatic
+
+    class Inset(Layout):  # later panels draw on top, whatever their slot order
+        name = "test_inset"
+        slots = ["narrow", "wide"]
+
+        def panels(self, width, height):
+            return [Panel(0, 0, width, height, 1), Panel(0, 0, (width // 3) // 2 * 2, height, 0)]
 
     p = Project(base_dir=media)
     p.audio.path = "song.wav"
@@ -183,8 +194,10 @@ def test_inset_is_drawn_over_the_background(media, tmp_path):
     p.animatic.path = str(tmp_path / "inset.mp4")
     p.animatic.width, p.animatic.height = 192, 108
     p.sections = [SectionSpec("A", 0.0, bpm=120, first_beat=0.0, shots=[ShotSpec(
-        beats=4, layout="wide_right", slots=[SlotSpec(color="#00ff00"), SlotSpec(color="#ff0000")])])]
-    out = render_animatic(p)
+        beats=4, layout="test_inset", slots=[SlotSpec(color="#00ff00"), SlotSpec(color="#ff0000")])])]
+    reg = default_registry()
+    reg.register(Inset)
+    out = render_animatic(p, registry=reg)
     raw = subprocess.run([ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-ss", "1.0", "-i", str(out),
                           "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                          check=True, capture_output=True).stdout

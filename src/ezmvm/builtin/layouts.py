@@ -77,26 +77,27 @@ class SplitMirror(Layout):
         return [Panel(0, 0, half, height, 0), Panel(half, 0, width - half, height, 0, hflip=True)]
 
 
+# The wide clip is centred in the 2/3 it shows. At 16:9 that's the same picture as a full-frame background
+# shifted to centre on the uncovered 2/3, and it keeps every move between layouts smooth: the
+# transitions resize panels around their centres, so a followed clip never jumps.
 class WideLeft(Layout):
     name = "wide_left"
-    description = ("A widescreen clip fills the frame as a background; a vertical clip sits on top in the right "
-                   "third, leaving the wide one visible across the left 2/3.")
+    description = "A wide 2/3 panel on the left (widescreen clip, centred) and a 1/3 one on the right (vertical clip)."
     slots = ["wide", "narrow"]
 
     def panels(self, width, height):
         side, _ = _thirds(width)  # same edges as the triptych's columns, so transitions line up
-        return [Panel(0, 0, width, height, 0), Panel(width - side, 0, side, height, 1)]
+        return [Panel(0, 0, width - side, height, 0), Panel(width - side, 0, side, height, 1)]
 
 
 class WideRight(Layout):
     name = "wide_right"
-    description = ("A widescreen clip fills the frame as a background; a vertical clip sits on top in the left "
-                   "third, leaving the wide one visible across the right 2/3.")
+    description = "A 1/3 panel on the left (vertical clip) and a wide 2/3 one on the right (widescreen clip, centred)."
     slots = ["narrow", "wide"]
 
     def panels(self, width, height):
         side, _ = _thirds(width)
-        return [Panel(0, 0, width, height, 1), Panel(0, 0, side, height, 0)]
+        return [Panel(0, 0, side, height, 0), Panel(side, 0, width - side, height, 1)]
 
 
 def register(registry: Registry) -> None:
