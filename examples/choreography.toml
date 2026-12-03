@@ -34,8 +34,11 @@ type = "watermark"
 path = "logo.png"
 
 [credits]
-duration = 6.0
 lines = ["Song: Artist - Title", "Footage: Show Name", "Edited by: You"]
+duration = 0.0        # 0 = auto: scroll at a comfortable reading speed
+scroll = true         # false = one static card
+placement = "append"  # or "overlap" to roll over the video's last seconds
+dim = 0.6             # overlap only: darken the footage behind the text
 
 # ---- Sections: each has its own tempo, pacing, layout and transitions --------------------
 

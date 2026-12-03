@@ -325,3 +325,30 @@ def test_remove_shot_from_context_menu(window):
     ed.select_shot(1)
     ed.remove_shot()  # the Delete key
     assert ed.tl.shots[0].end == 4.0
+
+
+def test_credits_settings_round_trip(window, tmp_path):
+    from ezmvm.config import CreditsSettings
+
+    window.credits_box.setChecked(True)
+    window.credits_text.setPlainText("\n".join(f"Name {i}" for i in range(30)))
+    window._select(window.credits_place, "overlap")
+    window.credits_dim.setValue(40)
+    window.credits_dur.setValue(0)
+    assert "Each line is on screen" in window.credits_hint.text()
+    assert not window.credits_bg.isEnabled()
+    window.credits_dur.setValue(3)
+    assert "too fast" in window.credits_hint.text()
+
+    p = window.project_from_widgets()
+    assert p.credits.placement == "overlap" and p.credits.dim == 0.4 and p.credits.scroll
+    p.save(tmp_path / "c.toml")
+    window.open_project(str(tmp_path / "c.toml"))
+    assert window.credits_place.currentData() == "overlap" and window.credits_dim.value() == 40
+
+    window._select(window.credits_place, "append")
+    window.credits_bg.setText("bg.png")
+    assert window.project_from_widgets().credits.background == "bg.png"
+    window.credits_bg.setText("")
+    window._credits_extra = CreditsSettings(background="bg.png")
+    assert window.project_from_widgets().credits.background == "black"

@@ -20,7 +20,8 @@ from typing import Callable, Sequence
 
 import numpy as np
 
-from .config import Project
+from .config import Project, credits_background_image
+from .credits import CreditsPlan, plan_credits
 from .media import Cancelled, decode_audio, default_font, filter_script_args, probe, run_ffmpeg
 from .framing import Placement, changed_regions, timeline_placements
 from .effects import audio_segments, frame_filter, make as make_effect, setpts_expr, shot_context
@@ -540,6 +541,9 @@ class Renderer:
             nxt = f"ov{j}"
             graph.append(ov.filter(ctx, cur, nxt))
             cur = nxt
+        credits = self._credits_plan(tl) if p.credits else None
+        if credits and p.credits.placement == "overlap":  # roll over the ending footage, under the guides
+            cur = self._credits_overlap(graph, work, cur, credits)
         if self.animatic:
             graph.append(f"[{cur}]{self._burn_ins(tl, work)}[anim]")
             cur = "anim"
@@ -551,10 +555,10 @@ class Renderer:
             iv, ia, dur = self._intro(inputs, graph, work)
             parts.insert(0, (iv, ia))
             total += dur
-        if p.credits:
-            cv, ca = self._credits(graph, work)
+        if credits and p.credits.placement != "overlap":
+            cv, ca = self._credits(inputs, graph, work, credits)
             parts.append((cv, ca))
-            total += p.credits.duration
+            total += credits.duration
 
         if len(parts) > 1:
             streams = "".join(f"[{v}][{a}]" for v, a in parts)
@@ -630,23 +634,69 @@ class Renderer:
             graph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f},aformat=sample_fmts=fltp[ia]")
         return "iv", "ia", dur
 
-    def _credits(self, graph: list[str], work: Path) -> tuple[str, str]:
-        f, c = self.fmt, self.p.credits
+    def _credits_plan(self, tl: Timeline) -> CreditsPlan:
+        c = self.p.credits
         if not self.font:
             raise ValueError("No font found for the credits. Set credits.font to a .ttf file.")
-        lines = c.lines or [""]
-        scale = f.height / self.p.output.height  # keep proportions in the animatic
-        fontsize = max(8, int(c.fontsize * scale))
-        spacing = int(fontsize * 1.5)
-        top = f"(h-{spacing * len(lines)})/2"
-        fade = min(0.75, c.duration / 4)
-        draws = [self._text(work, f"credit_{i}.txt", line, fontsize, "(w-text_w)/2", f"{top}+{i * spacing}",
-                            color=c.color) for i, line in enumerate(lines)]
-        graph.append(f"color=c={c.background}:s={f.width}x{f.height}:r={f.fps}:d={c.duration:.3f},"
-                     f"{','.join(draws)},fade=t=in:d={fade:.3f},fade=t=out:st={c.duration - fade:.3f}:d={fade:.3f},"
+        plan = plan_credits(c, self.fmt.height, self.p.output.height, tl.duration)
+        if plan.shortened:
+            log.warning("Credits are longer than the video; overlapping only its %.1f s", plan.duration)
+        if plan.too_fast:
+            log.warning("Credits scroll fast (each line is on screen for %.1f s): set a longer credits duration, "
+                        "or 0 for auto", plan.read_seconds)
+        return plan
+
+    def _credit_lines(self, work: Path, plan: CreditsPlan, offset: float = 0.0) -> list[str]:
+        """One drawtext per line, each drawn only while it's on screen. Outlined so it reads over footage."""
+        c = self.p.credits
+        t = f"t-{offset:.3f}" if offset else "t"
+        border = max(1, plan.fontsize // 16)
+        draws = []
+        for i, line in enumerate(c.lines):
+            if not line.strip():
+                continue
+            a, b = plan.line_window(i)
+            name = f"credit_{i}.txt"
+            (work / name).write_text(line, encoding="utf-8")
+            draws.append(f"drawtext=fontfile={self.font}:textfile={name}:expansion=none:fontsize={plan.fontsize}:"
+                         f"fontcolor={c.color}:borderw={border}:bordercolor=black@0.7:"
+                         f"shadowx={border}:shadowy={border}:shadowcolor=black@0.5:"
+                         f"x=(w-text_w)/2:y='{plan.line_y(i, t)}':"
+                         f"enable='between(t,{a + offset:.3f},{b + offset:.3f})'")
+        return draws or ["null"]
+
+    def _credits(self, inputs: list[list[str]], graph: list[str], work: Path, plan: CreditsPlan) -> tuple[str, str]:
+        """Credits appended after the video, over a color or an image."""
+        f, c = self.fmt, self.p.credits
+        dur = plan.duration
+        fade = min(0.75, dur / 4)
+        image = credits_background_image(self.p)
+        if image and image.exists():
+            idx = len(inputs)
+            inputs.append(["-loop", "1", "-framerate", str(f.fps), "-t", f"{dur:.3f}", "-i", str(image)])
+            bg = f"[{idx}:v]{scale_filter(f.width, f.height, f.fps, f.fit)},trim=duration={dur:.3f},setpts=PTS-STARTPTS"
+        else:
+            color = "black" if image else c.background  # animatic without the image
+            bg = f"color=c={color}:s={f.width}x{f.height}:r={f.fps}:d={dur:.3f}"
+        graph.append(f"{bg},{','.join(self._credit_lines(work, plan))},"
+                     f"fade=t=in:d={fade:.3f},fade=t=out:st={dur - fade:.3f}:d={fade:.3f},"
                      f"format=yuv420p,setsar=1,settb=AVTB[cv]")
-        graph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={c.duration:.3f},aformat=sample_fmts=fltp[ca]")
+        graph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f},aformat=sample_fmts=fltp[ca]")
         return "cv", "ca"
+
+    def _credits_overlap(self, graph: list[str], work: Path, cur: str, plan: CreditsPlan) -> str:
+        """Credits rolling over the video's last seconds: darken the footage, then draw the lines."""
+        f, c = self.fmt, self.p.credits
+        start, dur = plan.start, plan.duration
+        if c.dim > 0:
+            fade = min(1.0, dur / 4)
+            graph.append(f"color=c=black:s={f.width}x{f.height}:r={f.fps}:d={dur:.3f},format=yuva420p,"
+                         f"colorchannelmixer=aa={c.dim:.3f},fade=t=in:d={fade:.3f}:alpha=1,"
+                         f"setpts=PTS+{start:.3f}/TB[cdim]")
+            graph.append(f"[{cur}][cdim]overlay=eof_action=pass:repeatlast=0[cdimmed]")
+            cur = "cdimmed"
+        graph.append(f"[{cur}]{','.join(self._credit_lines(work, plan, offset=start))}[credited]")
+        return "credited"
 
 
 def render(project: Project, **kwargs) -> Path:

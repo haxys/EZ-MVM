@@ -19,7 +19,9 @@ try:
 except ImportError as exc:  # pragma: no cover
     raise SystemExit("The GUI needs PySide6. Re-run the install script, or: uv sync --extra gui") from exc
 
-from ezmvm.config import (AudioSettings, Clip, CreditsSettings, IntroSettings, OverlaySpec, Project)
+from ezmvm.config import (AudioSettings, Clip, CreditsSettings, IntroSettings, OverlaySpec, Project,
+                          credits_background_image)
+from ezmvm.credits import plan_credits
 from ezmvm.media import Cancelled
 from ezmvm.plugins import default_registry
 from ezmvm.scenes import VIDEO_EXTS
@@ -391,14 +393,32 @@ class MainWindow(QMainWindow):
         f.addRow("Opacity", self.wm_opacity)
         f.addRow("Width (fraction of video)", self.wm_scale)
 
-        self.credits_box = QGroupBox("Credits (end card)", checkable=True)
+        self.credits_box = QGroupBox("Credits", checkable=True)
         f = QFormLayout(self.credits_box)
         self.credits_text = QPlainTextEdit(placeholderText="One credit per line, e.g.\nSong: Artist - Title")
-        self.credits_dur = QDoubleSpinBox(minimum=1, maximum=60, suffix=" s")
+        self.credits_scroll = QCheckBox("Scroll up the screen")
+        self.credits_place = QComboBox()
+        self.credits_place.addItem("After the video", "append")
+        self.credits_place.addItem("Over the video's ending", "overlap")
+        self.credits_dur = QDoubleSpinBox(minimum=0, maximum=600, suffix=" s", specialValueText="Auto")
+        self.credits_dur.setToolTip("Auto: scroll at a comfortable reading speed (or 6 s for a static card).")
         self.credits_size = QSpinBox(minimum=8, maximum=300)
+        self.credits_dim = QSpinBox(minimum=0, maximum=100, suffix=" %")
+        self.credits_dim.setToolTip("How much to darken the footage behind the credits so they stay readable.")
+        self.credits_bg = FilePicker("Choose credits background image", IMAGE_FILTER)
+        self.credits_bg.edit.setPlaceholderText("Optional: an image behind the credits (default: solid color)")
+        self.credits_hint = QLabel(wordWrap=True)
         f.addRow("Lines", self.credits_text)
+        f.addRow("", self.credits_scroll)
+        f.addRow("Place", self.credits_place)
         f.addRow("Duration", self.credits_dur)
         f.addRow("Font size", self.credits_size)
+        f.addRow("Darken footage", self.credits_dim)
+        f.addRow("Background", self.credits_bg)
+        f.addRow("", self.credits_hint)
+        for sig in (self.credits_text.textChanged, self.credits_scroll.toggled, self.credits_place.currentIndexChanged,
+                    self.credits_dur.valueChanged, self.credits_size.valueChanged):
+            sig.connect(self._update_credits_hint)
 
         lay = QVBoxLayout(w)
         for box in (self.intro_box, self.wm_box, self.credits_box):
@@ -412,6 +432,7 @@ class MainWindow(QMainWindow):
         self.out_pick = FilePicker("Save video as", "MP4 video (*.mp4)", save=True)
         self.resolution = QComboBox()
         self.resolution.addItems(RESOLUTIONS)
+        self.resolution.currentTextChanged.connect(self._update_credits_hint)
         self.fps = QComboBox()
         self.fps.addItems(["24", "25", "30", "50", "60"])
         self.fit = QComboBox()
@@ -565,8 +586,12 @@ class MainWindow(QMainWindow):
         c = p.credits or CreditsSettings()
         self.credits_box.setChecked(p.credits is not None)
         self.credits_text.setPlainText("\n".join(c.lines))
+        self.credits_scroll.setChecked(c.scroll)
+        self._select(self.credits_place, c.placement)
         self.credits_dur.setValue(c.duration)
         self.credits_size.setValue(c.fontsize)
+        self.credits_dim.setValue(round(c.dim * 100))
+        self.credits_bg.setText(c.background if credits_background_image(Project(credits=c)) else "")
         self._credits_extra = c
 
         o = p.output
@@ -583,6 +608,7 @@ class MainWindow(QMainWindow):
         self.fade_out.setValue(p.audio.fade_out)
         self.duck.setValue(round(p.audio.duck * 100))
         self._loaded = p
+        self._update_credits_hint()
         if hasattr(self, "timeline"):
             self.timeline.history = type(self.timeline.history)()
             self.timeline.analysis = None
@@ -623,16 +649,40 @@ class MainWindow(QMainWindow):
                                                            "scale": round(self.wm_scale.value(), 3)}))
         if self.credits_box.isChecked():
             c = self._credits_extra
+            bg = self.credits_bg.text()
+            if not bg and credits_background_image(Project(credits=c)):
+                bg = "black"  # image removed: back to a plain color
             p.credits = CreditsSettings(
                 lines=[ln for ln in self.credits_text.toPlainText().splitlines()],
                 duration=self.credits_dur.value(), fontsize=self.credits_size.value(),
-                font=c.font, color=c.color, background=c.background)
+                font=c.font, color=c.color, background=bg or c.background,
+                scroll=self.credits_scroll.isChecked(), placement=self.credits_place.currentData(),
+                dim=self.credits_dim.value() / 100)
         w, h = RESOLUTIONS[self.resolution.currentText()]
         p.output.path, p.output.width, p.output.height = self.out_pick.text() or "output.mp4", w, h
         p.output.fps = int(self.fps.currentText())
         p.output.fit = self.fit.currentData()
         p.output.crf = self.crf.value()
         return p
+
+    def _update_credits_hint(self) -> None:
+        """Say how long the credits run and whether they'll be readable; grey out what doesn't apply."""
+        overlap = self.credits_place.currentData() == "overlap"
+        self.credits_dim.setEnabled(overlap)
+        self.credits_bg.setEnabled(not overlap)
+        c = CreditsSettings(lines=self.credits_text.toPlainText().splitlines(), duration=self.credits_dur.value(),
+                            fontsize=self.credits_size.value(), scroll=self.credits_scroll.isChecked())
+        h = RESOLUTIONS.get(self.resolution.currentText(), (0, 1080))[1] if hasattr(self, "resolution") else 1080
+        plan = plan_credits(c, h, h, float("inf"))
+        where = "over the last" if overlap else "after the video, adding"
+        text = f"Runs {where} {plan.duration:.0f} s."
+        if plan.speed:
+            text += f" Each line is on screen for about {plan.read_seconds:.1f} s."
+            if plan.too_fast:
+                text += " That's too fast to read: use a longer duration, or Auto."
+        elif plan.block > h:
+            text += " The list is taller than the screen: turn on scrolling."
+        self.credits_hint.setText(text)
 
     @staticmethod
     def _select(combo: QComboBox, value: str) -> None:

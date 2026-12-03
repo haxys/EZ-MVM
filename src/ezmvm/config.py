@@ -165,11 +165,26 @@ class OverlaySpec:
 @dataclass
 class CreditsSettings:
     lines: list[str] = field(default_factory=list)
-    duration: float = 6.0
+    duration: float = 0.0      # seconds; 0 = auto (scrolling: fit the list at a readable speed; static: 6 s)
     font: str | None = None    # path to a .ttf/.otf; None = a system default
     fontsize: int = 48
     color: str = "white"
-    background: str = "black"
+    background: str = "black"  # a color, or an image file shown behind appended credits
+    scroll: bool = True        # roll the lines up the screen; False = one static card
+    placement: str = "append"  # "append" after the video, or "overlap" its last seconds
+    dim: float = 0.6           # overlap only: how much to darken the footage behind the text (0-1)
+
+
+CREDITS_PLACEMENTS = ("append", "overlap")
+IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+
+
+def credits_background_image(project: "Project") -> Path | None:
+    """The credits background as an image path, or None when it is a color."""
+    bg = project.credits.background if project.credits else ""
+    if Path(bg).suffix.lower() in IMAGE_SUFFIXES:
+        return project.resolve(bg)
+    return None
 
 
 @dataclass
@@ -348,6 +363,16 @@ class Project:
                 for sl in sh.slots:
                     if sl.volume is not None and not 0 <= sl.volume <= 4:
                         problems.append(f"Slot volume must be between 0 and 4 (section '{sec.name}').")
+        if self.credits:
+            c = self.credits
+            if c.placement not in CREDITS_PLACEMENTS:
+                problems.append(f"credits.placement must be one of: {', '.join(CREDITS_PLACEMENTS)}.")
+            if c.duration < 0:
+                problems.append("credits.duration can't be negative (0 = auto).")
+            if not 0 <= c.dim <= 1:
+                problems.append("credits.dim must be between 0 and 1.")
+            if not animatic and credits_background_image(self) and not credits_background_image(self).exists():
+                problems.append(f"Credits background image not found: {c.background}")
         if not 0 <= self.clip_sync.max_speed <= 0.5:
             problems.append("clip_sync.max_speed must be between 0 and 0.5.")
         return problems
@@ -432,6 +457,10 @@ end = 60.0
 # scale = 0.12
 #
 # [credits]
-# duration = 6.0
 # lines = ["Song: Artist - Title", "Footage: Show Name", "Edited by: You"]
+# duration = 0.0       # 0 = auto: scroll at a comfortable reading speed
+# scroll = true        # false = one static card
+# placement = "append" # or "overlap" to roll over the video's last seconds
+# dim = 0.6            # overlap: darken the footage behind the text
+# background = "black" # appended credits: a color or an image file
 """
