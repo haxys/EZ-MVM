@@ -101,6 +101,9 @@ every shot (with a small icon of its layout) and the transitions between them. Y
   half carries on the same footage across a plain cut until you give it other clips. The same menu
   **removes** a clip from the slot under the cursor (or from every slot of the shot), so it goes back to
   a placeholder in the animatic and sequencer footage in the render;
+- right-click a shot (or select it and press **Delete**) to **remove** it: the previous shot in its
+  section grows to cover its time and takes over its outgoing transition (for a section's first shot, the
+  next shot starts earlier instead). A section's only shot can't be removed; delete the section instead;
 - play the song (**Space**) with a moving playhead, and **tap tempo** (**T**, four or more taps on the
   beat) to set the current section's BPM and phase by ear;
 - undo/redo every edit (**Ctrl+Z** / **Ctrl+Y**). **Preview animatic** renders what you see.

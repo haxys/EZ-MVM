@@ -261,7 +261,7 @@ def test_remove_clip_from_slot(window, media, monkeypatch):
     shot = ed.tl.shots[0]
     ed.canvas.context_slot = (0, 1)  # right-clicked the centre panel: its clip comes first
     acts = _menu_actions(ed, monkeypatch, "shots", shot.start + 0.1)
-    texts = [t for t in acts if t.startswith("Remove")]
+    texts = [t for t in acts if t.startswith("Remove") and not t.startswith("Remove shot")]
     assert texts == ["Remove a.mp4 from 'center'", "Remove tall.mp4 from 'left'", "Remove all clips from this shot"]
     acts["Remove a.mp4 from 'center'"].trigger()
     assert ed.tl.shots[0].slots[1].clip is None and ed.tl.shots[0].slots[0].clip.name == "tall.mp4"
@@ -312,3 +312,16 @@ def test_switching_back_to_an_unchanged_timeline_reuses_it(window, media, monkey
     assert len(builds) == 2
     ed.reload(force=True)  # "Re-detect beats"
     assert len(builds) == 3
+
+
+def test_remove_shot_from_context_menu(window):
+    ed = window.timeline
+    acts = {a.text(): a for a in ed.context_menu("shots", 2.5).actions() if a.text()}
+    acts["Remove shot (the previous one takes its time)"].trigger()
+    assert (ed.tl.shots[0].start, ed.tl.shots[0].end) == (0.0, 4.0) and ed.canvas.selected_shot == 0
+    ed.undo()
+    assert ed.tl.shots[0].end == 2.0
+    assert "Remove shot (the next one takes its time)" in {a.text() for a in ed.context_menu("shots", 0.5).actions()}
+    ed.select_shot(1)
+    ed.remove_shot()  # the Delete key
+    assert ed.tl.shots[0].end == 4.0

@@ -137,3 +137,55 @@ def test_footage_needed(project):
     tl = resolve(project)
     shot = tl.shots[1]
     assert edit.footage_needed(tl, 1) == pytest.approx(shot.end - shot.start + shot.transition_duration)
+
+
+def test_remove_shot_grows_the_previous_one(project):
+    tl = resolve(project)  # 2 s shots
+    assert edit.remove_shot(project, tl, 2) == 1
+    after = resolve(project)
+    assert [(s.start, s.end) for s in after.shots[:3]] == [(0.0, 2.0), (2.0, 6.0), (6.0, 8.0)]
+    assert after.duration == DUR and after.shots[-1].end == DUR
+
+
+def test_remove_first_shot_grows_the_next_one(project):
+    project.sections.append(SectionSpec("Chorus", 8.0, bpm=120, first_beat=0.0, layout="triptych"))
+    tl = resolve(project)
+    k = next(i for i, s in enumerate(tl.shots) if s.section == 1)
+    assert edit.remove_shot(project, tl, k) == k
+    after = resolve(project)
+    assert (after.shots[k].start, after.shots[k].end, after.shots[k].layout) == (8.0, 12.0, "triptych")
+    assert after.shots[k - 1].end == 8.0  # the previous section is untouched
+
+
+def test_remove_last_shot_of_section(project):
+    tl = resolve(project)
+    edit.remove_shot(project, tl, len(tl.shots) - 1)
+    after = resolve(project)
+    assert after.shots[-1].start == DUR - 4.0 and after.shots[-1].end == DUR
+
+
+def test_remove_only_shot_in_section_is_refused(project):
+    project.sections[0].every = 64
+    with pytest.raises(ValueError):
+        edit.remove_shot(project, resolve(project), 0)
+
+
+def test_remove_shot_keeps_follows_consistent(project):
+    project.sections[0].layout = "triptych"
+    project.sections[0].pattern = "alternate"
+    tl = resolve(project)
+    edit.pin_shot(project, tl, 4)
+    # In a pattern, shot 3 continues shot 2, which continues shot 1: after removing shot 2 it continues
+    # shot 1 directly, the same clips.
+    edit.remove_shot(project, resolve(project), 2)
+    after = resolve(project)
+    assert [s.follows for s in after.shots[2].slots] == [s.follows for s in tl.shots[3].slots]
+    assert [s.follow for s in project.sections[0].shots[2].slots] == [s.follow for s in tl.shots[3].slots]
+    # Shot 1 a single and shot 2 a fresh triptych: shot 3 can't continue triptych slots of a single.
+    project.sections[0].shots[1].layout = "single"
+    project.sections[0].shots[2].slots = []
+    edit.remove_shot(project, resolve(project), 2)
+    assert all(s.follows is None for s in resolve(project).shots[2].slots)
+    # Removing the section's first shot: the grown shot can't follow anything.
+    edit.remove_shot(project, resolve(project), 0)
+    assert all(s.follow is None for s in project.sections[0].shots[0].slots)
