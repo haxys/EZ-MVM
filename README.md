@@ -164,6 +164,35 @@ duck = 0.5   # music at 50% while a clip's own sound plays (1.0 = off)
 slots = [{ clip = "clips/speech.mp4", start = 3.2, audio = true, volume = 0.8 }]
 ```
 
+**Shot effects.** Effects are plugins (`ezmvm.effects`), set per section (every shot) or per shot
+(overrides the section; `effects = []` turns them off). In the app: the **Effects** box in the section and
+shot inspectors. Two are built in:
+
+- `speed_ramp`: the clip plays fast (`fast`, default 2x) up to a music beat, then in slow motion (`slow`,
+  default 0.4x), with the clip's marked visual beat landing exactly on that beat. `land` picks the beat:
+  `middle` (default), `major` (first beat of a bar), `first` or `last`. It uses the clip's marked beats
+  (see above) and replaces beat sync for that shot. A slot that continues a ramped slot (`follow`) picks up
+  where the ramp ends, still at the slow speed; a ramp never moves a slot that continues the previous shot. Without a marked beat that fits, it lands whatever frame
+  falls there. Clip sound, if on, is stretched the same way, so an impact's sound lands on the beat too.
+  Slow motion from 24/30 fps footage repeats frames and stutters below about 0.5x: `smooth = "blend"`
+  cross-fades frames (cheap, a bit soft); `smooth = "motion"` motion-interpolates them (smoothest, but those
+  shots render several times slower; animatics always skip it).
+- `pulse`: on each beat a copy of the frame zooms in and fades out over the picture, so the scene "jumps"
+  with the music; the picture underneath is untouched. Options: `on` (`beats`, `major` or `half` for
+  beats plus off-beats), `zoom` (0.12 = 12% bigger), `opacity` (0.5) and `decay` (0.3 s fade).
+
+```toml
+[[sections]]
+name = "Chorus"
+start = 62.6
+effects = [{ type = "pulse", on = "major", zoom = 0.15 }]
+
+  [[sections.shots]]
+  beats = 4
+  slots = [{ clip = "clips/kick.mp4" }]
+  effects = [{ type = "speed_ramp", fast = 2.5, slow = 0.35, smooth = "blend" }]
+```
+
 **Layout transitions.** Where the layout changes, EZ-MVM picks a transition that knows both layouts:
 `columns_in` (single to three columns: the columns slide in from the left, right and top),
 `center_expand` (three columns to single: the new shot opens in the centre column and widens),
@@ -217,6 +246,7 @@ song ──> beat detector ──> sections + beat grids ──> shots (explicit
 | `ezmvm/plugins/` | Plugin base classes and the registry |
 | `ezmvm/builtin/` | Built-in plugins (registered through the same entry points as third-party ones) |
 | `ezmvm/timeline.py` | Resolves sections, beat grids, shots, slots and transitions into one timeline |
+| `ezmvm/effects.py` | Shot effects: resolves them on the timeline, turns time maps into filters |
 | `ezmvm/clipsync.py` | Visual beats: lines clips' marked beats up with the music (in-point and speed) |
 | `ezmvm/edit.py` | Editing operations on the choreography (sections, pinning, tap tempo, undo), Qt-free |
 | `ezmvm/render.py` | Render pipeline; reports progress through one callback |
@@ -228,10 +258,12 @@ That keeps them small and lets the core schedule and test them.
 ## Writing a plugin
 
 Plugin types (in `ezmvm.plugins`): `Transition`, `BeatDetector`, `Sequencer`, `Overlay`, `Layout`,
-`SceneDetector` and `VisualBeatDetector`.
+`SceneDetector`, `VisualBeatDetector` and `Effect`.
 A plugin is a class with a `name`; it receives its options from the project file as keyword arguments.
 A transition that sets `layout_aware = True` also gets a `ctx` describing the layouts and panel geometry
-on both sides of the cut (see `ezmvm/builtin/layout_transitions.py`).
+on both sides of the cut (see `ezmvm/builtin/layout_transitions.py`). An `Effect` can retime each clip of a
+shot (return a `TimeMap`; the core renders footage and sound from it) and/or filter the composed shot; its
+`params` describe its options so the app builds controls for them (see `ezmvm/builtin/effects.py`).
 Publish it through an entry point and EZ-MVM, including the app's dropdowns, picks it up automatically:
 
 ```toml

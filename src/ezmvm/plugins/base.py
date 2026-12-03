@@ -146,6 +146,108 @@ class Overlay(Plugin):
         """Return a filtergraph fragment reading [inp] and writing [out]."""
 
 
+# --------------------------------------------------------------------------- effects
+@dataclass(frozen=True)
+class Param:
+    """One option of an effect, described so the app can show a control for it.
+
+    The control is a dropdown when `choices` is set, a checkbox for bool defaults, otherwise a number box
+    limited to `lo`..`hi`.
+    """
+
+    key: str
+    label: str
+    default: Any
+    choices: tuple = ()
+    lo: float | None = None
+    hi: float | None = None
+    step: float = 0.1
+    help: str = ""
+    warnings: tuple[tuple[Any, str], ...] = ()  # (value, warning shown when the option has that value)
+
+
+@dataclass(frozen=True)
+class EffectContext:
+    """What an effect knows about the shot it is applied to. Times are seconds from the shot's first frame."""
+
+    width: int
+    height: int
+    fps: int
+    length: float                 # seconds of footage the shot renders (including its outgoing transition)
+    window: float                 # seconds until the next cut
+    beats: tuple[float, ...]      # music beats in [0, length)
+    strong: tuple[float, ...] = ()  # the major beats (first of each bar) among `beats`
+    incoming: float = 0.0         # length of the incoming transition (the shot is partly hidden until then)
+    animatic: bool = False
+
+
+@dataclass(frozen=True)
+class Segment:
+    """From output time `at`, footage plays from `src` (seconds into the clip) at `speed` (2.0 = twice as fast)."""
+
+    at: float
+    src: float
+    speed: float
+
+
+@dataclass(frozen=True)
+class TimeMap:
+    """Piecewise-constant playback speed for one slot's clip; the core renders video and clip sound from it."""
+
+    segments: tuple[Segment, ...]  # ascending `at`, the first at 0
+    smooth: str = "none"           # slow-motion frames: "none" (repeat), "blend" (cross-fade), "motion" (interpolate)
+    landing: float | None = None   # output time of the moment the effect lines up (for display)
+
+    def source_at(self, t: float) -> float:
+        seg = [s for s in self.segments if s.at <= t + 1e-9][-1] if t >= 0 else self.segments[0]
+        return seg.src + (t - seg.at) * seg.speed
+
+    @property
+    def start(self) -> float:
+        return self.segments[0].src
+
+    def span(self, length: float) -> float:
+        """Seconds of source footage needed for `length` seconds of output."""
+        return self.source_at(length) - self.start
+
+
+class Effect(Plugin):
+    """A per-shot effect. It can retime each clip in the shot, filter the composed shot, or both.
+
+    `retime` returns a TimeMap for one slot's clip (or None to leave it alone); only one retiming effect
+    applies per shot. `filter` returns a filtergraph fragment reading [inp] and writing [out], both the
+    full frame, after the layout's panels are composed.
+    """
+
+    params: ClassVar[tuple[Param, ...]] = ()
+    retimes: ClassVar[bool] = False
+
+    def option(self, key: str) -> Any:
+        for p in self.params:
+            if p.key == key:
+                v = self.options.get(key, p.default)
+                if p.choices and v not in p.choices:
+                    raise ValueError(f"{self.name}: {key} must be one of {', '.join(map(str, p.choices))}")
+                if isinstance(p.default, bool):
+                    return bool(v)
+                if isinstance(p.default, (int, float)) and not isinstance(v, str):
+                    v = type(p.default)(v)
+                    if (p.lo is not None and v < p.lo) or (p.hi is not None and v > p.hi):
+                        raise ValueError(f"{self.name}: {key} must be between {p.lo} and {p.hi}")
+                return v
+        return self.options.get(key)
+
+    def retime(self, ctx: EffectContext, visual: Sequence[float], lo: float, hi: float,
+               hint: float) -> TimeMap | None:
+        """Retime a clip. visual: its marked visual beats (seconds into the file); lo..hi: its usable part;
+        hint: the in-point chosen so far (by the sequencer, the user or beat sync)."""
+        return None
+
+    def filter(self, ctx: EffectContext, inp: str, out: str) -> str | None:
+        """A filtergraph fragment from [inp] to [out], or None for no picture change."""
+        return None
+
+
 # --------------------------------------------------------------------------- layouts
 @dataclass(frozen=True)
 class Panel:

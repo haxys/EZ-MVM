@@ -182,3 +182,36 @@ def test_slot_can_continue_the_previous_shot(window, media):
     assert shot1.slots[0].clip.name == "a.mp4" and shot1.slots[0].follows == 0
     assert abs(shot1.slots[0].start - (shot0.slots[0].start + shot0.end - shot0.start)) < 1e-6
     assert window.project_from_widgets().sections[0].shots[1].slots[0].follow == "left"
+
+
+def test_shot_and_section_effects(window, media, tmp_path):
+    ed = window.timeline
+    ed.assign_clips(0, 0, [str(media / "bounce.mp4")])
+    ed.select_shot(0)
+    fx = ed.inspector.h_effects
+    assert set(fx.boxes) >= {"speed_ramp", "pulse"} and not fx.specs()
+    fx.boxes["speed_ramp"].setChecked(True)
+    shot = window._loaded.sections[0].shots[0]
+    assert [e.type for e in shot.effects] == ["speed_ramp"] and shot.effects[0].options == {}
+    assert ed.tl.shots[0].slots[0].time_map is not None
+
+    fx = ed.inspector.h_effects  # the page is rebuilt after each edit
+    _, smooth = fx.controls["speed_ramp"]["smooth"]
+    smooth.setCurrentIndex(smooth.findData("motion"))
+    assert window._loaded.sections[0].shots[0].effects[0].options == {"smooth": "motion"}
+    assert "slower" in ed.inspector.h_effects.warning.text()
+
+    # Section effects apply to every shot that doesn't set its own.
+    ed.select_section(0)
+    ed.inspector.s_effects.boxes["pulse"].setChecked(True)
+    assert [e.type for e in window._loaded.sections[0].effects] == ["pulse"]
+    assert [e.type for e in ed.tl.shots[0].effects] == ["speed_ramp"]
+    assert [e.type for e in ed.tl.shots[1].effects] == ["pulse"]
+    ed.select_shot(0)
+    ed.inspector.h_fx_reset.click()
+    assert window._loaded.sections[0].shots[0].effects is None
+    assert [e.type for e in ed.tl.shots[0].effects] == ["pulse"]
+
+    out = tmp_path / "fx.toml"
+    window.project_from_widgets().save(out)
+    assert Project.load(out).sections[0].effects[0].type == "pulse"
