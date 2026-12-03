@@ -116,6 +116,10 @@ every shot (with a small icon of its layout) and the transitions between them. Y
   or color yet, and pins every shot, so you can then swap clips one at a time.
 - Footage is matched to slot shape: vertical clips go to tall slots (triptych columns), widescreen clips
   to full-frame shots. If no clip of the right shape exists, any clip is used.
+- Clip details (length, size, rotation) and thumbnails are cached in your user cache folder
+  (`~/Library/Caches/ezmvm`, `%LOCALAPPDATA%\ezmvm`, `~/.cache/ezmvm`; or `$EZMVM_CACHE_DIR`), keyed by
+  each file's path, size and modification time, and switching back to an unchanged Timeline reuses it
+  as it was. **Re-detect beats** rebuilds everything.
 - **Show footage** draws thumbnails in the shots and makes **Preview animatic** use real footage where a
   slot has it (`animatic.use_clips`, or `ezmvm animatic --with-clips`).
 

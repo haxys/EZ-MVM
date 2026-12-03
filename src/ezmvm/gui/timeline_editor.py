@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import tempfile
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -26,7 +28,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 from ezmvm import edit
 from ezmvm.config import Project
 from ezmvm.gui.effects_editor import EffectsEditor
-from ezmvm.media import decode_audio, probe, thumbnail
+from ezmvm.media import cache_dir, decode_audio, file_key, probe, thumbnail
 from ezmvm.plugins import Registry
 from ezmvm.render import ANALYSIS_SR, audio_window, clip_sounds, preview_mix
 from ezmvm.timeline import Timeline, build_timeline
@@ -670,28 +672,44 @@ class Inspector(QStackedWidget):
 
 
 class ThumbLoader(QObject):
-    """Makes clip thumbnails on a background thread; `ready` fires on the GUI thread."""
+    """Makes clip thumbnails on a background thread; `ready` fires on the GUI thread.
+
+    Thumbnails are kept in <cache_dir>/thumbs, named after the clip's path, modification time and size, so
+    reopening the app (or the timeline) reuses them and an edited clip gets a new one.
+    """
 
     ready = Signal(str, str)  # clip path, image path
 
     def __init__(self) -> None:
         super().__init__()
-        import tempfile
         from concurrent.futures import ThreadPoolExecutor
-        self.dir = tempfile.mkdtemp(prefix="ezmvm-thumbs-")
+        self.dir = cache_dir() / "thumbs"
+        try:
+            self.dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            self.dir = Path(tempfile.mkdtemp(prefix="ezmvm-thumbs-"))
         self.pool = ThreadPoolExecutor(2)
         self.requested: set[str] = set()
 
     def request(self, path: str) -> None:
         if path in self.requested:
             return
+        try:
+            key = file_key(path)
+        except OSError:
+            return  # missing clip: no thumbnail
         self.requested.add(path)
-        dst = f"{self.dir}/{abs(hash(path))}.jpg"
+        dst = self.dir / f"{hashlib.sha1(key.encode()).hexdigest()}.jpg"
+        if dst.exists():
+            self.ready.emit(path, str(dst))  # cached: show it straight away
+            return
 
         def work():
             try:
-                thumbnail(path, dst)
-                self.ready.emit(path, dst)
+                tmp = dst.with_name(f"{dst.stem}.{threading.get_ident()}.part.jpg")
+                thumbnail(path, tmp)
+                os.replace(tmp, dst)
+                self.ready.emit(path, str(dst))
             except Exception as exc:  # unreadable clip: no thumbnail
                 log.warning("No thumbnail for %s: %s", path, exc)
         self.pool.submit(work)
@@ -892,6 +910,7 @@ class TimelineEditor(QWidget):
         self._loaded_media: str | None = None
         self._pending_seek: int | None = None
         self._media_offset: float | None = None
+        self._built_from: str | None = None  # _state_key of the project self.tl was built from
         self._mix_dir: tempfile.TemporaryDirectory | None = None
 
     # ------------------------------------------------------------ data
@@ -912,6 +931,9 @@ class TimelineEditor(QWidget):
             self.canvas.message = "Choose a song on the first tab to start."
             self.canvas.set_data(None, None)
             return
+        if not force and self.analysis is not None and self.analysis.key == key and self.tl is not None \
+                and self._built_from == self._state_key(p):
+            return  # nothing changed since the timeline was last built (e.g. switching tabs back and forth)
         if force or self.analysis is None or self.analysis.key != key:
             from PySide6.QtWidgets import QApplication
             QApplication.setOverrideCursor(Qt.WaitCursor)
@@ -936,11 +958,25 @@ class TimelineEditor(QWidget):
                 QApplication.restoreOverrideCursor()
         self.refresh()
 
+    @staticmethod
+    def _state_key(p: Project) -> str:
+        """Everything the built timeline (and clip bin) depends on, apart from the song analysis."""
+        def stamp(path) -> str:
+            try:
+                return file_key(p.resolve(path))
+            except OSError:
+                return "missing"
+        try:  # file stamps too, so replacing a clip on disk (same name) is picked up
+            return repr((str(p.base_dir), p.to_dict(), [stamp(c.path) for c in p.clips]))
+        except Exception:
+            return ""  # unserialisable mid-edit state: always rebuild
+
     def refresh(self) -> None:
         if self.analysis is None:
             self.reload()
             return
         current = self.current()
+        self._built_from = None
         self.footage_box.blockSignals(True)
         self.footage_box.setChecked(current.animatic.use_clips)
         self.footage_box.blockSignals(False)
@@ -951,6 +987,7 @@ class TimelineEditor(QWidget):
             self.status.setText(f"⚠ {exc}")
             return
         self._populate_bin(current)
+        self._built_from = self._state_key(current) or None
         n_pinned = sum(1 for s in self.tl.shots if s.spec_index is not None)
         self.status.setText(f"{len(self.tl.sections)} sections, {len(self.tl.shots)} shots ({n_pinned} pinned)")
         self.canvas.set_data(self.tl, self.analysis)
