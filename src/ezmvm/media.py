@@ -53,6 +53,7 @@ class MediaInfo:
     width: int | None = None
     height: int | None = None
     rotation: int = 0          # display rotation in degrees (phones store vertical video sideways)
+    fps: float | None = None   # nominal frame rate of the video stream
 
     @property
     def display_size(self) -> tuple[int, int] | None:
@@ -75,6 +76,7 @@ class MediaInfo:
 
 _DURATION_RE = re.compile(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)")
 _VIDEO_RE = re.compile(r"Stream #\S+.*?: Video:.*?(\d{2,5})x(\d{2,5})")
+_FPS_RE = re.compile(r"Stream #\S+.*?: Video:.*?(\d+(?:\.\d+)?) fps")
 _AUDIO_RE = re.compile(r"Stream #\S+.*?: Audio:")
 _ROTATION_RE = re.compile(r"(?:rotation of (-?\d+(?:\.\d+)?) degrees|rotate\s*:\s*(-?\d+))")
 
@@ -95,6 +97,7 @@ def probe(path: str | Path) -> MediaInfo:
         h, mnt, s = m.groups()
         duration = int(h) * 3600 + int(mnt) * 60 + float(s)
     vm = _VIDEO_RE.search(err)
+    fm = _FPS_RE.search(err)
     return MediaInfo(
         path=path,
         duration=duration,
@@ -103,6 +106,7 @@ def probe(path: str | Path) -> MediaInfo:
         width=int(vm.group(1)) if vm else None,
         height=int(vm.group(2)) if vm else None,
         rotation=_rotation(err),
+        fps=float(fm.group(1)) if fm else None,
     )
 
 

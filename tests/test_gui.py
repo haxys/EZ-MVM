@@ -101,3 +101,34 @@ def test_scene_split_dialog_adds_clips(window, media, tmp_path):
     assert [r.source.name for r in dlg.results] == ["a.mp4"]
     assert window.clip_list.count() == before + len(dlg.results[0].clips) >= before + 1
     dlg.close()
+
+
+def test_mark_clip_beats_dialog(window, media, tmp_path):
+    window.add_clip_paths([str(media / "bounce.mp4"), str(media / "a.mp4")])
+    dlg = window.open_clip_beats(0)
+    assert dlg.path.endswith("bounce.mp4")
+    dlg.snap.setChecked(False)
+    dlg.strip.playhead = 1.2
+    assert dlg.mark() == 1.2
+    dlg.nudge(1)  # one frame later at 30 fps
+    assert dlg.strip.beats == [pytest.approx(1.233, abs=1e-3)]
+    dlg.delete_selected()
+    assert dlg.strip.beats == []
+    dlg.suggest(wait=True)
+    assert len(dlg.strip.beats) >= 6
+    dlg.snap.setChecked(True)
+    dlg.clear()
+    assert dlg.mark(0.62) == pytest.approx(0.5, abs=0.04)  # a late tap snaps back onto the impact
+    dlg.show_clip(1)  # beats are kept per clip while moving between clips
+    dlg.snap.setChecked(False)
+    dlg.mark(2.0)
+    dlg.accept()
+    clips = window.project_from_widgets().clips
+    assert len(clips[-2].beats) == 1 and clips[-1].beats == [2.0]
+    assert "♪ 1 beat" in window.clip_list.item(window.clip_list.count() - 1).text()
+
+    window.sync_box.setChecked(False)
+    out = tmp_path / "beats.toml"
+    window.project_from_widgets().save(out)
+    back = Project.load(out)
+    assert back.clips[-1].beats == [2.0] and back.clip_sync.enabled is False

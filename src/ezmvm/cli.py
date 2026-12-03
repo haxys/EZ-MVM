@@ -113,6 +113,31 @@ def cmd_split(args) -> int:
     return 1 if failed else 0
 
 
+def cmd_clipbeats(args) -> int:
+    """Suggest visual beats for clips; with --project, write them into that project's clip list."""
+    from .clipsync import analyse_clip, make_detector, merge_beats
+    from .config import Clip
+    from .edit import project_path
+
+    opts = {k: v for k, v in (("sensitivity", args.sensitivity), ("min_gap", args.min_gap)) if v is not None}
+    project = Project.load(args.project) if args.project else None
+    for clip_path in args.clips:
+        _curve, beats = analyse_clip(clip_path, make_detector(args.detector, **opts))
+        print(f"{Path(clip_path).name}: {len(beats)} beat{'s' if len(beats) != 1 else ''}"
+              + (": " + ", ".join(f"{b:.2f}" for b in beats) if beats else ""))
+        if project is not None:
+            target = str(Path(clip_path).resolve())
+            clip = next((c for c in project.clips if str(project.resolve(c.path)) == target), None)
+            if clip is None:
+                clip = Clip(project_path(project, clip_path))
+                project.clips.append(clip)
+            clip.beats = beats if args.replace else merge_beats(clip.beats, beats)
+    if project is not None:
+        project.save(args.project)
+        print(f"Saved the beats to {args.project}. Review them in the app (Music & clips > Mark beats).")
+    return 0
+
+
 def cmd_plugins(args) -> int:
     reg = default_registry()
     for group in GROUPS:
@@ -201,6 +226,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--overwrite", action="store_true", help="redo videos that already have clips in OUTPUT")
     p.add_argument("-n", "--dry-run", action="store_true", help="only report the scenes found; write nothing")
     p.set_defaults(func=cmd_split)
+
+    p = sub.add_parser("clipbeats", help="suggest the visual beats (impacts) in clips",
+                       description="Find moments of impact (sudden stops and reversals of movement, flashes) "
+                                   "in each clip. These are suggestions: review them in the app. With "
+                                   "--project they are added to that project's clips, so the render lines "
+                                   "them up with the music's beats.")
+    p.add_argument("clips", nargs="+", help="video clips")
+    p.add_argument("--project", help="add the beats to this project file's clips")
+    p.add_argument("--replace", action="store_true", help="with --project: replace beats instead of adding")
+    p.add_argument("-d", "--detector", default="motion", help="visual beat detector plugin (default: motion)")
+    p.add_argument("--sensitivity", type=float, help="higher finds more beats (default 1.0)")
+    p.add_argument("--min-gap", type=float, help="closest two beats can be, in seconds (default 0.25)")
+    p.set_defaults(func=cmd_clipbeats)
 
     p = sub.add_parser("init", help="write a starter project file")
     p.add_argument("project", nargs="?", default="project.toml")

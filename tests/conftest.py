@@ -20,5 +20,9 @@ def media(tmp_path_factory):
     make(d / "tall.mp4", "-f", "lavfi", "-i", "testsrc2=s=180x320:r=25:d=5")  # vertical (phone) clip
     make(d / "wide_rot.mp4", "-display_rotation", "90", "-i", str(d / "a.mp4"), "-c", "copy")  # stored sideways
     make(d / "intro.mp4", "-f", "lavfi", "-i", "color=c=blue:s=160x90:r=24:d=1")
+    # A box that reverses direction every 0.5 s: visual beats (impacts) at 0.5, 1.0, 1.5, ...
+    make(d / "bounce.mp4", "-f", "lavfi", "-i",
+         "color=c=gray:s=320x180:r=30:d=4[bg];color=c=white:s=40x40:r=30:d=4[box];"
+         "[bg][box]overlay=x='20+240*abs(mod(t\\,1)-0.5)':y=70")
     make(d / "logo.png", "-f", "lavfi", "-i", "color=c=yellow:s=64x32", "-frames:v", "1")
     return d

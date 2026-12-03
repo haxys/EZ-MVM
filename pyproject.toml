@@ -41,6 +41,9 @@ builtin = "ezmvm.builtin.layouts:register"
 [project.entry-points."ezmvm.scene_detectors"]
 builtin = "ezmvm.builtin.scenes:register"
 
+[project.entry-points."ezmvm.visual_beat_detectors"]
+builtin = "ezmvm.builtin.visual_beats:register"
+
 [dependency-groups]
 dev = ["pytest>=8"]
 

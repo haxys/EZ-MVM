@@ -66,6 +66,20 @@ class Clip:
     path: str
     start: float = 0.0
     end: float | None = None
+    # Visual beats: moments in the clip (seconds into the file) that should land on a music beat,
+    # e.g. a footstep, a punch, a door slam. Marked in the app or suggested by a visual beat detector.
+    beats: list[float] = field(default_factory=list)
+
+
+@dataclass
+class ClipSyncSettings:
+    """How clips with visual beats are lined up with the music (see ezmvm/clipsync.py)."""
+
+    enabled: bool = True
+    max_speed: float = 0.1     # largest speed change allowed to land a second beat (0.1 = 90%..110%)
+    tolerance: float = 0.06    # a visual beat this close (seconds) to a music beat counts as on the beat
+    half_beats: bool = True    # also accept the off-beat halfway between two beats (at half credit)
+    max_shift: float = 2.0     # how far (seconds) sync may move a slot's in-point from where it was
 
 
 @dataclass
@@ -83,6 +97,7 @@ class SlotSpec:
     start: float = 0.0         # in-point within the clip
     label: str | None = None
     color: str | None = None
+    sync: bool | None = None   # False: keep this in-point; otherwise line the clip's visual beats up with the music
 
 
 @dataclass
@@ -149,6 +164,7 @@ class Project:
     credits: CreditsSettings | None = None
     sections: list[SectionSpec] = field(default_factory=list)
     animatic: AnimaticSettings = field(default_factory=AnimaticSettings)
+    clip_sync: ClipSyncSettings = field(default_factory=ClipSyncSettings)
     base_dir: Path = field(default_factory=Path.cwd, repr=False, compare=False)
 
     # ---- paths -------------------------------------------------------------
@@ -182,7 +198,7 @@ class Project:
             raw = dict(raw)
             overlays.append(OverlaySpec(type=raw.pop("type"), options=raw))
         unknown = set(data) - {"audio", "clips", "output", "beats", "transitions", "sequencer", "intro",
-                               "overlays", "credits", "sections", "animatic"}
+                               "overlays", "credits", "sections", "animatic", "clip_sync"}
         if unknown:
             raise ValueError(f"Unknown section(s): {', '.join(sorted(unknown))}")
         return cls(
@@ -197,6 +213,7 @@ class Project:
             credits=build(CreditsSettings, data["credits"]) if data.get("credits") else None,
             sections=[build_section(sec) for sec in data.get("sections", [])],
             animatic=build(AnimaticSettings, data.get("animatic", {})),
+            clip_sync=build(ClipSyncSettings, data.get("clip_sync", {})),
             base_dir=base_dir or Path.cwd(),
         )
 
@@ -234,6 +251,8 @@ class Project:
             out["overlays"] = [{"type": o.type, **o.options} for o in self.overlays]
         if self.animatic != AnimaticSettings():
             out["animatic"] = clean(self.animatic)
+        if self.clip_sync != ClipSyncSettings():
+            out["clip_sync"] = clean(self.clip_sync)
         if self.sections:
             out["sections"] = [clean(sec) for sec in self.sections]
         out["clips"] = [clean(c) for c in self.clips]
@@ -283,6 +302,8 @@ class Project:
             problems.append("Output width and height must be even numbers.")
         if self.beats.every < 1:
             problems.append("beats.every must be at least 1.")
+        if not 0 <= self.clip_sync.max_speed <= 0.5:
+            problems.append("clip_sync.max_speed must be between 0 and 0.5.")
         return problems
 
 
