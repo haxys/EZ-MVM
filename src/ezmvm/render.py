@@ -1,4 +1,4 @@
-"""The render pipeline: analyse -> timeline -> compose each shot -> one final FFmpeg pass.
+"""The render pipeline: analyse -> timeline -> compose each shot -> join shots in segments -> final pass.
 
 The same pipeline renders the animatic: a fast, low-resolution preview in which slots without
 footage are labelled color fields, with section names, beat ticks and transition names burned in.
@@ -248,7 +248,12 @@ class Renderer:
         return timeline_placements(tl, self.reg, self.fmt.width, self.fmt.height, self.fmt.fit, size_of)
 
     # Overall progress budget per stage.
-    _STAGES = {"analyse": (0.0, 0.05), "shots": (0.05, 0.55), "final": (0.55, 1.0)}
+    _STAGES = {"analyse": (0.0, 0.05), "shots": (0.05, 0.5), "join": (0.5, 0.75), "final": (0.75, 1.0)}
+
+    # Shots joined per FFmpeg run. Every input is a decoder with its own frame buffers and file handle, so
+    # one graph over a whole song's shots grows with the edit (gigabytes at 1080p, and past macOS's default
+    # limit of 256 open files). Joining a few at a time keeps memory and handles bounded.
+    SEGMENT_SHOTS = 12
 
     def _report(self, stage: str, frac: float) -> None:
         lo, hi = self._STAGES[stage]
@@ -298,7 +303,8 @@ class Renderer:
                 shutil.copyfile(font, work / self.font)
             places = self.plan_placements(tl)
             shot_files = self._render_shots(tl, work, places)
-            self._render_final(tl, shot_files, work, out_path, places)
+            main = self._join_shots(tl, shot_files, work, places)
+            self._render_final(tl, main, work, out_path)
         finally:
             if self.keep_temp:
                 log.info("Kept temporary files in %s", work)
@@ -439,31 +445,89 @@ class Renderer:
                    cwd=work, expected_duration=length, on_progress=prog, cancel=self.cancel)
         return dst
 
-    # ------------------------------------------------------------------ stage 2: assemble
-    def _render_final(self, tl: Timeline, shots: list[Path], work: Path, out_path: Path,
-                      places: list[list[Placement | None]]) -> None:
-        f, p = self.fmt, self.p
-        inputs: list[list[str]] = [["-i", s.name] for s in shots]  # cwd=work keeps names short
-        graph: list[str] = []
+    # ------------------------------------------------------------------ stage 2: join shots
+    def _transition(self, tl: Timeline, k: int, left: str, right: str, out: str, origin: float,
+                    places: list[list[Placement | None]]) -> str:
+        """The filter for the transition out of shot k, with times relative to `origin`."""
+        f = self.fmt
+        shot = tl.shots[k]
+        trans = self.reg.create("transitions", shot.transition)
+        kw = {}
+        if getattr(trans, "layout_aware", False):
+            after = tl.shots[k + 1]
+            to_panels = tuple(self.reg.create("layouts", after.layout).panels(f.width, f.height))
+            from_panels = tuple(self.reg.create("layouts", shot.layout).panels(f.width, f.height))
+            # A continued clip keeps its pixels, so only the rest of the frame changes.
+            changed = changed_regions(f.width, f.height, from_panels, to_panels, places[k], places[k + 1],
+                                      [sl.follows for sl in after.slots], after.layout == shot.layout)
+            kw["ctx"] = TransitionContext(
+                f.width, f.height, f.fps, shot.layout, after.layout, from_panels, to_panels, changed)
+        return trans.filter(left, right, out, shot.end - origin, shot.transition_duration, **kw)
 
-        for i in range(len(shots)):
-            graph.append(f"[{i}:v]settb=AVTB,setpts=PTS-STARTPTS[s{i}]")
-        cur = "s0"
-        for k, shot in enumerate(tl.shots[:-1]):
-            trans = self.reg.create("transitions", shot.transition)
-            nxt = f"x{k}"
-            kw = {}
-            if getattr(trans, "layout_aware", False):
-                after = tl.shots[k + 1]
-                to_panels = tuple(self.reg.create("layouts", after.layout).panels(f.width, f.height))
-                from_panels = tuple(self.reg.create("layouts", shot.layout).panels(f.width, f.height))
-                # A continued clip keeps its pixels, so only the rest of the frame changes.
-                changed = changed_regions(f.width, f.height, from_panels, to_panels, places[k], places[k + 1],
-                                          [sl.follows for sl in after.slots], after.layout == shot.layout)
-                kw["ctx"] = TransitionContext(
-                    f.width, f.height, f.fps, shot.layout, after.layout, from_panels, to_panels, changed)
-            graph.append(trans.filter(cur, f"s{k + 1}", nxt, shot.end, shot.transition_duration, **kw))
-            cur = nxt
+    def segments(self, tl: Timeline) -> list[tuple[int, int]]:
+        """Shot ranges [a, b) joined per FFmpeg run, of at most SEGMENT_SHOTS shots each."""
+        n, size = len(tl.shots), max(1, self.SEGMENT_SHOTS)
+        return [(a, min(a + size, n)) for a in range(0, n, size)]
+
+    def _join_shots(self, tl: Timeline, shots: list[Path], work: Path,
+                    places: list[list[Placement | None]]) -> Path:
+        """Join the shot files with their transitions into one video, a few shots per FFmpeg run.
+
+        Segment [a, b) covers output time [start of shot a, start of shot b). A transition into shot a
+        starts at that boundary, so the segment also reads shot a-1 to build it, then trims it away.
+        Segments are cut on the output's frame grid, so they add up to the exact length.
+        """
+        f = self.fmt
+        segs = self.segments(tl)
+        frame = lambda t: round(t * f.fps)
+        bounds = [tl.shots[a].start for a, _ in segs] + [tl.duration]
+        weights = [sum(tl.shots[k].length for k in range(a, b)) for a, b in segs]
+        done = [0.0] * len(segs)
+        files = []
+        for j, (a, b) in enumerate(segs):
+            self._check()
+            first = a - 1 if a > 0 and tl.shots[a - 1].transition_duration > 0 else a
+            origin = tl.shots[first].start
+            inputs = [arg for k in range(first, b) for arg in ("-i", shots[k].name)]
+            graph = [f"[{k - first}:v]settb=AVTB,setpts=PTS-STARTPTS[s{k}]" for k in range(first, b)]
+            cur = f"s{first}"
+            for k in range(first, b - 1):
+                graph.append(self._transition(tl, k, cur, f"s{k + 1}", f"x{k}", origin, places))
+                cur = f"x{k}"
+            skip = frame(bounds[j]) - frame(origin)
+            count = frame(bounds[j + 1]) - frame(bounds[j])
+            # Clone the last frame if rounding leaves the chain a frame short; trim to the exact frame count.
+            graph.append(f"[{cur}]tpad=stop_mode=clone:stop_duration=1,trim=start_frame={skip}:end_frame={skip + count},"
+                         f"setpts=N/({f.fps}*TB),format=yuv420p[v]")
+            script = work / f"join_{j:04d}.txt"
+            script.write_text(";\n".join(graph), encoding="utf-8")
+            dst = work / f"join_{j:04d}.mp4"
+            files.append(dst)
+
+            def prog(fr: float, j: int = j) -> None:
+                done[j] = fr
+                self._report("join", sum(w * d for w, d in zip(weights, done)) / (sum(weights) or 1))
+
+            run_ffmpeg([*inputs, *filter_script_args(script.name), "-map", "[v]", "-an", "-r", str(f.fps),
+                        "-c:v", "libx264", "-preset", "veryfast" if not self.animatic else "ultrafast",
+                        "-crf", "16" if not self.animatic else str(f.crf), "-g", str(f.fps), dst.name],
+                       cwd=work, expected_duration=count / f.fps, on_progress=prog, cancel=self.cancel)
+        if len(files) == 1:
+            return files[0]
+        listing = work / "joined.txt"
+        listing.write_text("".join(f"file '{p.name}'\n" for p in files), encoding="utf-8")
+        return listing
+
+    # ------------------------------------------------------------------ stage 3: assemble
+    def _render_final(self, tl: Timeline, main: Path, work: Path, out_path: Path) -> None:
+        """Soundtrack, overlays, animatic guides, intro and credits over the joined video, in one pass."""
+        f, p = self.fmt, self.p
+        if main.suffix == ".txt":  # several joined segments: read them back to back as one stream
+            inputs: list[list[str]] = [["-f", "concat", "-safe", "0", "-i", main.name]]
+        else:
+            inputs = [["-i", main.name]]  # cwd=work keeps names short
+        graph: list[str] = ["[0:v]settb=AVTB,setpts=PTS-STARTPTS[main]"]
+        cur = "main"
 
         # Song, plus the clips' own sound where a slot asks for it.
         audio_graph(p, tl, inputs, graph, "amain")

@@ -58,3 +58,22 @@ def test_layout_transitions_render(media, tmp_path):
         for i, lay in enumerate(layouts)])]
     info = probe(render_animatic(p))
     assert abs(info.duration - 6.0) < 0.1  # the split/concat transitions keep the timing exact
+
+
+def test_shots_join_in_segments_with_exact_timing(media, tmp_path, monkeypatch):
+    """Long edits are joined a few shots per FFmpeg run; transitions across segment seams still work."""
+    from ezmvm.config import SectionSpec
+    from ezmvm.render import Renderer, render_animatic
+
+    monkeypatch.setattr(Renderer, "SEGMENT_SHOTS", 3)
+    p = Project(base_dir=media)
+    p.audio.path = "song.wav"
+    p.animatic.path = str(tmp_path / "seg.mp4")
+    p.beats.min_shot = 0.25
+    p.sections = [SectionSpec("A", 0.0, bpm=120, first_beat=0.0, every=1, layout="triptych",
+                              transitions=["fade", "cut", "panel_slide", "wipeleft"]),
+                  SectionSpec("B", 4.0, bpm=120, first_beat=0.0, every=2, transitions=["fade", "cut"])]
+    r = Renderer(p, animatic=True)
+    assert len(r.segments(r.timeline())) > 3
+    info = probe(render_animatic(p))
+    assert abs(info.duration - 8.0) < 0.05

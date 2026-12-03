@@ -748,7 +748,7 @@ class MainWindow(QMainWindow):
     def _on_progress(self, frac: float, stage: str) -> None:
         self.progress.setValue(int(frac * 1000))
         self.status.setText({"analyse": "Finding the beat…", "shots": "Cutting clips…",
-                             "final": "Assembling the video…"}.get(stage, stage))
+                             "join": "Joining shots…", "final": "Assembling the video…"}.get(stage, stage))
 
     def _on_finished(self, path: str) -> None:
         self._set_busy(False)
