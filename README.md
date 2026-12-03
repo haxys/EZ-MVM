@@ -210,6 +210,26 @@ reverse) and `seam_shift` (between two-column layouts with the seam in different
 choose them yourself, or to `[]` to use the normal pool. They're built from cheap per-frame filters, so
 they cost about the same as a crossfade.
 
+**Alternating side swaps.** Set a section's `pattern = "alternate"` (the **Pattern** setting in the app)
+and its generated shots keep the middle slot playing while the outer ones take turns changing: left,
+then right, then left... With `layout = "triptych"` and `every = 1` the centre third runs one long clip
+while a side swaps on every beat. The swap uses a `panel_*` transition, which changes only the panels
+that get a new clip: `panel_drop` (the default: drops in from the top over the old clip), `panel_push`
+(drops in while the old clip drops out the bottom), `panel_slide` / `panel_shove` (in from the nearest
+side, over or pushing), `panel_pulse` (the old clip pulses and resolves into the new one), `panel_flash`
+and `panel_fade`. List several in the section's `transitions` to cycle them (or set `transitions.mode =
+"random"`).
+
+```toml
+[[sections]]
+name = "Hook"
+start = 48.0
+every = 1
+layout = "triptych"
+pattern = "alternate"
+transitions = ["panel_drop", "panel_push", "panel_slide"]
+```
+
 **Continuing a clip across a cut.** A slot with `follow = "<slot name>"` keeps playing the clip from that
 slot of the previous shot, from where it left off and at the same speed (its sound too). That's what
 makes `squeeze_in` look like one continuous move: the two halves carry on while the third clip pushes in.
@@ -231,7 +251,7 @@ See `examples/choreography.toml`. Projects without sections work as before: one 
 ### Features
 - Beat detection with a built-in NumPy tracker (no heavy dependencies), a fixed-BPM grid, or optional librosa.
 - Cut every N beats, with a minimum shot length so fast songs don't turn into strobe lights.
-- 35 transitions out of the box: hard cut, FFmpeg's `xfade` family, and eleven layout-aware column and split-screen transitions.
+- 42 transitions out of the box: hard cut, FFmpeg's `xfade` family, eleven layout-aware column and split-screen transitions, and seven per-panel swaps.
 - Clips played in order or sampled at random; trim each clip with `start`/`end`.
 - Optional intro clip prepended to every video, image watermark, and a credits end card.
 - Crop-to-fill or letterbox framing, any resolution (including vertical), any frame rate.

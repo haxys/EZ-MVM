@@ -36,6 +36,9 @@ class TransitionContext:
     to_layout: str
     from_panels: tuple["Panel", ...]
     to_panels: tuple["Panel", ...]
+    #: Panels of the new layout whose content changes at the cut; the others carry on (their slot
+    #: `follow`s the same slot). None when everything changes (e.g. the layout changes).
+    changed: tuple["Panel", ...] | None = None
 
     def columns(self) -> tuple[int, int]:
         """(side, centre) column widths: from a three-column layout on either side, else thirds."""
