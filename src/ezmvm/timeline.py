@@ -35,6 +35,8 @@ class Slot:
     sync: bool = True          # line up the clip's visual beats with the music
     rate: float = 1.0          # playback speed chosen by beat sync
     beat_hits: int = 0         # visual beats landing on a music beat
+    audio: bool = False        # mix the clip's own sound with the music
+    volume: float = 1.0
 
 
 @dataclass
@@ -311,7 +313,9 @@ def _fill_slots(project: Project, drafts: Sequence[_Draft], shots: list[Timeline
                 if footage:
                     raise FileNotFoundError(f"Clip not found: {spec.clip}")
                 label, path = spec.label or Path(spec.clip).name, None
-            shot.slots.append(Slot(path, spec.start, label, spec.color or shade(color, j), sync=spec.sync is not False))
+            shot.slots.append(Slot(path, spec.start, label, spec.color or shade(color, j), sync=spec.sync is not False,
+                                   audio=bool(spec.audio),
+                                   volume=spec.volume if spec.volume is not None else 1.0))
             # Labels are choreography notes; only an explicit color keeps a slot a color field.
             if path is None and not spec.color and clips:
                 needs.append((k, j))
@@ -355,6 +359,8 @@ def _slot_text(s: Slot) -> str:
         text += f" ♪{s.beat_hits}"
     if abs(s.rate - 1.0) > 1e-3:
         text += f" x{s.rate:.2f}"
+    if s.audio:
+        text += f" +sound {s.volume * 100:.0f}%"
     return text
 
 
