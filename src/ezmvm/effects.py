@@ -60,8 +60,8 @@ def apply_time_effects(project: Project, tl, registry: Registry) -> int:
         eff = retimers[0]
         ctx = shot_context(project, tl, k, o.width, o.height, o.fps)
         for slot in shot.slots:
-            if slot.clip is None:
-                continue
+            if slot.clip is None or slot.follows is not None:
+                continue  # a slot continuing the previous shot stays continuous
             key = str(slot.clip)
             visual, lo, hi = table.get(key, ([], *trims.get(key, (0.0, None))))
             if hi is None:

@@ -18,7 +18,7 @@ import numpy as np
 
 from .config import EffectSpec, Project, SectionSpec, ShotSpec, SlotSpec
 from .media import probe
-from .plugins import Layout, Registry, SourceClip, TimeMap
+from .plugins import Layout, Registry, Segment, SourceClip, TimeMap
 
 # Distinct, readable section colors (used when a section doesn't set one).
 SECTION_COLORS = ["#3b6fd8", "#d8553b", "#2f9e6a", "#9b4fd1", "#d1a12f", "#2a9fb0", "#c8487e", "#6b7a2a"]
@@ -37,6 +37,7 @@ class Slot:
     beat_hits: int = 0         # visual beats landing on a music beat
     audio: bool = False        # mix the clip's own sound with the music
     volume: float = 1.0
+    follows: int | None = None  # index of the previous shot's slot this one continues
     time_map: TimeMap | None = None  # set by a retiming effect (speed ramp); overrides `rate`
 
 
@@ -157,11 +158,8 @@ def _columns(layout: str, registry: Registry) -> int:
 def auto_layout_transition(old: str, new: str, registry: Registry) -> str:
     """A sensible transition for a change of layout."""
     a, b = _columns(old, registry), _columns(new, registry)
-    if a == 3 and b == 1:
-        return "center_expand"
-    if a == 1 and b == 3:
-        return "columns_in"
-    return "column_cascade"
+    return {(3, 1): "center_expand", (1, 3): "columns_in", (2, 3): "squeeze_in", (3, 2): "squeeze_out",
+            (2, 1): "split_open", (1, 2): "split_close", (2, 2): "split_slide"}.get((a, b), "column_cascade")
 
 
 # ----------------------------------------------------------------------------- resolution
@@ -297,26 +295,62 @@ def build_timeline(project: Project, detected: np.ndarray, duration: float, regi
         shots.append(TimelineShot(d.start, d.end, d.section, d.layout, [], name, dur, d.label, d.spec_index,
                                   list(d.effects)))
 
-    _fill_slots(project, drafts, shots, sections, registry, footage)
+    follows = _fill_slots(project, drafts, shots, sections, registry, footage)
     tl = Timeline(duration, sections, shots)
     from .clipsync import sync_timeline
     sync_timeline(project, tl)
     from .effects import apply_time_effects
     apply_time_effects(project, tl, registry)  # after sync: a speed ramp sets its own in-point
+    _resolve_follows(tl, follows)  # last: a slot continuing a ramped one picks up where the ramp ends
     return tl
 
 
+def _resolve_follows(tl: Timeline, follows: list[tuple[int, int, SlotSpec]]) -> None:
+    """Continue followed slots, in shot order so chains of follows work, after beat sync has run."""
+    for k, j, spec in follows:
+        prev_shot, slot = tl.shots[k - 1], tl.shots[k].slots[j]
+        prev = prev_shot.slots[slot.follows]
+        slot.clip, slot.rate, slot.color = prev.clip, prev.rate, spec.color or prev.color
+        slot.label = spec.label or prev.label
+        # The new shot starts at the old shot's cut; the old footage under the transition overlaps it.
+        if prev.time_map is not None and prev.clip:
+            # After a speed ramp, keep going at the ramp's final speed (usually still slow motion).
+            last = prev.time_map.segments[-1]
+            slot.start = prev.time_map.source_at(prev_shot.end - prev_shot.start)
+            slot.time_map = TimeMap((Segment(0.0, round(slot.start, 4), last.speed),), smooth=prev.time_map.smooth)
+        else:
+            slot.time_map = None
+            slot.start = prev.start + prev.rate * (prev_shot.end - prev_shot.start) if prev.clip else 0.0
+        slot.audio = prev.audio if spec.audio is None else bool(spec.audio)
+        slot.volume = spec.volume if spec.volume is not None else prev.volume
+
+
 def _fill_slots(project: Project, drafts: Sequence[_Draft], shots: list[TimelineShot],
-                sections: list[TimelineSection], registry: Registry, footage: bool) -> None:
-    """Give every slot either explicit content, sequencer-picked footage, or a placeholder."""
+                sections: list[TimelineSection], registry: Registry,
+                footage: bool) -> list[tuple[int, int, SlotSpec]]:
+    """Give every slot either explicit content, sequencer-picked footage, or a placeholder.
+
+    Returns the slots that follow a slot of the previous shot, as (shot index, slot index, spec); they
+    are filled in by _resolve_follows once the slots they follow are final.
+    """
     clips = source_clips(project) if footage else []
     needs: list[tuple[int, int]] = []  # (shot index, slot index) to fill from the sequencer
+    follows: list[tuple[int, int, SlotSpec]] = []
     for k, (d, shot) in enumerate(zip(drafts, shots)):
         layout = registry.get("layouts", d.layout)
         names = layout.slots
         color = shade(sections[d.section].color, k)
         for j, slot_name in enumerate(names):
             spec = d.spec_slots[j] if j < len(d.spec_slots) else SlotSpec()
+            if spec.follow:
+                prev_names = registry.get("layouts", drafts[k - 1].layout).slots if k else []
+                if spec.follow not in prev_names:
+                    where = (f"the previous shot ({drafts[k - 1].layout}) has slots {', '.join(prev_names)}"
+                             if k else "it is the first shot")
+                    raise ValueError(f"Shot '{d.label}': slot '{slot_name}' follows '{spec.follow}', but {where}")
+                shot.slots.append(Slot(None, 0.0, "", "", sync=False, follows=prev_names.index(spec.follow)))
+                follows.append((k, j, spec))
+                continue
             label = spec.label or (d.label if len(names) == 1 else f"{d.label} · {slot_name}")
             path = project.resolve(spec.clip) if spec.clip else None
             if path is not None and not path.exists():
@@ -350,6 +384,7 @@ def _fill_slots(project: Project, drafts: Sequence[_Draft], shots: list[Timeline
             for (k, j), pick in zip(group, picked):
                 slot = shots[k].slots[j]
                 slot.clip, slot.start, slot.label = pick.path, pick.start, pick.path.name
+    return follows
 
 
 def clip_shape(w: float, h: float) -> str:
@@ -362,9 +397,10 @@ def clip_shape_of(path: Path) -> str:
 
 
 def _slot_text(s: Slot) -> str:
+    cont = "..." if s.follows is not None else ""
     if s.clip is None:
-        return f"[{s.label}]"
-    text = f"{s.clip.name}@{s.start:.2f}"
+        return f"{cont}[{s.label}]"
+    text = f"{cont}{s.clip.name}@{s.start:.2f}"
     if s.beat_hits:
         text += f" ♪{s.beat_hits}"
     if s.time_map is not None:

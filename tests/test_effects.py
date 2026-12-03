@@ -181,3 +181,26 @@ def test_pulse_flashes_on_beats_and_leaves_the_rest_alone(media, tmp_path):
     diff = lambda t: np.abs(_luma(plain, t) - _luma(pulsed, t)).mean()  # noqa: E731
     assert diff(1.08) > 4 * max(diff(0.6), 0.5)   # just after the beat at 1 s: the zoomed copy shows
     assert diff(1.6) < 2.0                         # long after it: back to the plain clip
+
+
+def test_ramp_then_follow_continues_in_slow_motion(media, clock, tmp_path):
+    """A slot following a ramped slot picks up where the ramp ends, at its slow speed; a ramp never
+    breaks a follow (the follower stays continuous)."""
+    p = _project(media, [
+        ShotSpec(beats=4, layout="split", effects=[RAMP],
+                 slots=[SlotSpec(clip="clock.mp4", audio=True), SlotSpec(clip="a.mp4", sync=False)]),
+        ShotSpec(beats=2, layout="triptych", effects=[RAMP], slots=[SlotSpec(follow="left")]),
+    ], beats=[2.6])
+    p.audio.end = 3.0
+    tl = _timeline(p)
+    first, nxt = tl.shots[0].slots[0], tl.shots[1].slots[0]
+    assert first.time_map is not None and nxt.follows == 0
+    assert nxt.clip == first.clip
+    assert nxt.start == pytest.approx(first.time_map.source_at(2.0))
+    assert [s.speed for s in nxt.time_map.segments] == [0.5]
+    assert "...clock.mp4" in describe(tl)
+
+    p.output.path = str(tmp_path / "ramp_follow.mp4")
+    p.output.width, p.output.height, p.output.fps, p.output.preset, p.output.crf = 96, 36, 25, "ultrafast", 0
+    out = render(p)
+    assert abs(probe(out).duration - 3.0) < 0.1

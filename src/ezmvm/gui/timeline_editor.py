@@ -579,6 +579,16 @@ class Inspector(QStackedWidget):
             start = QDoubleSpinBox(minimum=0, maximum=24 * 3600, decimals=2, suffix=" s")
             start.setValue(spec_slot.start if spec_slot else 0)
             g.addRow("Label", label)
+            follow = QComboBox()
+            follow.addItem("No: its own clip", None)
+            if index > 0:
+                for prev_name in self.registry.get("layouts", tl.shots[index - 1].layout).slots:
+                    follow.addItem(f"Yes: the previous shot's '{prev_name}' slot", prev_name)
+            follow.setToolTip("Keep playing a clip from the previous shot, from where it left off, at the same "
+                              "speed. Use it so the halves of a split carry on through squeeze_in.")
+            follow.setCurrentIndex(max(0, follow.findData(spec_slot.follow)) if spec_slot and spec_slot.follow else 0)
+            follow.setEnabled(follow.count() > 1)
+            g.addRow("Continues", follow)
             g.addRow("Clip", clip)
             g.addRow("Clip starts at", start)
             sync = QCheckBox("Line up marked beats with the music")
@@ -629,6 +639,11 @@ class Inspector(QStackedWidget):
             clip.edit.textChanged.connect(lambda _t, j=j, w=clip: self._emit_shot(
                 lambda s: edit.set_slot(s, j, clip=w.text() or None)) if not w.edit.hasFocus() else None)
             start.valueChanged.connect(lambda v, j=j: self._emit_shot(lambda s: edit.set_slot(s, j, start=v)))
+            following = follow.currentData() is not None
+            for w in (clip, start, sync):
+                w.setEnabled(not following)
+            follow.currentIndexChanged.connect(lambda _i, j=j, w=follow: self._emit_shot(
+                lambda s: edit.set_slot(s, j, follow=w.currentData())))
             self.h_slots.addWidget(box)
         self._loading = False
         self.setCurrentIndex(2)

@@ -53,16 +53,30 @@ class TriptychRepeat(Layout):
                 Panel(side + center, 0, side, height, 0, hflip=True)]
 
 
+def _half(width: int) -> int:
+    return (width // 2) // 2 * 2
+
+
 class SplitVertical(Layout):
     name = "split"
-    description = "Two side-by-side halves."
+    description = "Two side-by-side halves, a different source in each."
     slots = ["left", "right"]
 
     def panels(self, width, height):
-        half = (width // 2) // 2 * 2
+        half = _half(width)
         return [Panel(0, 0, half, height, 0), Panel(half, 0, width - half, height, 1)]
 
 
+class SplitMirror(Layout):
+    name = "split_mirror"
+    description = "Two side-by-side halves showing the same source, the right one mirrored."
+    slots = ["main"]
+
+    def panels(self, width, height):
+        half = _half(width)
+        return [Panel(0, 0, half, height, 0), Panel(half, 0, width - half, height, 0, hflip=True)]
+
+
 def register(registry: Registry) -> None:
-    for cls in (Single, Triptych, TriptychMirror, TriptychRepeat, SplitVertical):
+    for cls in (Single, Triptych, TriptychMirror, TriptychRepeat, SplitVertical, SplitMirror):
         registry.register(cls)
