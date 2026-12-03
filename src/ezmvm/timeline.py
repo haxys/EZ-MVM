@@ -158,6 +158,9 @@ def _columns(layout: str, registry: Registry) -> int:
 def auto_layout_transition(old: str, new: str, registry: Registry) -> str:
     """A sensible transition for a change of layout."""
     a, b = _columns(old, registry), _columns(new, registry)
+    if a == b == 2:
+        seam = lambda name: sorted(p.x for p in registry.create("layouts", name).panels(1920, 1080))[1]
+        return "split_slide" if seam(old) == seam(new) else "seam_shift"
     return {(3, 1): "center_expand", (1, 3): "columns_in", (2, 3): "squeeze_in", (3, 2): "squeeze_out",
             (2, 1): "split_open", (1, 2): "split_close", (2, 2): "split_slide"}.get((a, b), "column_cascade")
 

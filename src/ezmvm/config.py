@@ -397,7 +397,7 @@ end = 60.0
 # start = 0.0
 # bpm = 120                 # optional: fixed tempo instead of detected beats
 # every = 4
-# layout = "single"         # single, triptych, triptych_mirror, triptych_repeat, split, split_mirror
+# layout = "single"         # single, triptych, triptych_mirror, triptych_repeat, split, split_mirror, wide_left, wide_right
 #
 #   [[sections.shots]]
 #   beats = 4

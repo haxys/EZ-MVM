@@ -155,3 +155,68 @@ def test_split_layouts_render(media, tmp_path):
     p.sections[0].shots[2].beats = 2
     info = probe(render(p))
     assert info.has_audio and abs(info.duration - 6.0) < 0.1
+
+
+# ----------------------------------------------------------------------------- 2/3 + 1/3
+def test_wide_layouts_line_up_with_the_triptych():
+    tri = [(p.x, p.w) for p in REG.create("layouts", "triptych").panels(1920, 1080)]
+    left = REG.create("layouts", "wide_left").panels(1920, 1080)
+    right = REG.create("layouts", "wide_right").panels(1920, 1080)
+    assert [(p.x, p.w, p.slot) for p in left] == [(0, 1280, 0), (1280, 640, 1)]
+    assert [(p.x, p.w, p.slot) for p in right] == [(0, 640, 0), (640, 1280, 1)]
+    assert left[1].x == tri[2][0] and right[1].x == tri[1][0]  # seams sit on triptych column edges
+    assert REG.get("layouts", "wide_left").slots == ["wide", "narrow"]
+    assert REG.get("layouts", "wide_right").slots == ["narrow", "wide"]
+
+
+def test_wide_layout_auto_transitions():
+    pick = lambda a, b: auto_layout_transition(a, b, REG)
+    assert pick("split", "wide_left") == "seam_shift" and pick("wide_left", "wide_right") == "seam_shift"
+    assert pick("wide_right", "split_mirror") == "seam_shift"
+    assert pick("wide_left", "wide_left") == "split_slide" and pick("split", "split_mirror") == "split_slide"
+    assert pick("single", "wide_right") == "split_close" and pick("wide_left", "single") == "split_open"
+    assert pick("wide_left", "triptych") == "squeeze_in" and pick("triptych", "wide_right") == "squeeze_out"
+
+
+def test_seam_shift_moves_the_seam():
+    # Halves -> 2/3 + 1/3 (seam 96 -> 128): the growing left panel is the new shot, the shrinking right the old.
+    start, mid, end = (_frame("seam_shift", "split", "wide_left", t) for t in (0.0, 0.5, 0.94))
+    assert (start[:, :94] == "b").all() and (start[:, 98:] == "a").all()
+    assert (mid[:, :108] == "b").all() and (mid[:, 116:] == "a").all()  # seam halfway, at ~112
+    assert (end[:, :124] == "b").all() and (end[:, 131:] == "a").all()
+    # 2/3 left -> 2/3 right (seam 128 -> 64): now the right panel grows, so it's the new shot.
+    mid = _frame("seam_shift", "wide_left", "wide_right", 0.5)
+    assert (mid[:, :92] == "a").all() and (mid[:, 100:] == "b").all()
+
+
+def test_squeeze_into_a_triptych_from_two_thirds():
+    # wide_left -> triptych: the centre opens at the 2/3 seam and grows left; the narrow panel stays put.
+    mid, end = (_frame("squeeze_in", "wide_left", "triptych", t) for t in (0.5, 0.94))
+    row = mid[H // 2]
+    assert row[110] == "b" and row[90] == "a" and (row[130:] == "a").all()
+    assert (end[:, 66:126] == "b").all() and (end[:, :62] == "a").all() and (end[:, 130:] == "a").all()
+
+
+def test_wide_layouts_get_matching_footage(media, tmp_path):
+    from ezmvm.config import Clip
+
+    p = Project(base_dir=media, clips=[Clip("a.mp4"), Clip("tall.mp4")])
+    p.audio.path = "song.wav"
+    p.beats.min_shot = 0.25
+    p.sections = [SectionSpec("A", 0.0, bpm=120, first_beat=0.0, shots=[
+        ShotSpec(beats=4, layout="wide_left"), ShotSpec(beats=4, layout="wide_right")])]
+    tl = build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG)
+    left, right = tl.shots[0], tl.shots[1]
+    assert [s.clip.name for s in left.slots] == ["a.mp4", "tall.mp4"]   # wide panel, narrow panel
+    assert [s.clip.name for s in right.slots] == ["tall.mp4", "a.mp4"]
+    assert left.transition == "seam_shift"
+
+    p.audio.end = 4.0
+    p.output.path = str(tmp_path / "wide.mp4")
+    p.output.width, p.output.height, p.output.fps = 320, 180, 24
+    p.output.preset = "ultrafast"
+    p.sections[0].shots = [ShotSpec(beats=2, layout=lay) for lay in
+                           ("single", "wide_left", "wide_right", "triptych", "wide_left", "split", "single")]
+    from ezmvm.render import render
+    info = probe(render(p))
+    assert abs(info.duration - 4.0) < 0.1

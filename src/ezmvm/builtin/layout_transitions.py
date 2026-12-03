@@ -240,7 +240,35 @@ class SqueezeOut(Squeeze):
     opening = False
 
 
+class SeamShift(ColumnTransition):
+    """Two columns -> two columns with the seam somewhere else (halves <-> 2/3 + 1/3, or 2/3 left <-> right).
+
+    The seam slides to its new place. A panel that grows shows the new shot (its footage is already wide
+    enough), a panel that shrinks keeps the old one; both stay centred as they resize, so slots that
+    `follow` across the cut carry on seamlessly.
+    """
+
+    name = "seam_shift"
+    description = "The seam between two columns slides to its new place, resizing both panels (e.g. halves to 2/3 + 1/3)."
+
+    def composite(self, a, b, out, d, W, H, S, C, fps, ctx):
+        half = (W // 2) // 2 * 2
+        m0, m1 = ctx.seam(ctx.from_panels), ctx.seam(ctx.to_panels)
+        m0 = m0 if m0 is not None else half
+        m1 = m1 if m1 is not None else half
+        x = f"({m0}+{m1 - m0}*{ease(d)})"
+        (ls, lw), (rs, rx) = ((b, m1), (a, m0)) if m1 >= m0 else ((a, m0), (b, m1))
+        rw = W - rx
+        canvas = lambda n: f"color=c=black:s={W}x{H}:r={fps}:d={d:.4f}[{out}_{n}]"
+        parts = [f"[{ls}]crop={lw}:{H}:0:0[{out}_l]", f"[{rs}]crop={rw}:{H}:{rx}:0[{out}_r]",
+                 canvas("cl"), canvas("cr"),
+                 f"[{out}_cl][{out}_l]overlay=x='({x}-{lw})/2':y=0[{out}_lf]",
+                 f"[{out}_cr][{out}_r]overlay=x='{x}+({W}-{x}-{rw})/2':y=0[{out}_rf]"]
+        m = mask(f"{out}_m", d, W, H, fps, "black", [("white", W, H, f"{x}-{W}", "0")])
+        return ";".join(parts) + ";" + self.masked(f"{out}_rf", f"{out}_lf", out, m, f"{out}_m")
+
+
 def register(registry: Registry) -> None:
     for cls in (ColumnsOut, ColumnsIn, CenterExpand, CenterCollapse, ColumnCascade,
-                SplitOpen, SplitClose, SplitSlide, SqueezeIn, SqueezeOut):
+                SplitOpen, SplitClose, SplitSlide, SqueezeIn, SqueezeOut, SeamShift):
         registry.register(cls)

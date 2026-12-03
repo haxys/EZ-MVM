@@ -52,12 +52,17 @@ class TransitionContext:
             return None
         return sorted({(p.x, p.w) for p in panels})
 
+    def seam(self, panels: Sequence["Panel"]) -> int | None:
+        """x of the seam if the panels form a two-column layout, else None."""
+        spans = self.column_spans(panels)
+        return spans[1][0] if spans and len(spans) == 2 else None
+
     def split_point(self) -> int:
         """x of the seam of a two-column layout on either side of the cut (old side first), else the middle."""
         for panels in (self.from_panels, self.to_panels):
-            spans = self.column_spans(panels)
-            if spans and len(spans) == 2:
-                return spans[1][0]
+            x = self.seam(panels)
+            if x is not None:
+                return x
         return (self.width // 2) // 2 * 2
 
 
