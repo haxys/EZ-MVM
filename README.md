@@ -80,8 +80,9 @@ name of each transition, and a section strip with a playhead, so you can check t
 before any footage exists. Missing intro and watermark files become placeholders too.
 
 Layouts: `single`, `triptych` (three different sources), `triptych_mirror` (centre source, mirrored
-sides), `triptych_repeat` (one source three times), `split`. Three columns suit vertical clips: at 1080p
-each column is 640x1080, close to 9:16.
+sides), `triptych_repeat` (one source three times), `split` (two side-by-side halves), `split_mirror`
+(one source, right half mirrored). Three columns suit vertical clips: at 1080p each column is 640x1080,
+close to 9:16; a split half is 960x1080.
 
 **Timeline editor.** The app's **Timeline** tab shows the song's waveform, its sections, the beat grid,
 every shot (with a small icon of its layout) and the transitions between them. You can:
@@ -166,16 +167,36 @@ slots = [{ clip = "clips/speech.mp4", start = 3.2, audio = true, volume = 0.8 }]
 **Layout transitions.** Where the layout changes, EZ-MVM picks a transition that knows both layouts:
 `columns_in` (single to three columns: the columns slide in from the left, right and top),
 `center_expand` (three columns to single: the new shot opens in the centre column and widens),
-`center_collapse`, `columns_out` and `column_cascade`. Set `transitions.layout_change` to a list to
+`center_collapse`, `columns_out` and `column_cascade`. Two-up (split) layouts get their own:
+`split_close` (single to split: the halves slide in and meet at the seam), `split_open` (split to
+single: the halves part and slide off), `split_slide` (split to split: left half pushes up, right half
+down), `squeeze_in` (split to triptych: a third clip opens at the seam and squeezes the halves into an
+equal three-way split) and `squeeze_out` (the reverse). Set `transitions.layout_change` to a list to
 choose them yourself, or to `[]` to use the normal pool. They're built from cheap per-frame filters, so
 they cost about the same as a crossfade.
+
+**Continuing a clip across a cut.** A slot with `follow = "<slot name>"` keeps playing the clip from that
+slot of the previous shot, from where it left off and at the same speed (its sound too). That's what
+makes `squeeze_in` look like one continuous move: the two halves carry on while the third clip pushes in.
+In the app, it's the slot's **Continues** setting.
+
+```toml
+[[sections.shots]]
+layout = "split"
+slots = [{ clip = "clips/a.mp4" }, { clip = "clips/b.mp4" }]
+transition = "squeeze_in"
+
+[[sections.shots]]
+layout = "triptych"
+slots = [{ follow = "left" }, { clip = "clips/c.mp4" }, { follow = "right" }]
+```
 
 See `examples/choreography.toml`. Projects without sections work as before: one section covering the song.
 
 ### Features
 - Beat detection with a built-in NumPy tracker (no heavy dependencies), a fixed-BPM grid, or optional librosa.
 - Cut every N beats, with a minimum shot length so fast songs don't turn into strobe lights.
-- 29 transitions out of the box: hard cut, FFmpeg's `xfade` family, and five layout-aware column transitions.
+- 34 transitions out of the box: hard cut, FFmpeg's `xfade` family, and ten layout-aware column and split-screen transitions.
 - Clips played in order or sampled at random; trim each clip with `start`/`end`.
 - Optional intro clip prepended to every video, image watermark, and a credits end card.
 - Crop-to-fill or letterbox framing, any resolution (including vertical), any frame rate.

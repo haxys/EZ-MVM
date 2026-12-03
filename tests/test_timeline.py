@@ -74,7 +74,7 @@ def test_layout_changes_get_layout_transitions(tmp_path):
         return build_timeline(p, np.array([]), 10.0, REG, footage=False)
 
     names = [s.transition for s in project().shots[:-1]]
-    assert names == ["columns_in", "fade", "center_expand", "column_cascade"]
+    assert names == ["columns_in", "fade", "center_expand", "split_close"]
     assert project().shots[0].transition_duration == 0.6
     assert [s.transition for s in project(["fadewhite"]).shots[:-1]] == ["fadewhite", "fade", "fadewhite", "fadewhite"]
     assert [s.transition for s in project([]).shots[:-1]] == ["fade"] * 4

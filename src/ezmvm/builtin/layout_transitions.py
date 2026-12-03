@@ -1,4 +1,4 @@
-"""Layout-aware transitions: moves between three-column and full-frame layouts.
+"""Layout-aware transitions: moves between full-frame, two-column (split) and three-column layouts.
 
 Each transition splits the cut into three parts and concatenates them: the old shot up to the cut,
 a short composite built from cheap per-frame filters (crop, overlay and drawbox masks whose
@@ -7,9 +7,17 @@ a per-pixel `xfade` expression at 1080p.
 
 In the composite, [a] is the tail of the old shot and [b] the head of the new one, both exactly
 `duration` long. The column geometry comes from the layouts on either side of the cut.
+
+Panels that change width (squeeze_in / squeeze_out) can't be animated with `crop`, whose size is fixed
+when the graph starts. Instead each panel's footage slides by half the width it loses, so the visible
+part stays centred, and whatever spills over is covered by the neighbouring panel. With `fit = "cover"`
+that matches how the narrower panel crops the same clip, so a slot that `follow`s across the cut
+continues seamlessly.
 """
 
 from __future__ import annotations
+
+from typing import ClassVar
 
 from ezmvm.plugins import Registry, Transition, TransitionContext
 
@@ -39,7 +47,8 @@ def mask(out: str, d: float, W: int, H: int, fps: int, base: str,
 class ColumnTransition(Transition):
     layout_aware = True
 
-    def composite(self, a: str, b: str, out: str, d: float, W: int, H: int, S: int, C: int, fps: int) -> str:
+    def composite(self, a: str, b: str, out: str, d: float, W: int, H: int, S: int, C: int, fps: int,
+                  ctx: TransitionContext) -> str:
         raise NotImplementedError
 
     def filter(self, left, right, out, offset, duration, ctx: TransitionContext | None = None, **kw):
@@ -54,7 +63,8 @@ class ColumnTransition(Transition):
             f"[{right}]split[{o}_b1][{o}_b2]",
             f"[{o}_b1]trim=duration={d:.4f},setpts=PTS-STARTPTS[{o}_tb]",
             f"[{o}_b2]trim=start={d:.4f},setpts=PTS-STARTPTS[{o}_post]",
-            self.composite(f"{o}_ta", f"{o}_tb", f"{o}_mid", d, ctx.width, ctx.height, side, center, ctx.fps),
+            self.composite(f"{o}_ta", f"{o}_tb", f"{o}_mid", d, ctx.width, ctx.height, side, center, ctx.fps,
+                           ctx),
             f"[{o}_mid]format=yuv420p,settb=AVTB[{o}_midf]",
             f"[{o}_pre][{o}_midf][{o}_post]concat=n=3:v=1:a=0[{o}]",
         ]
@@ -76,7 +86,7 @@ class ColumnsOut(ColumnTransition):
     name = "columns_out"
     description = "Old shot splits into three columns that fly apart (left, right, down). Great out of a triptych."
 
-    def composite(self, a, b, out, d, W, H, S, C, fps):
+    def composite(self, a, b, out, d, W, H, S, C, fps, ctx):
         e = ease(d)
         return (f"[{a}]split=3[{out}_l][{out}_c][{out}_r];"
                 f"[{out}_l]crop={S}:{H}:0:0[{out}_lc];[{out}_c]crop={C}:{H}:{S}:0[{out}_cc];"
@@ -90,7 +100,7 @@ class ColumnsIn(ColumnTransition):
     name = "columns_in"
     description = "New shot slides in as three columns (from left, right and top). Great into a triptych."
 
-    def composite(self, a, b, out, d, W, H, S, C, fps):
+    def composite(self, a, b, out, d, W, H, S, C, fps, ctx):
         r = f"(1-{ease(d)})"
         return (f"[{b}]split=3[{out}_l][{out}_c][{out}_r];"
                 f"[{out}_l]crop={S}:{H}:0:0[{out}_lc];[{out}_c]crop={C}:{H}:{S}:0[{out}_cc];"
@@ -104,7 +114,7 @@ class CenterExpand(ColumnTransition):
     name = "center_expand"
     description = "New shot opens in the centre column, then widens to fill the frame. Triptych to single."
 
-    def composite(self, a, b, out, d, W, H, S, C, fps):
+    def composite(self, a, b, out, d, W, H, S, C, fps, ctx):
         e1, e2 = ease(d, 0, 0.4), ease(d, 0.4, 0.6)
         hw = f"({C / 2}+{(W - C) / 2}*{e2})"
         hh = f"({H / 2}*{e1})"
@@ -117,7 +127,7 @@ class CenterCollapse(ColumnTransition):
     name = "center_collapse"
     description = "Old shot narrows to the centre column, then closes, revealing the new one. Single to triptych."
 
-    def composite(self, a, b, out, d, W, H, S, C, fps):
+    def composite(self, a, b, out, d, W, H, S, C, fps, ctx):
         f1, f2 = ease(d, 0, 0.6), ease(d, 0.6, 0.4)
         hw = f"({W / 2}-{(W - C) / 2}*{f1})"
         hh = f"({H / 2}*(1-{f2}))"
@@ -128,15 +138,109 @@ class CenterCollapse(ColumnTransition):
 
 class ColumnCascade(ColumnTransition):
     name = "column_cascade"
-    description = "Each column wipes down to the new shot in turn, left to right."
+    description = "Each column wipes down to the new shot in turn, left to right (two or three columns)."
 
-    def composite(self, a, b, out, d, W, H, S, C, fps):
-        cols = [(0, S), (S, C), (S + C, W - S - C)]
-        rects = [("white", w, H, str(x), f"-{H}+{H}*{ease(d, 0.2 * i, 0.6)}") for i, (x, w) in enumerate(cols)]
+    def composite(self, a, b, out, d, W, H, S, C, fps, ctx):
+        # The new layout's columns if it has any, else the old one's, else thirds.
+        cols = next((sp for sp in (ctx.column_spans(ctx.to_panels), ctx.column_spans(ctx.from_panels))
+                     if sp and len(sp) > 1), None) or [(0, S), (S, C), (S + C, W - S - C)]
+        step = 0.4 / (len(cols) - 1)
+        rects = [("white", w, H, str(x), f"-{H}+{H}*{ease(d, step * i, 0.6)}") for i, (x, w) in enumerate(cols)]
         m = mask(f"{out}_m", d, W, H, fps, "black", rects)
         return self.masked(a, b, out, m, f"{out}_m")
 
 
+# ----------------------------------------------------------------------------- two-up (split)
+def halves(src: str, out: str, M: int, W: int, H: int, keep: bool = False) -> str:
+    """Split [src] into [out_l] (0..M) and [out_r] (M..W); with keep, also pass it on as [out_f]."""
+    n = 3 if keep else 2
+    labels = f"[{out}_f][{out}_l0][{out}_r0]" if keep else f"[{out}_l0][{out}_r0]"
+    return (f"[{src}]split={n}{labels};[{out}_l0]crop={M}:{H}:0:0[{out}_l];"
+            f"[{out}_r0]crop={W - M}:{H}:{M}:0[{out}_r]")
+
+
+class SplitTransition(ColumnTransition):
+    """A transition built around the seam of a two-column layout (`M`, its x) on either side of the cut."""
+
+    def composite(self, a, b, out, d, W, H, S, C, fps, ctx):
+        return self.split(a, b, out, d, W, H, ctx.split_point(), fps)
+
+    def split(self, a: str, b: str, out: str, d: float, W: int, H: int, M: int, fps: int) -> str:
+        raise NotImplementedError
+
+
+class SplitOpen(SplitTransition):
+    name = "split_open"
+    description = "Old shot parts at the seam; its halves slide off left and right to reveal the new one. Out of a split."
+
+    def split(self, a, b, out, d, W, H, M, fps):
+        e = ease(d)
+        return (f"{halves(a, out + 'a', M, W, H)};"
+                f"[{b}][{out}a_l]overlay=x='-{e}*{M}':y=0[{out}_1];"
+                f"[{out}_1][{out}a_r]overlay=x='{M}+{e}*{W - M}':y=0[{out}]")
+
+
+class SplitClose(SplitTransition):
+    name = "split_close"
+    description = "New shot slides in as two halves, from the left and right, meeting at the seam. Into a split."
+
+    def split(self, a, b, out, d, W, H, M, fps):
+        r = f"(1-{ease(d)})"
+        return (f"{halves(b, out + 'b', M, W, H)};"
+                f"[{a}][{out}b_l]overlay=x='-{r}*{M}':y=0[{out}_1];"
+                f"[{out}_1][{out}b_r]overlay=x='{M}+{r}*{W - M}':y=0[{out}]")
+
+
+class SplitSlide(SplitTransition):
+    name = "split_slide"
+    description = "Counter-slide: the left half pushes up and the right half pushes down to the new shot. Split to split."
+
+    def split(self, a, b, out, d, W, H, M, fps):
+        e = ease(d)
+        return (f"{halves(a, out + 'a', M, W, H, keep=True)};{halves(b, out + 'b', M, W, H)};"
+                f"[{out}a_f][{out}a_l]overlay=x=0:y='-{e}*{H}'[{out}_1];"
+                f"[{out}_1][{out}b_l]overlay=x=0:y='{H}-{e}*{H}'[{out}_2];"
+                f"[{out}_2][{out}a_r]overlay=x={M}:y='{e}*{H}'[{out}_3];"
+                f"[{out}_3][{out}b_r]overlay=x={M}:y='-{H}+{e}*{H}'[{out}]")
+
+
+class Squeeze(SplitTransition):
+    """Two halves <-> three columns: the centre column opens (or closes) at the seam, squeezing the sides.
+
+    The sides show the two-column shot (old for squeeze_in, new for squeeze_out), the centre the
+    three-column one.
+    """
+
+    opening: ClassVar[bool] = True
+
+    def composite(self, a, b, out, d, W, H, S, C, fps, ctx):
+        M = ctx.split_point()
+        f = ease(d) if self.opening else f"(1-{ease(d)})"
+        xl = f"({M}+{S - M}*{f})"          # right edge of the left panel
+        xr = f"({M}+{S + C - M}*{f})"      # left edge of the right panel
+        sides, centre = (a, b) if self.opening else (b, a)
+        # Slide each half by half of what it loses, so it stays centred in its narrowing panel.
+        body = (f"{halves(sides, out + 's', M, W, H, keep=True)};"
+                f"[{out}s_f][{out}s_l]overlay=x='({xl}-{M})/2':y=0[{out}_1];"
+                f"[{out}_1][{out}s_r]overlay=x='{M}+({xr}-{M})/2':y=0[{out}_2]")
+        m = mask(f"{out}_m", d, W, H, fps, "white",
+                 [("black", W, H, f"{xl}-{W}", "0"), ("black", W, H, xr, "0")])
+        return f"{body};" + self.masked(f"{out}_2", centre, out, m, f"{out}_m")
+
+
+class SqueezeIn(Squeeze):
+    name = "squeeze_in"
+    description = "A third clip squeezes in at the seam, pushing the two halves out into an equal three-way split."
+    opening = True
+
+
+class SqueezeOut(Squeeze):
+    name = "squeeze_out"
+    description = "The centre column squeezes shut, and the side columns widen into two halves."
+    opening = False
+
+
 def register(registry: Registry) -> None:
-    for cls in (ColumnsOut, ColumnsIn, CenterExpand, CenterCollapse, ColumnCascade):
+    for cls in (ColumnsOut, ColumnsIn, CenterExpand, CenterCollapse, ColumnCascade,
+                SplitOpen, SplitClose, SplitSlide, SqueezeIn, SqueezeOut):
         registry.register(cls)

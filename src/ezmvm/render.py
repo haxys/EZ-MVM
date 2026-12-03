@@ -117,18 +117,30 @@ class ClipSound:
 def clip_sounds(tl: Timeline) -> list[ClipSound]:
     """Every slot that plays its clip's sound. Clips without an audio stream are skipped."""
     out: list[ClipSound] = []
+    playing: dict[int, int] = {}  # slot index in the previous shot -> its sound in `out`
     for k, shot in enumerate(tl.shots):
         length = shot.length
         prev = tl.shots[k - 1].transition_duration if k else 0.0
-        for slot in shot.slots:
+        now: dict[int, int] = {}
+        for j, slot in enumerate(shot.slots):
             if not slot.audio or slot.clip is None or slot.volume <= 0:
                 continue
             if not probe(slot.clip).has_audio:
                 log.warning("%s has no sound; ignoring 'play clip sound' for shot %d", slot.clip.name, k + 1)
                 continue
+            fade_out = min(max(shot.transition_duration, MIN_FADE), length / 2)
+            n = playing.get(slot.follows) if slot.follows is not None else None
+            if n is not None and abs(out[n].volume - slot.volume) < 1e-6:
+                # A followed slot keeps playing the same sound: extend it instead of crossfading it with itself.
+                s = out[n]
+                out[n] = ClipSound(s.path, s.at, s.start, shot.start - s.at + length, s.rate, s.volume,
+                                   s.fade_in, fade_out)
+                now[j] = n
+                continue
+            now[j] = len(out)
             out.append(ClipSound(slot.clip, shot.start, slot.start, length, slot.rate or 1.0, slot.volume,
-                                 min(max(prev, MIN_FADE), length / 2),
-                                 min(max(shot.transition_duration, MIN_FADE), length / 2)))
+                                 min(max(prev, MIN_FADE), length / 2), fade_out))
+        playing = now
     return out
 
 

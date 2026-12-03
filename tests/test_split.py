@@ -1,0 +1,157 @@
+"""Two-up (split) layouts: their transitions, squeezing a third clip in, and slots that follow across a cut."""
+
+import subprocess
+
+import numpy as np
+import pytest
+
+from ezmvm.config import Project, SectionSpec, ShotSpec, SlotSpec
+from ezmvm.media import ffmpeg_exe, probe
+from ezmvm.plugins import TransitionContext, default_registry
+from ezmvm.render import clip_sounds
+from ezmvm.timeline import auto_layout_transition, build_timeline, describe
+
+REG = default_registry()
+W, H, FPS = 192, 108, 25
+
+
+def _ctx(old, new):
+    panels = lambda name: tuple(REG.create("layouts", name).panels(W, H))
+    return TransitionContext(W, H, FPS, old, new, panels(old), panels(new))
+
+
+def _frame(name, old, new, t, d=1.0):
+    """Frame at t seconds into the transition `name`, from solid red (old shot) to solid green (new)."""
+    graph = (f"color=c=red:s={W}x{H}:r={FPS}:d=2[a];color=c=0x00ff00:s={W}x{H}:r={FPS}:d=2[b];"
+             + REG.create("transitions", name).filter("a", "b", "out", 0.0, d, ctx=_ctx(old, new))
+             + ";[out]format=rgb24[v]")
+    raw = subprocess.run([ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-filter_complex", graph,
+                          "-map", "[v]", "-ss", f"{t:.3f}", "-frames:v", "1", "-f", "rawvideo", "-"],
+                         check=True, capture_output=True).stdout
+    img = np.frombuffer(raw, np.uint8).reshape(H, W, 3)
+    return np.where(img[..., 1] > 128, "b", np.where(img[..., 0] > 128, "a", "?"))  # who shows where
+
+
+def test_split_mirror_and_auto_transitions():
+    panels = REG.create("layouts", "split_mirror").panels(1920, 1080)
+    assert [(p.x, p.w, p.slot, p.hflip) for p in panels] == [(0, 960, 0, False), (960, 960, 0, True)]
+    pick = lambda a, b: auto_layout_transition(a, b, REG)
+    assert pick("split", "triptych") == "squeeze_in"
+    assert pick("triptych_mirror", "split") == "squeeze_out"
+    assert pick("split", "single") == "split_open"
+    assert pick("single", "split_mirror") == "split_close"
+    assert pick("split", "split_mirror") == "split_slide"
+    assert pick("triptych", "single") == "center_expand"  # unchanged
+
+
+def test_split_point_and_columns():
+    ctx = _ctx("split", "triptych")
+    assert ctx.split_point() == W // 2 and ctx.columns() == (64, 64)
+    assert _ctx("single", "single").split_point() == W // 2
+    assert ctx.column_spans(ctx.from_panels) == [(0, 96), (96, 96)]
+    assert _ctx("single", "single").column_spans(()) is None
+
+
+def test_squeeze_in_opens_the_centre_and_squeezes_the_sides():
+    S, C = 64, 64
+    start, mid, end = (_frame("squeeze_in", "split", "triptych", t) for t in (0.0, 0.5, 0.96))
+    assert (start == "a").all()                                   # just the two halves
+    row = mid[H // 2]
+    assert row[W // 2] == "b" and row[3] == "a" and row[-3] == "a"  # centre opening at the seam
+    assert row[S + 4] == "a" and row[S + C - 4] == "a"            # ... not yet full width
+    assert (end[:, S + 2:S + C - 2] == "b").all() and (end[:, :S - 2] == "a").all() and (end[:, S + C + 2:] == "a").all()
+
+
+def test_squeeze_out_closes_the_centre():
+    S, C = 64, 64
+    start, end = _frame("squeeze_out", "triptych", "split", 0.0), _frame("squeeze_out", "triptych", "split", 0.98)
+    # Old centre column, new halves at the sides; then only the new halves.
+    assert (start[:, S + 2:S + C - 2] == "a").all() and (start[:, :S - 2] == "b").all()
+    assert (end == "b").mean() > 0.97
+
+
+@pytest.mark.parametrize("name", ["split_open", "split_close", "split_slide"])
+def test_split_transitions_go_from_old_to_new(name):
+    first, mid, last = (_frame(name, "split", "split", t) for t in (0.0, 0.5, 0.98))
+    assert (first == "a").mean() > 0.97 and (last == "b").mean() > 0.97
+    assert 0.2 < (mid == "b").mean() < 0.8
+
+
+def test_cascade_uses_two_columns_for_a_split():
+    f = _frame("column_cascade", "single", "split", 0.55)
+    # Two columns, the left one ahead of the right one (thirds would split the frame at W/3).
+    assert (f[H // 2, :W // 2] == "b").all() and f[H // 2, -2] == "a"
+
+
+def _follow_project(media, tail=None):
+    p = Project(base_dir=media)
+    p.audio.path = "song.wav"
+    p.beats.min_shot = 0.25
+    p.transitions.duration = 0.2
+    p.clip_sync.enabled = False
+    p.sections = [SectionSpec("A", 0.0, bpm=120, first_beat=0.0, shots=[
+        ShotSpec(beats=4, layout="split", transition="squeeze_in",
+                 slots=[SlotSpec(clip="a.mp4", start=0.5, audio=True), SlotSpec(clip="talk.mp4", audio=True)]),
+        ShotSpec(beats=4, layout="triptych", transition=tail,
+                 slots=[SlotSpec(follow="left"), SlotSpec(clip="tall.mp4"), SlotSpec(follow="right")]),
+        ShotSpec(beats=4, layout="split", slots=[SlotSpec(follow="left"), SlotSpec(follow="right", volume=0.5)]),
+    ])]
+    return p
+
+
+def test_followed_slots_carry_on_where_they_left_off(media):
+    p = _follow_project(media)
+    q = Project.from_dict(p.to_dict(), base_dir=media)
+    assert q.sections[0].shots[1].slots[0].follow == "left"
+    tl = build_timeline(q, np.arange(0, 8, 0.5), 8.0, REG)
+    s0, s1, s2 = tl.shots[:3]
+    assert s0.transition == "squeeze_in" and s1.layout == "triptych"
+    left, centre, right = s1.slots
+    assert left.clip.name == "a.mp4" and abs(left.start - (0.5 + 2.0)) < 1e-6  # 2 s into the clip later
+    assert right.clip.name == "talk.mp4" and abs(right.start - 2.0) < 1e-6
+    assert centre.clip.name == "tall.mp4" and centre.follows is None
+    assert left.audio and right.audio  # sound settings carry over unless set
+    # A chain of follows keeps going: shot 3 continues shot 2's sides.
+    assert s2.slots[0].clip.name == "a.mp4" and abs(s2.slots[0].start - 4.5) < 1e-6
+    assert s2.slots[1].clip.name == "talk.mp4" and abs(s2.slots[1].start - 4.0) < 1e-6
+    assert "...talk.mp4" in describe(tl)
+
+
+def test_followed_sound_plays_on_instead_of_crossfading_with_itself(media):
+    tl = build_timeline(_follow_project(media), np.arange(0, 8, 0.5), 8.0, REG)
+    sounds = clip_sounds(tl)  # a.mp4 has no sound; talk.mp4 plays through shots 1-2, then at 50% in shot 3
+    assert len(sounds) == 2
+    first, second = sounds
+    assert first.at == 0.0 and abs(first.length - (tl.shots[1].end + tl.shots[1].transition_duration)) < 1e-6 and first.start == 0.0
+    assert second.at == tl.shots[2].start and second.volume == 0.5
+
+
+def test_animatic_follow_keeps_the_placeholder(media):
+    tl = build_timeline(_follow_project(media), np.arange(0, 8, 0.5), 8.0, REG, footage=False)
+    a, b = tl.shots[0].slots[1], tl.shots[1].slots[2]
+    assert b.clip.name == "talk.mp4" and b.color == a.color
+
+
+def test_follow_errors_name_the_problem(media):
+    p = _follow_project(media)
+    p.sections[0].shots[1].slots[0].follow = "center"
+    with pytest.raises(ValueError, match="slots left, right"):
+        build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG)
+    p.sections[0].shots[0].slots[0].follow = "left"
+    with pytest.raises(ValueError, match="first shot"):
+        build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG)
+
+
+def test_split_layouts_render(media, tmp_path):
+    from ezmvm.render import render
+
+    p = _follow_project(media, tail="squeeze_out")
+    p.audio.end = 6.0
+    p.output.path = str(tmp_path / "split.mp4")
+    p.output.width, p.output.height, p.output.fps = 320, 180, 24
+    p.output.preset = "ultrafast"
+    p.sections[0].shots.append(ShotSpec(beats=2, layout="split_mirror", slots=[SlotSpec(clip="b.mp4")]))
+    p.sections[0].shots[2].transition = "split_slide"
+    p.sections[0].shots[2].beats = 2
+    info = probe(render(p))
+    assert info.has_audio and abs(info.duration - 6.0) < 0.1
