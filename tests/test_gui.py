@@ -165,3 +165,20 @@ def test_clip_sound_toggle_and_preview(window, media, tmp_path):
     ed.select_shot(1)
     labels = [lb.text() for lb in ed.inspector.findChildren(QtWidgets.QLabel)]
     assert "This clip has no sound." in labels
+
+
+def test_slot_can_continue_the_previous_shot(window, media):
+    from PySide6.QtWidgets import QComboBox
+
+    ed = window.timeline
+    ed.select_shot(0)
+    ed.inspector.h_layout.setCurrentText("split")
+    ed.assign_clips(0, 0, [str(media / "a.mp4")])
+    ed.select_shot(1)
+    ed.inspector.h_layout.setCurrentText("triptych")
+    follow = next(c for c in ed.inspector.findChildren(QComboBox) if c.findData("left") >= 0)
+    follow.setCurrentIndex(follow.findData("left"))
+    shot0, shot1 = ed.tl.shots[0], ed.tl.shots[1]
+    assert shot1.slots[0].clip.name == "a.mp4" and shot1.slots[0].follows == 0
+    assert abs(shot1.slots[0].start - (shot0.slots[0].start + shot0.end - shot0.start)) < 1e-6
+    assert window.project_from_widgets().sections[0].shots[1].slots[0].follow == "left"

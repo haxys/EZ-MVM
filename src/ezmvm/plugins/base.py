@@ -46,6 +46,20 @@ class TransitionContext:
         side = (self.width // 3) // 2 * 2
         return side, self.width - 2 * side
 
+    def column_spans(self, panels: Sequence["Panel"]) -> list[tuple[int, int]] | None:
+        """(x, width) of each column, left to right, if the panels are full-height columns; else None."""
+        if not panels or any(p.y != 0 or p.h != self.height for p in panels):
+            return None
+        return sorted({(p.x, p.w) for p in panels})
+
+    def split_point(self) -> int:
+        """x of the seam of a two-column layout on either side of the cut (old side first), else the middle."""
+        for panels in (self.from_panels, self.to_panels):
+            spans = self.column_spans(panels)
+            if spans and len(spans) == 2:
+                return spans[1][0]
+        return (self.width // 2) // 2 * 2
+
 
 class Transition(Plugin):
     """Joins two video streams in an FFmpeg filtergraph.

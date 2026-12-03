@@ -51,7 +51,7 @@ class TransitionSettings:
     duration: float = 0.3
     seed: int | None = None
     # Transitions to use where the layout changes (e.g. triptych -> single). Leave unset for
-    # automatic picks (center_expand, columns_in, column_cascade); set to [] to use `pool` instead.
+    # automatic picks (center_expand, columns_in, squeeze_in, split_open...); set to [] to use `pool` instead.
     layout_change: list[str] | None = None
     layout_change_duration: float = 0.6
 
@@ -103,6 +103,9 @@ class SlotSpec:
     sync: bool | None = None   # False: keep this in-point; otherwise line the clip's visual beats up with the music
     audio: bool | None = None  # True: mix the clip's own sound in with the music (off by default)
     volume: float | None = None  # level of the clip's sound when `audio` is on (default 1.0 = as recorded)
+    # Name of a slot in the previous shot (e.g. "left") whose clip carries on here, from where it left off,
+    # at the same speed. Overrides clip/start/sync. `audio`/`volume` default to that slot's.
+    follow: str | None = None
 
 
 @dataclass
@@ -366,7 +369,7 @@ end = 60.0
 # start = 0.0
 # bpm = 120                 # optional: fixed tempo instead of detected beats
 # every = 4
-# layout = "single"         # single, triptych, triptych_mirror, triptych_repeat, split
+# layout = "single"         # single, triptych, triptych_mirror, triptych_repeat, split, split_mirror
 #
 #   [[sections.shots]]
 #   beats = 4
