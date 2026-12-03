@@ -434,10 +434,16 @@ class Renderer:
             kw = {}
             if getattr(trans, "layout_aware", False):
                 after = tl.shots[k + 1]
+                to_panels = tuple(self.reg.create("layouts", after.layout).panels(f.width, f.height))
+                changed = None
+                if after.layout == shot.layout:
+                    # A slot that follows the same slot keeps playing, so its panels don't change.
+                    keep = {j for j, sl in enumerate(after.slots) if sl.follows == j}
+                    changed = tuple(pn for pn in to_panels if pn.slot not in keep)
                 kw["ctx"] = TransitionContext(
                     f.width, f.height, f.fps, shot.layout, after.layout,
                     tuple(self.reg.create("layouts", shot.layout).panels(f.width, f.height)),
-                    tuple(self.reg.create("layouts", after.layout).panels(f.width, f.height)))
+                    to_panels, changed)
             graph.append(trans.filter(cur, f"s{k + 1}", nxt, shot.end, shot.transition_duration, **kw))
             cur = nxt
 

@@ -215,3 +215,15 @@ def test_shot_and_section_effects(window, media, tmp_path):
     out = tmp_path / "fx.toml"
     window.project_from_widgets().save(out)
     assert Project.load(out).sections[0].effects[0].type == "pulse"
+
+
+def test_section_pattern_setting(window):
+    ed = window.timeline
+    ed.select_section(0)
+    ed.inspector.s_layout.setCurrentText("triptych")
+    ed.inspector.s_every.setValue(1)
+    ed.inspector.s_pattern.setCurrentIndex(ed.inspector.s_pattern.findData("alternate"))
+    assert window._loaded.sections[0].pattern == "alternate"
+    assert [s.follows for s in ed.tl.shots[1].slots] == [None, 1, 2]
+    ed.inspector.s_pattern.setCurrentIndex(0)
+    assert window._loaded.sections[0].pattern is None

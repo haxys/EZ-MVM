@@ -399,6 +399,13 @@ class Inspector(QStackedWidget):
         self.s_every.setSpecialValueText("default")
         self.s_layout = QComboBox()
         self.s_layout.addItems(self.registry.names("layouts"))
+        self.s_pattern = QComboBox()
+        self.s_pattern.addItem("None: every shot gets new clips", None)
+        self.s_pattern.addItem("Alternate sides: keep the middle playing, swap left, then right...", "alternate")
+        self.s_pattern.setToolTip("For generated shots. With a triptych and 1 beat per cut, the centre clip plays "
+                                  "on while the left and right thirds take turns swapping to a new clip. "
+                                  "Uses panel_drop unless you pick transitions (the panel_* ones swap only "
+                                  "the changing third).")
         self.s_trans = QListWidget()
         self.s_trans.setMaximumHeight(140)
         for name in self.registry.names("transitions"):
@@ -413,6 +420,7 @@ class Inspector(QStackedWidget):
         f.addRow("Tempo (BPM)", self.s_bpm)
         f.addRow("Cut every N beats", self.s_every)
         f.addRow("Layout", self.s_layout)
+        f.addRow("Pattern", self.s_pattern)
         f.addRow("Transitions\n(none = global)", self.s_trans)
         f.addRow("", self.s_color)
         self.s_effects = EffectsEditor(self.registry)
@@ -426,6 +434,7 @@ class Inspector(QStackedWidget):
         self.s_bpm.valueChanged.connect(setter("bpm", lambda: self.s_bpm.value() or None))
         self.s_every.valueChanged.connect(setter("every", lambda: self.s_every.value() or None))
         self.s_layout.currentTextChanged.connect(setter("layout", self.s_layout.currentText))
+        self.s_pattern.currentIndexChanged.connect(setter("pattern", self.s_pattern.currentData))
         self.s_trans.itemChanged.connect(setter("transitions", lambda: [
             self.s_trans.item(i).text() for i in range(self.s_trans.count())
             if self.s_trans.item(i).checkState() == Qt.Checked] or None))
@@ -453,6 +462,7 @@ class Inspector(QStackedWidget):
         self.s_bpm.setValue(spec.bpm or 0)
         self.s_every.setValue(spec.every or 0)
         self.s_layout.setCurrentText(spec.layout)
+        self.s_pattern.setCurrentIndex(max(0, self.s_pattern.findData(spec.pattern)) if spec.pattern else 0)
         pool = set(spec.transitions or [])
         for i in range(self.s_trans.count()):
             it = self.s_trans.item(i)

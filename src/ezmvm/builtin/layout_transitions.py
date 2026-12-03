@@ -268,7 +268,72 @@ class SeamShift(ColumnTransition):
         return ";".join(parts) + ";" + self.masked(f"{out}_rf", f"{out}_lf", out, m, f"{out}_m")
 
 
+# ----------------------------------------------------------------------------- per-panel swaps
+class PanelTransition(ColumnTransition):
+    """Swaps only the panels whose clip changes; panels whose slot `follow`s carry on untouched.
+
+    Each changed panel runs FFmpeg's xfade between its old and new content, cropped to the panel, and
+    is laid back over the new shot. When the layout changes (or nothing follows), the whole frame is
+    one panel. Panels on the left of the frame use `left_mode`, on the right `right_mode`, in the
+    middle `mode`, so slides come in from the nearest edge.
+    """
+
+    mode: ClassVar[str] = "fade"
+    left_mode: ClassVar[str | None] = None
+    right_mode: ClassVar[str | None] = None
+
+    def mode_for(self, x: int, w: int, W: int) -> str:
+        mid = x + w / 2
+        if mid < W / 3 and self.left_mode:
+            return self.left_mode
+        if mid > 2 * W / 3 and self.right_mode:
+            return self.right_mode
+        return self.mode
+
+    def composite(self, a, b, out, d, W, H, S, C, fps, ctx):
+        rects = ([(pn.x, pn.y, pn.w, pn.h) for pn in ctx.changed] if ctx.changed is not None
+                 else [(0, 0, W, H)])
+        rects = list(dict.fromkeys(rects))  # mirrored layouts repeat a slot; a rect is one panel
+        if not rects:  # nothing changes: a plain cut
+            return f"[{b}]null[{out}]"
+        n = len(rects)
+        parts = [f"[{a}]split={n}" + "".join(f"[{out}_a{i}]" for i in range(n)),
+                 f"[{b}]split={n + 1}[{out}_base]" + "".join(f"[{out}_b{i}]" for i in range(n))]
+        cur = f"{out}_base"
+        # xfade needs the transition to end a frame before its inputs do.
+        xd = max(1.0 / fps, d - 1.0 / fps)
+        for i, (x, y, w, h) in enumerate(rects):
+            nxt = out if i == n - 1 else f"{out}_o{i}"
+            parts += [f"[{out}_a{i}]crop={w}:{h}:{x}:{y}[{out}_pa{i}]",
+                      f"[{out}_b{i}]crop={w}:{h}:{x}:{y}[{out}_pb{i}]",
+                      f"[{out}_pa{i}][{out}_pb{i}]xfade=transition={self.mode_for(x, w, W)}:"
+                      f"duration={xd:.4f}:offset=0[{out}_x{i}]",
+                      f"[{cur}][{out}_x{i}]overlay=x={x}:y={y}:eof_action=pass[{nxt}]"]
+            cur = nxt
+        return ";".join(parts)
+
+
+# name -> (description, mode, left_mode, right_mode)
+PANEL_MODES = {
+    "panel_drop": ("The new clip drops in from the top over the old one, only in the panels that change.",
+                   "coverdown", None, None),
+    "panel_push": ("The new clip drops in from the top while the old one drops out through the bottom.",
+                   "slidedown", None, None),
+    "panel_slide": ("The new clip slides in over the old one from the nearest side of the frame.",
+                    "coverleft", "coverright", "coverleft"),
+    "panel_shove": ("The new clip slides in from the nearest side, pushing the old one out the other way.",
+                    "slideleft", "slideright", "slideleft"),
+    "panel_pulse": ("The old clip pulses (zooms in) and resolves into the new one.", "zoomin", None, None),
+    "panel_flash": ("The changing panels flash white into the new clip.", "fadewhite", None, None),
+    "panel_fade": ("The changing panels crossfade; the rest keep playing.", "fade", None, None),
+}
+
+
 def register(registry: Registry) -> None:
     for cls in (ColumnsOut, ColumnsIn, CenterExpand, CenterCollapse, ColumnCascade,
                 SplitOpen, SplitClose, SplitSlide, SqueezeIn, SqueezeOut, SeamShift):
         registry.register(cls)
+    for name, (desc, mode, left, right) in PANEL_MODES.items():
+        registry.register(type(f"Panel_{name}", (PanelTransition,), {
+            "name": name, "description": desc, "mode": mode, "left_mode": left, "right_mode": right,
+            "__module__": __name__}))
