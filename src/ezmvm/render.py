@@ -22,7 +22,8 @@ import numpy as np
 
 from .config import Project
 from .media import Cancelled, decode_audio, default_font, filter_script_args, probe, run_ffmpeg
-from .plugins import BeatDetector, Layout, OverlayContext, Registry, TransitionContext, default_registry
+from .effects import audio_segments, frame_filter, make as make_effect, setpts_expr, shot_context
+from .plugins import BeatDetector, Layout, OverlayContext, Registry, TimeMap, TransitionContext, default_registry
 from .timeline import Timeline, TimelineShot, build_timeline
 
 log = logging.getLogger(__name__)
@@ -112,6 +113,7 @@ class ClipSound:
     volume: float
     fade_in: float     # matches the incoming transition
     fade_out: float    # matches the outgoing transition
+    time_map: TimeMap | None = None  # speed ramp: the sound follows it (pitch kept)
 
 
 def clip_sounds(tl: Timeline) -> list[ClipSound]:
@@ -128,7 +130,7 @@ def clip_sounds(tl: Timeline) -> list[ClipSound]:
                 continue
             out.append(ClipSound(slot.clip, shot.start, slot.start, length, slot.rate or 1.0, slot.volume,
                                  min(max(prev, MIN_FADE), length / 2),
-                                 min(max(shot.transition_duration, MIN_FADE), length / 2)))
+                                 min(max(shot.transition_duration, MIN_FADE), length / 2), slot.time_map))
     return out
 
 
@@ -169,12 +171,20 @@ def audio_graph(p: Project, tl: Timeline, inputs: list[list[str]], graph: list[s
     labels = []
     for n, s in enumerate(sounds):
         idx = len(inputs)
-        inputs.append(["-ss", f"{s.start:.3f}", "-t", f"{s.rate * s.length + 0.1:.3f}", "-i", str(s.path)])
-        # atempo keeps pitch while matching the footage's beat-sync speed (at most a few percent).
-        tempo = f",atempo={s.rate:.5f}" if abs(s.rate - 1.0) > 1e-4 else ""
         label = f"{out}_c{n}"
+        if s.time_map is not None:
+            # Speed ramp: each part of the sound is stretched like the footage, so an impact lands on the beat.
+            inputs.append(["-ss", f"{s.time_map.start:.3f}", "-t", f"{s.time_map.span(s.length) + 0.1:.3f}",
+                           "-i", str(s.path)])
+            graph.append(audio_segments(s.time_map, s.length, f"{idx}:a", f"{label}_r", AUDIO_FMT))
+            head = f"[{label}_r]"
+        else:
+            inputs.append(["-ss", f"{s.start:.3f}", "-t", f"{s.rate * s.length + 0.1:.3f}", "-i", str(s.path)])
+            # atempo keeps pitch while matching the footage's beat-sync speed (at most a few percent).
+            tempo = f",atempo={s.rate:.5f}" if abs(s.rate - 1.0) > 1e-4 else ""
+            head = f"[{idx}:a]{AUDIO_FMT},asetpts=PTS-STARTPTS{tempo},"
         graph.append(
-            f"[{idx}:a]{AUDIO_FMT},asetpts=PTS-STARTPTS{tempo},apad,atrim=duration={s.length:.3f},"
+            f"{head}apad,atrim=duration={s.length:.3f},"
             f"afade=t=in:d={s.fade_in:.3f}:curve=qsin,"
             f"afade=t=out:st={s.length - s.fade_out:.3f}:d={s.fade_out:.3f}:curve=qsin,"
             f"volume={s.volume:.3f},adelay=delays={round(s.at * 1000)}:all=1[{label}]")
@@ -251,6 +261,10 @@ class Renderer:
         tl = self.timeline()
         bpms = ", ".join(f"{s.name} {s.bpm:.0f}" for s in tl.sections if s.bpm) or "no beat"
         log.info("%d sections (BPM: %s), %d shots", len(tl.sections), bpms, len(tl.shots))
+        slow = sum(1 for sh in tl.shots if any(sl.time_map and sl.time_map.smooth == "motion" for sl in sh.slots))
+        if slow and not self.animatic:
+            log.warning("%d shot(s) use motion-smoothed slow motion: expect this render to take noticeably longer",
+                        slow)
         self._report("analyse", 1)
         self._check()
 
@@ -304,12 +318,13 @@ class Renderer:
                     done[i] = f
                     self._report("shots", sum(done) / total)
 
-            return self._compose_shot(i, tl.shots[i], work, prog)
+            ctx = shot_context(self.p, tl, i, self.fmt.width, self.fmt.height, self.fmt.fps, self.animatic)
+            return self._compose_shot(i, tl.shots[i], work, prog, ctx)
 
         with ThreadPoolExecutor(self.workers) as pool:
             return list(pool.map(one, range(total)))
 
-    def _compose_shot(self, i: int, shot: TimelineShot, work: Path, prog) -> Path:
+    def _compose_shot(self, i: int, shot: TimelineShot, work: Path, prog, ctx=None) -> Path:
         """Render one shot at exact length: every layout panel filled with footage or a placeholder."""
         f = self.fmt
         length = shot.length
@@ -326,11 +341,23 @@ class Renderer:
             if not mine:
                 continue
             if slot.clip is not None:
-                rate = slot.rate or 1.0
-                inputs += ["-ss", f"{slot.start:.3f}", "-t", f"{rate * length + 0.5:.3f}", "-i", str(slot.clip)]
-                # Beat sync may speed footage up or slow it down a little (rate 1.05 = 5% faster).
-                speed = f"setpts=(PTS-STARTPTS)/{rate:.5f}," if abs(rate - 1.0) > 1e-4 else ""
-                src = (f"[{n_inputs}:v]{speed}fps={f.fps},tpad=stop_mode=clone:stop_duration={length:.3f},"
+                tm = slot.time_map
+                if tm is not None:
+                    # Speed ramp: fast, then slow from the landing beat. Smoothing slow motion is costly, so
+                    # it runs after scaling down to the largest panel this footage fills.
+                    inputs += ["-ss", f"{tm.start:.3f}", "-t", f"{tm.span(length) + 0.5:.3f}", "-i", str(slot.clip)]
+                    big = max(mine, key=lambda pn: pn.w * pn.h)
+                    smooth = tm.smooth != "none" and not self.animatic  # previews stay fast
+                    pre = f"{fit_filter(big.w, big.h, f.fit)}," if smooth else ""
+                    speed = f"setpts='{setpts_expr(tm)}',{pre}"
+                    rate_filter = frame_filter(tm, f.fps) if smooth else f"fps={f.fps}"
+                else:
+                    rate = slot.rate or 1.0
+                    inputs += ["-ss", f"{slot.start:.3f}", "-t", f"{rate * length + 0.5:.3f}", "-i", str(slot.clip)]
+                    # Beat sync may speed footage up or slow it down a little (rate 1.05 = 5% faster).
+                    speed = f"setpts=(PTS-STARTPTS)/{rate:.5f}," if abs(rate - 1.0) > 1e-4 else ""
+                    rate_filter = f"fps={f.fps}"
+                src = (f"[{n_inputs}:v]{speed}{rate_filter},tpad=stop_mode=clone:stop_duration={length:.3f},"
                        f"trim=duration={length:.3f},setpts=PTS-STARTPTS")
                 n_inputs += 1
                 names = [f"c{j}_{k}" for k in range(len(mine))]
@@ -357,6 +384,12 @@ class Renderer:
         for n, (lbl, x, y) in enumerate(labels):
             graph.append(f"[{cur}][{lbl}]overlay=x={x}:y={y}:eof_action=pass[o{n}]")
             cur = f"o{n}"
+        if ctx is not None:
+            for n, spec in enumerate(shot.effects):
+                frag = make_effect(spec, self.reg).filter(ctx, cur, f"fx{n}")
+                if frag:
+                    graph.append(frag)
+                    cur = f"fx{n}"
         graph.append(f"[{cur}]trim=duration={length:.3f},setpts=PTS-STARTPTS,format=yuv420p[v]")
 
         script = work / f"shot_{i:04d}.txt"

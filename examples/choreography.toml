@@ -70,6 +70,12 @@ layout = "single"
   layout = "triptych_mirror"
   slots = [{ label = "lead singer" }, { label = "crowd", clip = "clips/crowd.mp4", start = 12.5 }]
 
+  # Fast into the middle beat, slow motion after it (lands the clip's marked visual beat on that beat).
+  [[sections.shots]]
+  beats = 4
+  slots = [{ label = "big jump" }]
+  effects = [{ type = "speed_ramp", fast = 2.0, slow = 0.4, smooth = "blend" }]
+
 [[sections]]
 name = "Chorus"
 start = 62.6
@@ -78,3 +84,4 @@ every = 2
 layout = "triptych_mirror"
 transitions = ["cut", "cut", "wipeleft"]
 color = "#d8553b"
+effects = [{ type = "pulse", on = "major" }]  # the picture "jumps" on the first beat of every bar

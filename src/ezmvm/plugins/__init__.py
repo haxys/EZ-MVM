@@ -7,7 +7,7 @@ Third-party packages add plugins by declaring an entry point in their pyproject.
     my_pack = "my_package:register"        # or a function(registry) that registers several
 
 Groups: ezmvm.transitions, ezmvm.beat_detectors, ezmvm.sequencers, ezmvm.overlays, ezmvm.layouts,
-ezmvm.scene_detectors, ezmvm.visual_beat_detectors.
+ezmvm.scene_detectors, ezmvm.visual_beat_detectors, ezmvm.effects.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import logging
 from importlib.metadata import entry_points
 from typing import Any
 
-from .base import (BeatDetector, Layout, Overlay, OverlayContext, Panel, Plugin, SceneDetector, Sequencer, Shot,
+from .base import (BeatDetector, Effect, EffectContext, Layout, Param, Segment, TimeMap, Overlay, OverlayContext, Panel, Plugin, SceneDetector, Sequencer, Shot,
                    SourceClip, Transition, TransitionContext, VisualBeatDetector, pick_peaks)
 
 log = logging.getLogger(__name__)
@@ -30,6 +30,7 @@ GROUPS: dict[str, type[Plugin]] = {
     "layouts": Layout,
     "scene_detectors": SceneDetector,
     "visual_beat_detectors": VisualBeatDetector,
+    "effects": Effect,
 }
 
 
@@ -94,4 +95,4 @@ def default_registry() -> Registry:
 
 __all__ = ["Registry", "default_registry", "PluginError", "GROUPS", "Plugin", "Transition", "BeatDetector",
            "Sequencer", "SceneDetector", "Overlay", "OverlayContext", "Shot", "SourceClip", "Layout", "Panel", "TransitionContext",
-           "VisualBeatDetector", "pick_peaks"]
+           "VisualBeatDetector", "pick_peaks", "Effect", "EffectContext", "Param", "Segment", "TimeMap"]

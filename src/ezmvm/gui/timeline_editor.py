@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 
 from ezmvm import edit
 from ezmvm.config import Project
+from ezmvm.gui.effects_editor import EffectsEditor
 from ezmvm.media import decode_audio, probe, thumbnail
 from ezmvm.plugins import Registry
 from ezmvm.render import ANALYSIS_SR, audio_window, clip_sounds, preview_mix
@@ -292,6 +293,11 @@ class TimelineCanvas(QWidget):
             p.drawRect(r.adjusted(1, 1, -1, -1))
             if r.width() > 40:
                 self._layout_icon(p, shot.layout, QRectF(r.left() + 5, r.top() + 5, 32, 18))
+            if r.width() > 48 and shot.effects:
+                fx = QRectF(r.right() - 40, r.top() + 4, 18, 16)  # this shot has effects
+                p.fillRect(fx, QColor(0, 0, 0, 150))
+                p.setPen(Qt.white)
+                p.drawText(fx, Qt.AlignCenter, "fx")
             if r.width() > 24 and any(s.audio and s.clip for s in shot.slots):
                 badge = QRectF(r.right() - 20, r.top() + 4, 16, 16)  # this shot plays clip sound
                 p.fillRect(badge, QColor(0, 0, 0, 150))
@@ -409,6 +415,8 @@ class Inspector(QStackedWidget):
         f.addRow("Layout", self.s_layout)
         f.addRow("Transitions\n(none = global)", self.s_trans)
         f.addRow("", self.s_color)
+        self.s_effects = EffectsEditor(self.registry)
+        f.addRow("Effects\n(every shot)", self.s_effects)
         f.addRow(self.s_info)
 
         def setter(attr, getter):
@@ -422,6 +430,7 @@ class Inspector(QStackedWidget):
             self.s_trans.item(i).text() for i in range(self.s_trans.count())
             if self.s_trans.item(i).checkState() == Qt.Checked] or None))
         self.s_color.clicked.connect(self._pick_color)
+        self.s_effects.edited.connect(setter("effects", lambda: self.s_effects.specs() or None))
         return w
 
     def _pick_color(self) -> None:
@@ -448,6 +457,7 @@ class Inspector(QStackedWidget):
         for i in range(self.s_trans.count()):
             it = self.s_trans.item(i)
             it.setCheckState(Qt.Checked if it.text() in pool else Qt.Unchecked)
+        self.s_effects.set_specs(spec.effects or [])
         pinned = len(spec.shots)
         detected = f"{sec.bpm:.1f} BPM" if sec.bpm else "no beat found"
         self.s_info.setText(f"{_fmt_time(sec.start)} to {_fmt_time(sec.end)}, {len(sec.beats)} beats "
@@ -477,6 +487,16 @@ class Inspector(QStackedWidget):
         f.addRow("Transition out", self.h_trans)
         f.addRow("Transition length", self.h_dur)
         lay.addLayout(f)
+        fx = QGroupBox("Effects")
+        fx_lay = QVBoxLayout(fx)
+        self.h_fx_note = QLabel()
+        self.h_fx_note.setWordWrap(True)
+        self.h_effects = EffectsEditor(self.registry)
+        self.h_fx_reset = QPushButton("Use the section's effects")
+        fx_lay.addWidget(self.h_fx_note)
+        fx_lay.addWidget(self.h_effects)
+        fx_lay.addWidget(self.h_fx_reset)
+        lay.addWidget(fx)
         self.h_slots = QVBoxLayout()
         lay.addLayout(self.h_slots)
         self.h_unpin = QPushButton("Unpin (let the section generate this shot again)")
@@ -490,6 +510,8 @@ class Inspector(QStackedWidget):
         self.h_dur.valueChanged.connect(
             lambda v: self._emit_shot(lambda s: setattr(s, "transition_duration", v or None)))
         self.h_unpin.clicked.connect(self._unpin)
+        self.h_effects.edited.connect(lambda: self._emit_shot(lambda s: setattr(s, "effects", self.h_effects.specs())))
+        self.h_fx_reset.clicked.connect(lambda: self._emit_shot(lambda s: setattr(s, "effects", None)))
         return w
 
     def _emit_shot(self, fn: Callable) -> None:
@@ -532,6 +554,11 @@ class Inspector(QStackedWidget):
         self.h_trans.setCurrentIndex(max(0, self.h_trans.findData(explicit_trans)) if explicit_trans else 0)
         self.h_dur.setValue((spec_shot.transition_duration or 0) if spec_shot else 0)
         self.h_unpin.setEnabled(shot.spec_index is not None)
+        own = spec_shot is not None and spec_shot.effects is not None
+        self.h_effects.set_specs(shot.effects)
+        self.h_fx_reset.setEnabled(own)
+        self.h_fx_note.setText("" if own else "Same as the section. Changing them here sets them for this shot only.")
+        self.h_fx_note.setVisible(not own)
 
         while self.h_slots.count():
             item = self.h_slots.takeAt(0)
@@ -568,7 +595,12 @@ class Inspector(QStackedWidget):
                             f"beat; plays from {resolved.start:.2f}s")
                     if abs(resolved.rate - 1.0) > 1e-3:
                         text += f" at {resolved.rate * 100:.0f}% speed"
-                    g.addRow("", QLabel(text))
+                    if resolved.time_map is None:
+                        g.addRow("", QLabel(text))
+            if resolved is not None and resolved.time_map is not None:
+                tm = resolved.time_map
+                g.addRow("", QLabel(f"Speed ramp: {tm.segments[0].speed:g}x, then {tm.segments[-1].speed:g}x from "
+                                    f"{tm.landing:.2f}s into the shot (clip moment {tm.source_at(tm.landing):.2f}s)"))
             sound = QCheckBox("Play the clip's own sound with the music")
             sound.setToolTip("Mix this clip's audio over the song for this shot. It follows beat-sync speed "
                              "changes (pitch kept) and fades with the transitions.")

@@ -16,9 +16,9 @@ from typing import Sequence
 
 import numpy as np
 
-from .config import Project, SectionSpec, ShotSpec, SlotSpec
+from .config import EffectSpec, Project, SectionSpec, ShotSpec, SlotSpec
 from .media import probe
-from .plugins import Layout, Registry, SourceClip
+from .plugins import Layout, Registry, SourceClip, TimeMap
 
 # Distinct, readable section colors (used when a section doesn't set one).
 SECTION_COLORS = ["#3b6fd8", "#d8553b", "#2f9e6a", "#9b4fd1", "#d1a12f", "#2a9fb0", "#c8487e", "#6b7a2a"]
@@ -37,6 +37,7 @@ class Slot:
     beat_hits: int = 0         # visual beats landing on a music beat
     audio: bool = False        # mix the clip's own sound with the music
     volume: float = 1.0
+    time_map: TimeMap | None = None  # set by a retiming effect (speed ramp); overrides `rate`
 
 
 @dataclass
@@ -50,6 +51,7 @@ class TimelineShot:
     transition_duration: float = 0.0
     label: str = ""
     spec_index: int | None = None  # index in its section's explicit `shots`, None if generated
+    effects: list[EffectSpec] = field(default_factory=list)
 
     @property
     def length(self) -> float:
@@ -174,6 +176,7 @@ class _Draft:
     transition_duration: float | None
     label: str
     spec_index: int | None = None
+    effects: list[EffectSpec] = field(default_factory=list)
 
 
 def _beats_after(beats: np.ndarray, t: float) -> np.ndarray:
@@ -200,8 +203,9 @@ def _plan_section(i: int, spec: SectionSpec, sec: TimelineSection, project: Proj
         end = float(ahead[count - 1]) if count <= len(ahead) else sec.end
         if sec.end - end < min_shot:  # don't leave a sliver at the end of the section
             end = sec.end
+        effects = shot.effects if shot.effects is not None else (spec.effects or [])
         drafts.append(_Draft(pos, end, i, shot.layout or spec.layout, shot.slots, shot.transition,
-                             shot.transition_duration, shot.label or f"{spec.name} {n + 1}", n))
+                             shot.transition_duration, shot.label or f"{spec.name} {n + 1}", n, list(effects)))
         pos = end
 
     if pos < sec.end - 1e-6:
@@ -209,7 +213,8 @@ def _plan_section(i: int, spec: SectionSpec, sec: TimelineSection, project: Proj
         offset = project.beats.offset if not drafts and i == 0 else 0
         cuts = choose_cuts(ahead[every - 1:], pos, sec.end, every, offset, min_shot)
         for a, b in zip(cuts, cuts[1:]):
-            drafts.append(_Draft(a, b, i, spec.layout, [], None, None, f"{spec.name} {len(drafts) + 1}"))
+            drafts.append(_Draft(a, b, i, spec.layout, [], None, None, f"{spec.name} {len(drafts) + 1}",
+                                 None, list(spec.effects or [])))
     return drafts
 
 
@@ -287,12 +292,17 @@ def build_timeline(project: Project, detected: np.ndarray, duration: float, regi
                 limit = 0.5 * min(d.end - d.start, drafts[k + 1].end - drafts[k + 1].start)
                 dur = round(min(want, limit), 3)
         registry.get("layouts", d.layout)  # fail early on typos
-        shots.append(TimelineShot(d.start, d.end, d.section, d.layout, [], name, dur, d.label, d.spec_index))
+        for e in d.effects:
+            registry.get("effects", e.type)  # fail early on typos
+        shots.append(TimelineShot(d.start, d.end, d.section, d.layout, [], name, dur, d.label, d.spec_index,
+                                  list(d.effects)))
 
     _fill_slots(project, drafts, shots, sections, registry, footage)
     tl = Timeline(duration, sections, shots)
     from .clipsync import sync_timeline
     sync_timeline(project, tl)
+    from .effects import apply_time_effects
+    apply_time_effects(project, tl, registry)  # after sync: a speed ramp sets its own in-point
     return tl
 
 
@@ -357,7 +367,10 @@ def _slot_text(s: Slot) -> str:
     text = f"{s.clip.name}@{s.start:.2f}"
     if s.beat_hits:
         text += f" ♪{s.beat_hits}"
-    if abs(s.rate - 1.0) > 1e-3:
+    if s.time_map is not None:
+        from .effects import describe_map
+        text += f" {describe_map(s.time_map)}"
+    elif abs(s.rate - 1.0) > 1e-3:
         text += f" x{s.rate:.2f}"
     if s.audio:
         text += f" +sound {s.volume * 100:.0f}%"
@@ -373,5 +386,6 @@ def describe(tl: Timeline) -> str:
         for shot in (s for s in tl.shots if s.section == si):
             content = " | ".join(_slot_text(s) for s in shot.slots)
             trans = f"-> {shot.transition} {shot.transition_duration:.2f}s" if shot.transition else ""
-            lines.append(f"   {shot.start:7.2f}s  {shot.end - shot.start:5.2f}s  {shot.layout:<16} {content}  {trans}")
+            fx = f"  fx: {', '.join(e.type for e in shot.effects)}" if shot.effects else ""
+            lines.append(f"   {shot.start:7.2f}s  {shot.end - shot.start:5.2f}s  {shot.layout:<16} {content}  {trans}{fx}")
     return "\n".join(lines)

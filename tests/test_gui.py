@@ -165,3 +165,36 @@ def test_clip_sound_toggle_and_preview(window, media, tmp_path):
     ed.select_shot(1)
     labels = [lb.text() for lb in ed.inspector.findChildren(QtWidgets.QLabel)]
     assert "This clip has no sound." in labels
+
+
+def test_shot_and_section_effects(window, media, tmp_path):
+    ed = window.timeline
+    ed.assign_clips(0, 0, [str(media / "bounce.mp4")])
+    ed.select_shot(0)
+    fx = ed.inspector.h_effects
+    assert set(fx.boxes) >= {"speed_ramp", "pulse"} and not fx.specs()
+    fx.boxes["speed_ramp"].setChecked(True)
+    shot = window._loaded.sections[0].shots[0]
+    assert [e.type for e in shot.effects] == ["speed_ramp"] and shot.effects[0].options == {}
+    assert ed.tl.shots[0].slots[0].time_map is not None
+
+    fx = ed.inspector.h_effects  # the page is rebuilt after each edit
+    _, smooth = fx.controls["speed_ramp"]["smooth"]
+    smooth.setCurrentIndex(smooth.findData("motion"))
+    assert window._loaded.sections[0].shots[0].effects[0].options == {"smooth": "motion"}
+    assert "slower" in ed.inspector.h_effects.warning.text()
+
+    # Section effects apply to every shot that doesn't set its own.
+    ed.select_section(0)
+    ed.inspector.s_effects.boxes["pulse"].setChecked(True)
+    assert [e.type for e in window._loaded.sections[0].effects] == ["pulse"]
+    assert [e.type for e in ed.tl.shots[0].effects] == ["speed_ramp"]
+    assert [e.type for e in ed.tl.shots[1].effects] == ["pulse"]
+    ed.select_shot(0)
+    ed.inspector.h_fx_reset.click()
+    assert window._loaded.sections[0].shots[0].effects is None
+    assert [e.type for e in ed.tl.shots[0].effects] == ["pulse"]
+
+    out = tmp_path / "fx.toml"
+    window.project_from_widgets().save(out)
+    assert Project.load(out).sections[0].effects[0].type == "pulse"

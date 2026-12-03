@@ -106,6 +106,14 @@ class SlotSpec:
 
 
 @dataclass
+class EffectSpec:
+    """A shot effect plugin and its options, e.g. {type = "pulse", on = "major"}."""
+
+    type: str
+    options: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
 class ShotSpec:
     beats: int | None = None   # length in beats of the section's grid (default: the section's `every`)
     layout: str | None = None  # default: the section's layout
@@ -113,6 +121,7 @@ class ShotSpec:
     transition: str | None = None           # transition into the next shot
     transition_duration: float | None = None
     label: str | None = None
+    effects: list[EffectSpec] | None = None  # None: the section's effects; [] for none
 
 
 @dataclass
@@ -129,6 +138,7 @@ class SectionSpec:
     layout: str = "single"
     transitions: list[str] | None = None    # pool for this section (default: transitions.pool)
     shots: list[ShotSpec] = field(default_factory=list)  # explicit shots; the rest are generated
+    effects: list[EffectSpec] | None = None  # effects for every shot that doesn't set its own
 
 
 @dataclass
@@ -188,15 +198,26 @@ class Project:
                 raise ValueError(f"Unknown setting(s) in [{dc.__name__}]: {', '.join(sorted(unknown))}")
             return dc(**raw)
 
+        def build_effects(raw):
+            if raw is None:
+                return None
+            out = []
+            for e in raw:
+                e = dict(e)
+                if "type" not in e:
+                    raise ValueError("Every effect needs a 'type', e.g. { type = \"pulse\" }")
+                out.append(EffectSpec(type=e.pop("type"), options=e))
+            return out
+
         def build_shot(raw):
             raw = dict(raw)
             slots = [build(SlotSpec, sl) for sl in raw.pop("slots", [])]
-            return build(ShotSpec, {**raw, "slots": slots})
+            return build(ShotSpec, {**raw, "slots": slots, "effects": build_effects(raw.pop("effects", None))})
 
         def build_section(raw):
             raw = dict(raw)
             shots = [build_shot(sh) for sh in raw.pop("shots", [])]
-            return build(SectionSpec, {**raw, "shots": shots})
+            return build(SectionSpec, {**raw, "shots": shots, "effects": build_effects(raw.pop("effects", None))})
 
         overlays = []
         for raw in data.get("overlays", []):
@@ -230,7 +251,7 @@ class Project:
                 out = {}
                 for k, x in v.items():
                     x = prune(x)
-                    if x is None or x == {} or (x == [] and k not in ("pool", "layout_change")):
+                    if x is None or x == {} or (x == [] and k not in ("pool", "layout_change", "effects")):
                         continue
                     out[k] = x
                 return out
@@ -238,8 +259,15 @@ class Project:
                 return [prune(x) for x in v]
             return v
 
+        def flat_effects(d):
+            if isinstance(d.get("effects"), list):  # {type, options = {...}} -> {type, ...options}
+                d["effects"] = [{"type": e["type"], **e.get("options", {})} for e in d["effects"]]
+            for sh in d.get("shots", []):
+                flat_effects(sh)
+            return d
+
         def clean(obj):
-            return prune(asdict(obj))
+            return flat_effects(prune(asdict(obj)))
 
         out: dict[str, Any] = {
             "audio": clean(self.audio),
@@ -374,11 +402,17 @@ end = 60.0
 #   slots = [{ label = "tiktok A" }, { label = "tiktok B" }, { label = "tiktok C" }]
 #   transition = "fadewhite"
 #
+#   [[sections.shots]]
+#   beats = 4
+#   slots = [{ clip = "clips/jump.mp4" }]
+#   effects = [{ type = "speed_ramp", fast = 2.0, slow = 0.4 }]  # fast into a beat, slow-mo after
+#
 # [[sections]]
 # name = "Chorus"
 # start = 32.0
 # every = 2
 # layout = "triptych_mirror"
+# effects = [{ type = "pulse", on = "major" }]  # frame "jumps" with the beat
 
 # Optional extras, uncomment to use:
 # [intro]
