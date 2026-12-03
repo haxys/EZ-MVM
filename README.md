@@ -96,12 +96,20 @@ every shot (with a small icon of its layout) and the transitions between them. Y
 - click a shot to change its length in beats, layout, outgoing transition, and what goes in each slot
   (a label, or a clip and its in-point). Editing a generated shot **pins** it: it becomes explicit
   and stops following the section's rules. Pinned shots are drawn solid, generated ones dashed;
+- right-click a shot to **split** it at the downbeat (first beat of a bar, per `clip_sync.beats_per_bar`)
+  nearest the click, or at the nearest beat when the shot holds no downbeat (a one-bar shot). The second
+  half carries on the same footage across a plain cut until you give it other clips. The same menu
+  **removes** a clip from the slot under the cursor (or from every slot of the shot), so it goes back to
+  a placeholder in the animatic and sequencer footage in the render;
 - play the song (**Space**) with a moving playhead, and **tap tempo** (**T**, four or more taps on the
   beat) to set the current section's BPM and phase by ear;
 - undo/redo every edit (**Ctrl+Z** / **Ctrl+Y**). **Preview animatic** renders what you see.
 
 **Clip bin.** Below the timeline, the bin shows every clip with a thumbnail, its length, orientation
 (vertical, horizontal, square; phone rotation metadata is respected) and how often it's used.
+- With a shot selected, clips too short to fill it (shot plus outgoing transition, or what a speed ramp
+  plays) are dimmed and listed last; click a panel of the shot to check against that slot. The shape
+  menu shows only vertical, square (within 5% of 1:1) or horizontal clips.
 - Drag a clip from the bin, or files straight from Explorer/Finder, onto a slot of a shot. Dropping
   several clips fills that slot and the ones after it. Dropped files are added to the clip list.
 - **Fill empty slots** writes the footage the sequencer would choose into every slot that has no clip

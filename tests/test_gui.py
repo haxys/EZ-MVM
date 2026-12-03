@@ -227,3 +227,68 @@ def test_section_pattern_setting(window):
     assert [s.follows for s in ed.tl.shots[1].slots] == [None, 1, 2]
     ed.inspector.s_pattern.setCurrentIndex(0)
     assert window._loaded.sections[0].pattern is None
+
+
+def _menu_actions(ed, _monkeypatch, lane, t):
+    """The context menu's actions for a right-click at time t, without showing it."""
+    return {a.text(): a for a in ed.context_menu(lane, t).actions() if a.text()}
+
+
+def test_split_shot_from_context_menu(window, monkeypatch):
+    ed = window.timeline
+    window._loaded.sections[0].every = 8  # 4 s shots, bar starts at 0, 2, 4, 6
+    ed.refresh()
+    acts = _menu_actions(ed, monkeypatch, "shots", 1.4)
+    assert "Split shot at downbeat 0:02" in acts
+    acts["Split shot at downbeat 0:02"].trigger()
+    assert [(s.start, s.end) for s in ed.tl.shots[:2]] == [(0.0, 2.0), (2.0, 4.0)]
+    assert ed.canvas.selected_shot == 1
+    ed.undo()
+    assert ed.tl.shots[0].end == 4.0
+    # One-bar shots: no downbeat inside, so the nearest beat, and the status line says so.
+    window._loaded.sections[0].every = 4
+    ed.refresh()
+    ed.split_shot(1, 2.6)
+    assert ed.tl.shots[1].end == 2.5 and "nearest beat" in ed.status.text()
+
+
+def test_remove_clip_from_slot(window, media, monkeypatch):
+    ed = window.timeline
+    ed.select_shot(0)
+    ed.inspector.h_layout.setCurrentText("triptych")
+    ed.assign_clips(0, 0, [str(media / "tall.mp4"), str(media / "a.mp4")])
+    from ezmvm.gui.timeline_editor import LANE_Y
+    shot = ed.tl.shots[0]
+    ed.canvas.context_slot = (0, 1)  # right-clicked the centre panel: its clip comes first
+    acts = _menu_actions(ed, monkeypatch, "shots", shot.start + 0.1)
+    texts = [t for t in acts if t.startswith("Remove")]
+    assert texts == ["Remove a.mp4 from 'center'", "Remove tall.mp4 from 'left'", "Remove all clips from this shot"]
+    acts["Remove a.mp4 from 'center'"].trigger()
+    assert ed.tl.shots[0].slots[1].clip is None and ed.tl.shots[0].slots[0].clip.name == "tall.mp4"
+    ed.clear_slot(0, None)
+    assert all(s.clip is None for s in ed.tl.shots[0].slots)
+    assert "Remove clip (none assigned)" in _menu_actions(ed, monkeypatch, "shots", 0.1)
+
+
+def test_clip_bin_fit_and_shape_filter(window, media):
+    ed = window.timeline
+    # b.mp4 is 3 s and square, a.mp4 5 s and horizontal, tall.mp4 5 s and vertical.
+    window.add_clip_paths([str(media / "b.mp4"), str(media / "a.mp4"), str(media / "tall.mp4")])
+    window._loaded.sections[0].every = 8  # 4 s shots (+ transition): b.mp4 is too short
+    ed.refresh()
+
+    def names():
+        return [ed.bin.item(i).data(0x0100).rsplit("/", 1)[-1] for i in range(ed.bin.count())]
+
+    def dimmed():
+        return [ed.bin.item(i).data(0x0101) is True for i in range(ed.bin.count())]
+
+    assert names() == ["b.mp4", "a.mp4", "tall.mp4"] and not any(dimmed())  # nothing selected
+    ed.select_shot(0)
+    assert names() == ["a.mp4", "tall.mp4", "b.mp4"] and dimmed() == [False, False, True]
+    for value, expect in (("vertical", ["tall.mp4"]), ("square", ["b.mp4"]), ("horizontal", ["a.mp4"])):
+        ed.shape_filter.setCurrentIndex(ed.shape_filter.findData(value))
+        assert names() == expect
+    ed.shape_filter.setCurrentIndex(0)
+    ed.select_section(0)
+    assert names() == ["b.mp4", "a.mp4", "tall.mp4"]

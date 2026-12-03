@@ -74,7 +74,9 @@ class TimelineCanvas(QWidget):
         self.pps = 40.0  # pixels per second
         self.playhead = 0.0
         self.selected_shot: int | None = None
+        self.selected_slot: int | None = None     # the panel clicked in the selected shot
         self.selected_section: int | None = None
+        self.context_slot: tuple[int, int] | None = None  # (shot, slot) under the last right-click
         self.message = "Choose a song on the first tab to start."
         self._drag: int | None = None
         self.thumbs: dict[str, QPixmap] = {}   # clip path -> thumbnail, filled by the editor
@@ -336,6 +338,7 @@ class TimelineCanvas(QWidget):
         pos = e.position()
         lane, t = self.lane_at(pos.y()), self.t(pos.x())
         if e.button() == Qt.RightButton:
+            self.context_slot = self.slot_at(pos.x(), pos.y())
             self.context_requested.emit(lane, t, e.globalPosition().toPoint())
             return
         if lane == "sections":
@@ -345,6 +348,8 @@ class TimelineCanvas(QWidget):
                 return
             self.section_selected.emit(edit.section_at(self.tl, t))
         elif lane == "shots":
+            hit = self.slot_at(pos.x(), pos.y())
+            self.selected_slot = hit[1] if hit else None
             self.shot_selected.emit(edit.shot_at(self.tl, t))
         else:
             self.seek.emit(t)
@@ -712,20 +717,46 @@ class ClipBin(QListWidget):
         data.setUrls([QUrl.fromLocalFile(it.data(Qt.UserRole)) for it in items])
         return data
 
-    def populate(self, entries: list[tuple[str, str, int]], thumbs: dict[str, QPixmap]) -> None:
-        """entries: (absolute path, info text, times used)."""
+    def populate(self, entries: list[BinEntry], thumbs: dict[str, QPixmap], need: float | None = None,
+                 shape: str = "all") -> None:
+        """Show the clips of one shape ("all", "vertical", "square", "horizontal").
+
+        With `need` (seconds of footage the selected shot or slot needs), clips too short for it are
+        dimmed and listed after the ones that fit; otherwise the order is the project's.
+        """
+        from pathlib import Path as _P
         selected = {it.data(Qt.UserRole) for it in self.selectedItems()}
         self.clear()
-        for path, info, used in entries:
-            from pathlib import Path as _P
-            name = _P(path).name
-            item = QListWidgetItem(f"{name}\n{info}" + (f" · used {used}×" if used else ""))
-            item.setData(Qt.UserRole, path)
-            item.setToolTip(path)
-            if path in thumbs:
-                item.setIcon(QIcon(thumbs[path]))
+        shown = [e for e in entries if shape == "all" or e.shape == shape]
+        short = {e.path for e in shown if need is not None and e.usable is not None and e.usable < need - 0.01}
+        dim = self.palette().text().color()
+        dim.setAlpha(110)
+        for e in sorted(shown, key=lambda e: e.path in short):  # stable: fits first, in project order
+            item = QListWidgetItem(f"{_P(e.path).name}\n{e.info}" + (f" · used {e.used}×" if e.used else ""))
+            item.setData(Qt.UserRole, e.path)
+            item.setToolTip(e.path)
+            if e.path in thumbs:
+                item.setIcon(QIcon(thumbs[e.path]))
+            if e.path in short:
+                item.setForeground(dim)
+                item.setData(Qt.UserRole + 1, True)
+                if e.path in thumbs:  # a faded thumbnail too
+                    item.setIcon(QIcon(QIcon(thumbs[e.path]).pixmap(self.iconSize(), QIcon.Disabled)))
+                item.setToolTip(f"{e.path}\nToo short: {e.usable:.1f}s usable, this needs {need:.1f}s")
             self.addItem(item)
-            item.setSelected(path in selected)
+            item.setSelected(e.path in selected)
+
+
+@dataclass
+class BinEntry:
+    path: str            # absolute
+    info: str            # second line of the label
+    used: int = 0        # times used on the timeline
+    usable: float | None = None  # seconds between the clip's trim points (None: unknown)
+    shape: str | None = None     # "vertical" / "square" / "horizontal" as displayed (None: unreadable)
+
+
+SHAPE_FILTERS = [("All clips", "all"), ("Vertical", "vertical"), ("Square", "square"), ("Horizontal", "horizontal")]
 
 
 class TimelineEditor(QWidget):
@@ -793,7 +824,12 @@ class TimelineEditor(QWidget):
                         "widescreen clips to wide ones. This pins every shot.")
         self.footage_box = QCheckBox("Show footage")
         self.footage_box.setToolTip("Show the clips the final render would use, here and in the animatic")
-        for wdg in (add_clips, rm_clips, fill, self.footage_box):
+        self.shape_filter = QComboBox()
+        for text, value in SHAPE_FILTERS:
+            self.shape_filter.addItem(text, value)
+        self.shape_filter.setToolTip("Show only clips of one shape (as displayed). Square means within 5% of 1:1; "
+                                     "vertical is taller than that, horizontal wider.")
+        for wdg in (self.shape_filter, add_clips, rm_clips, fill, self.footage_box):
             bin_bar.addWidget(wdg)
         tl_lay.addLayout(bin_bar)
         self.bin = ClipBin()
@@ -803,6 +839,8 @@ class TimelineEditor(QWidget):
         fill.clicked.connect(self.fill_empty_slots)
         self.bin.itemDoubleClicked.connect(lambda it: self.mark_beats_cb(it.data(Qt.UserRole)))
         self.footage_box.toggled.connect(self._toggle_footage)
+        self.shape_filter.currentIndexChanged.connect(lambda _i: self._show_bin())
+        self._bin_entries: list[BinEntry] = []
         right.addWidget(top)
         inspector_scroll = QScrollArea()
         inspector_scroll.setWidget(self.inspector)
@@ -939,15 +977,19 @@ class TimelineEditor(QWidget):
         return True
 
     # ------------------------------------------------------------ actions
-    def select_shot(self, k: int) -> None:
+    def select_shot(self, k: int, slot: int | None = None) -> None:
+        if slot is not None:
+            self.canvas.selected_slot = slot
         self.canvas.selected_shot, self.canvas.selected_section = k, None
         self.canvas.update()
+        self._show_bin()
         edit.ensure_sections(self.base())
         self.inspector.show_shot(self.base(), self.tl, k)
 
     def select_section(self, i: int) -> None:
-        self.canvas.selected_section, self.canvas.selected_shot = i, None
+        self.canvas.selected_section, self.canvas.selected_shot, self.canvas.selected_slot = i, None, None
         self.canvas.update()
+        self._show_bin()
         edit.ensure_sections(self.base())
         self.inspector.show_section(self.base(), self.tl, i)
 
@@ -982,10 +1024,14 @@ class TimelineEditor(QWidget):
         self.apply(fn)
 
     def _context(self, lane: str, t: float, pos) -> None:
-        i = edit.section_at(self.tl, t)
         if lane == "rename":
-            self.rename_section(i)
+            self.rename_section(edit.section_at(self.tl, t))
             return
+        self.context_menu(lane, t).exec(pos)
+
+    def context_menu(self, lane: str, t: float) -> QMenu:
+        """The right-click menu for a lane at time t (the shots lane also uses canvas.context_slot)."""
+        i = edit.section_at(self.tl, t)
         menu = QMenu(self)
         if lane in ("sections", "ruler", "wave", "beats"):
             menu.addAction(f"Add section at {_fmt_time(t)}", lambda: self.add_section(t))
@@ -994,13 +1040,60 @@ class TimelineEditor(QWidget):
             act.setEnabled(len(self.tl.sections) > 1)
         elif lane == "shots":
             k = edit.shot_at(self.tl, t)
-            menu.addAction("Pin this shot", lambda: self.apply(lambda p, tl: edit.pin_shot(p, tl, k)))
             shot = self.tl.shots[k]
+            try:
+                at, kind = edit.split_point(self.base(), self.tl, k, t)
+                split = menu.addAction(f"Split shot at {'downbeat' if kind == 'downbeat' else 'beat'} "
+                                       f"{_fmt_time(at)}", lambda: self.split_shot(k, t))
+            except ValueError:
+                split = menu.addAction("Split shot (no beat inside it)")
+                split.setEnabled(False)
+            self._add_clear_actions(menu, k)
+            menu.addSeparator()
+            menu.addAction("Pin this shot", lambda: self.apply(lambda p, tl: edit.pin_shot(p, tl, k)))
             if shot.spec_index is not None:
                 si = self.tl.sections[shot.section].spec_index
                 menu.addAction("Unpin from here", lambda: self.apply(
                     lambda p, tl: edit.unpin_shots_from(p, si, shot.spec_index)))
-        menu.exec(pos)
+        return menu
+
+    def split_shot(self, k: int, at: float) -> None:
+        """Split shot k at the downbeat nearest `at` (the nearest beat if it holds no downbeat)."""
+        result: list = []
+        if self.apply(lambda p, tl: result.append(edit.split_shot(p, tl, k, at))):
+            t, kind = result[0]
+            self.select_shot(edit.shot_at(self.tl, t))
+            note = "" if kind == "downbeat" else " (no downbeat inside the shot, so on the nearest beat)"
+            self.status.setText(f"Split at {_fmt_time(t)}{note}")
+
+    def clear_slot(self, k: int, j: int | None) -> None:
+        if self.apply(lambda p, tl: edit.clear_slot(p, tl, k, j)):
+            self.select_shot(k)
+
+    def _add_clear_actions(self, menu: QMenu, k: int) -> None:
+        """'Remove clip' for the slot under the cursor, every other slot holding one, and all at once."""
+        shot = self.tl.shots[k]
+        spec = None
+        if shot.spec_index is not None:
+            spec = self.base().sections[self.tl.sections[shot.section].spec_index].shots[shot.spec_index]
+        # Only clips the user put there (or a slot set to continue one) can be removed; generated footage
+        # is the sequencer's pick and comes back on its own.
+        assigned = [j for j in range(len(shot.slots))
+                    if spec and j < len(spec.slots) and (spec.slots[j].clip or spec.slots[j].follow)]
+        hit = self.canvas.context_slot
+        under = hit[1] if hit and hit[0] == k else None
+        if not assigned:
+            act = menu.addAction("Remove clip (none assigned)")
+            act.setEnabled(False)
+            return
+        order = ([under] if under in assigned else []) + [j for j in assigned if j != under]
+        for j in order:
+            sl = shot.slots[j]
+            what = sl.clip.name if sl.clip is not None else (sl.label or "clip")
+            where = f" from '{sl.name}'" if len(shot.slots) > 1 else ""
+            menu.addAction(f"Remove {what}{where}", lambda j=j: self.clear_slot(k, j))
+        if len(assigned) > 1:
+            menu.addAction("Remove all clips from this shot", lambda: self.clear_slot(k, None))
 
     def undo(self) -> None:
         if self.history.undo(self.base()):
@@ -1030,16 +1123,33 @@ class TimelineEditor(QWidget):
         entries = []
         for c in project.clips:
             path = str(project.resolve(c.path))
+            usable = shape = None
             try:
                 info = probe(path)
                 text = f"{info.duration or 0:.1f}s · {info.orientation or '?'}"
                 if c.beats:
                     text += f" · ♪{len(c.beats)}"
+                if info.duration is not None:
+                    end = min(c.end, info.duration) if c.end is not None else info.duration
+                    usable = max(0.0, end - c.start)
+                shape = info.orientation
                 self.loader.request(path)
             except Exception:
                 text = "missing"
-            entries.append((path, text, used.get(path, 0)))
-        self.bin.populate(entries, self.thumbs)
+            entries.append(BinEntry(path, text, used.get(path, 0), usable, shape))
+        self._bin_entries = entries
+        self._show_bin()
+
+    def _bin_need(self) -> float | None:
+        """Footage the selected shot (or the clicked slot of it) needs, or None when no shot is selected."""
+        k = self.canvas.selected_shot
+        if self.tl is None or k is None or k >= len(self.tl.shots):
+            return None
+        j = self.canvas.selected_slot
+        return edit.footage_needed(self.tl, k, j if j is not None and j < len(self.tl.shots[k].slots) else None)
+
+    def _show_bin(self) -> None:
+        self.bin.populate(self._bin_entries, self.thumbs, self._bin_need(), self.shape_filter.currentData())
 
     def _thumb_ready(self, path: str, image: str) -> None:
         self.thumbs[path] = QPixmap(image)
@@ -1070,7 +1180,7 @@ class TimelineEditor(QWidget):
         if new:
             self.add_clips_cb(new)
         if self.apply(lambda p, tl: edit.assign_clips(p, tl, shot_index, slot_index, paths)):
-            self.select_shot(shot_index)
+            self.select_shot(shot_index, slot_index)
 
     def fill_empty_slots(self) -> None:
         current = self.current()

@@ -120,7 +120,11 @@ def pin_shot(project: Project, tl: Timeline, shot_index: int) -> tuple[int, int]
             if abs(s.end - tl.sections[shot.section].end) < 1e-6:
                 count += 1  # more beats than remain: "to the end of the section", as shown
             layout = None if s.layout == spec.layout else s.layout
-            spec.shots.append(ShotSpec(beats=count, layout=layout))  # transition stays automatic
+            # Slots a section pattern made continue the previous shot keep doing so once pinned.
+            slots = [SlotSpec(follow=sl.follow) if sl.follow else SlotSpec() for sl in s.slots]
+            if not any(sl.follow for sl in slots):
+                slots = []
+            spec.shots.append(ShotSpec(beats=count, layout=layout, slots=slots))  # transition stays automatic
         if k == shot_index:
             break
     return sec_i, in_section.index(shot_index)
@@ -137,6 +141,80 @@ def set_slot(shot: ShotSpec, slot_index: int, **changes) -> None:
         shot.slots.append(SlotSpec())
     for key, value in changes.items():
         setattr(shot.slots[slot_index], key, value)
+
+
+def clear_slot(project: Project, tl: Timeline, shot_index: int, slot_index: int | None = None) -> None:
+    """Take the clip out of one slot of a shot (or every slot, with `slot_index=None`).
+
+    The slot goes back to being empty: a placeholder in the animatic, sequencer footage in the render.
+    Its label, color and sound settings are kept. The shot is pinned first.
+    """
+    sec_i, shot_i = pin_shot(project, tl, shot_index)
+    spec = project.sections[sec_i].shots[shot_i]
+    n_slots = len(tl.shots[shot_index].slots) or 1
+    for j in range(n_slots) if slot_index is None else [slot_index]:
+        set_slot(spec, j, clip=None, start=0.0, sync=None, follow=None)
+
+
+def footage_needed(tl: Timeline, shot_index: int, slot_index: int | None = None) -> float:
+    """Seconds of source footage a clip needs to fill a slot (every slot's maximum when None).
+
+    That is the shot's length plus its outgoing transition, played at normal speed. Beat sync only picks
+    a speed (or in-point) the clip has room for, so it never needs more. A speed ramp on the slot plays
+    its footage faster or slower, so its time map gives the span instead.
+    """
+    shot = tl.shots[shot_index]
+    slots = shot.slots if slot_index is None else shot.slots[slot_index:slot_index + 1]
+    need = [sl.time_map.span(shot.length) if sl.time_map is not None else shot.length for sl in slots]
+    return max(need, default=shot.length)
+
+
+def split_point(project: Project, tl: Timeline, shot_index: int, at: float) -> tuple[float, str]:
+    """Where a split of shot `shot_index` near time `at` lands: (time, "downbeat" or "beat").
+
+    The nearest downbeat (first beat of a bar, counting bars from the section's first beat with
+    clip_sync.beats_per_bar) strictly inside the shot; if the shot holds none, the nearest beat.
+    """
+    shot = tl.shots[shot_index]
+    beats = np.asarray(tl.sections[shot.section].beats, dtype=float)
+    bpb = project.clip_sync.beats_per_bar
+
+    def inside(arr: np.ndarray) -> np.ndarray:
+        return arr[(arr > shot.start + 0.05) & (arr < shot.end - 0.05)]
+
+    for kind, cands in (("downbeat", inside(beats[::bpb] if bpb and bpb > 0 else beats)), ("beat", inside(beats))):
+        if len(cands):
+            return float(cands[np.argmin(np.abs(cands - at))]), kind
+    raise ValueError("This shot has no beat inside it to split at")
+
+
+def split_shot(project: Project, tl: Timeline, shot_index: int, at: float) -> tuple[float, str]:
+    """Cut shot `shot_index` in two at the downbeat nearest `at` (see split_point).
+
+    Like a razor cut: the second half keeps playing the first half's clips from where they are (its slots
+    follow), joined by a plain cut, and takes over the shot's outgoing transition. Assign new clips to
+    either half afterwards. Returns (split time, "downbeat" or "beat").
+    """
+    t, kind = split_point(project, tl, shot_index, at)
+    shot = tl.shots[shot_index]
+    sec = tl.sections[shot.section]
+    beats = np.asarray(sec.beats, dtype=float)
+    first_beats = int(np.sum((beats > shot.start + 0.05) & (beats <= t + 0.05)))
+    rest = int(np.sum((beats > t + 0.05) & (beats <= shot.end + 0.05)))
+    if abs(shot.end - sec.end) < 1e-6:
+        rest += 1  # "to the end of the section", as pin_shot does
+    sec_i, shot_i = pin_shot(project, tl, shot_index)
+    shots = project.sections[sec_i].shots
+    spec = shots[shot_i]
+    total = spec.beats or (project.sections[sec_i].every or project.beats.every)
+    second = copy.deepcopy(spec)
+    second.beats = max(total - first_beats, rest, 1)
+    second.label = None
+    second.slots = [SlotSpec(follow=sl.name) for sl in shot.slots]
+    spec.beats = first_beats
+    spec.transition, spec.transition_duration = "cut", None
+    shots.insert(shot_i + 1, second)
+    return t, kind
 
 
 def tap_tempo(taps: list[float]) -> tuple[float, float] | None:

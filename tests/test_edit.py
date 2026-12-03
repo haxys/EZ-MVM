@@ -69,3 +69,71 @@ def test_history_undo_redo(project):
     assert h.undo(project) and len(project.sections) == 1
     assert h.redo(project) and len(project.sections) == 2
     assert not h.redo(project)
+
+
+def test_split_shot_at_nearest_downbeat(project):
+    project.sections[0].every = 8  # 4 s shots: 0-4, 4-8, ... with a downbeat (bar start) at 2, 6, ...
+    tl = resolve(project)
+    assert (tl.shots[1].start, tl.shots[1].end) == (4.0, 8.0)
+    t, kind = edit.split_shot(project, tl, 1, 5.4)
+    assert (t, kind) == (6.0, "downbeat")
+    after = resolve(project)
+    assert [(s.start, s.end) for s in after.shots[:4]] == [(0.0, 4.0), (4.0, 6.0), (6.0, 8.0), (8.0, 12.0)]
+    first, second = project.sections[0].shots[1:3]
+    assert (first.beats, first.transition) == (4, "cut")
+    assert second.beats == 4 and [s.follow for s in second.slots] == ["main"]
+    assert after.shots[2].slots[0].follows == 0  # the second half carries on the first half's clip
+
+
+def test_split_shot_falls_back_to_nearest_beat(project):
+    tl = resolve(project)  # 2 s shots = one bar each: no downbeat strictly inside
+    assert edit.split_point(project, tl, 1, 2.8) == (3.0, "beat")
+    edit.split_shot(project, tl, 1, 2.8)
+    assert [(s.start, s.end) for s in resolve(project).shots[1:3]] == [(2.0, 3.0), (3.0, 4.0)]
+    # Shots after the split stay where they were.
+    assert resolve(project).shots[3].start == 4.0
+
+
+def test_split_last_shot_keeps_running_to_section_end(project):
+    tl = resolve(project)
+    last = len(tl.shots) - 1
+    edit.split_shot(project, tl, last, DUR - 0.6)
+    after = resolve(project)
+    assert after.shots[-1].end == DUR and after.shots[-2].end == DUR - 0.5
+
+
+def test_split_needs_a_beat_inside(project):
+    project.sections[0].every = 1  # 0.5 s shots: no beat strictly inside
+    with pytest.raises(ValueError):
+        edit.split_shot(project, resolve(project), 1, 0.7)
+
+
+def test_clear_slot(project, tmp_path):
+    (tmp_path / "a.mp4").write_bytes(b"")
+    (tmp_path / "b.mp4").write_bytes(b"")
+    project.sections[0].layout = "triptych"
+    tl = resolve(project)
+    edit.assign_clips(project, tl, 1, 0, [str(tmp_path / "a.mp4"), str(tmp_path / "b.mp4")])
+    edit.set_slot(project.sections[0].shots[1], 0, label="hero", audio=True)
+    edit.clear_slot(project, resolve(project), 1, 0)
+    slots = project.sections[0].shots[1].slots
+    assert slots[0].clip is None and slots[0].label == "hero" and slots[0].audio
+    assert slots[1].clip == "b.mp4"
+    edit.clear_slot(project, resolve(project), 1)
+    assert all(s.clip is None for s in project.sections[0].shots[1].slots)
+
+
+def test_pinning_keeps_pattern_follows(project):
+    project.sections[0].layout = "triptych"
+    project.sections[0].pattern = "alternate"
+    before = resolve(project)
+    edit.pin_shot(project, before, 2)
+    after = resolve(project)
+    assert [[s.follows for s in sh.slots] for sh in after.shots[:3]] == \
+           [[s.follows for s in sh.slots] for sh in before.shots[:3]]
+
+
+def test_footage_needed(project):
+    tl = resolve(project)
+    shot = tl.shots[1]
+    assert edit.footage_needed(tl, 1) == pytest.approx(shot.end - shot.start + shot.transition_duration)
