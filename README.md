@@ -81,8 +81,12 @@ before any footage exists. Missing intro and watermark files become placeholders
 
 Layouts: `single`, `triptych` (three different sources), `triptych_mirror` (centre source, mirrored
 sides), `triptych_repeat` (one source three times), `split` (two side-by-side halves), `split_mirror`
-(one source, right half mirrored). Three columns suit vertical clips: at 1080p each column is 640x1080,
-close to 9:16; a split half is 960x1080.
+(one source, right half mirrored), `wide_left` / `wide_right` (a widescreen clip centred in 2/3 of the frame, a
+vertical clip in the other third; slots `wide` and `narrow`). Three columns suit vertical clips: at 1080p each
+column is 640x1080, close to 9:16; a split half is 960x1080. Empty slots get footage of the matching
+shape, so the `wide` 2/3 takes widescreen clips and the `narrow` third vertical ones. Every clip is
+centred in its panel, so moves between layouts (halves to 2/3, 2/3 to three columns) stay smooth. Later panels
+in a layout are drawn on top of earlier ones, so a layout plugin can overlap panels.
 
 **Timeline editor.** The app's **Timeline** tab shows the song's waveform, its sections, the beat grid,
 every shot (with a small icon of its layout) and the transitions between them. You can:
@@ -200,7 +204,9 @@ effects = [{ type = "pulse", on = "major", zoom = 0.15 }]
 `split_close` (single to split: the halves slide in and meet at the seam), `split_open` (split to
 single: the halves part and slide off), `split_slide` (split to split: left half pushes up, right half
 down), `squeeze_in` (split to triptych: a third clip opens at the seam and squeezes the halves into an
-equal three-way split) and `squeeze_out` (the reverse). Set `transitions.layout_change` to a list to
+equal three-way split; from a 2/3 + 1/3 layout the 2/3 panel narrows instead), `squeeze_out` (the
+reverse) and `seam_shift` (between two-column layouts with the seam in different places, e.g. halves to
+2/3 + 1/3: the seam slides and both panels resize). Set `transitions.layout_change` to a list to
 choose them yourself, or to `[]` to use the normal pool. They're built from cheap per-frame filters, so
 they cost about the same as a crossfade.
 
@@ -225,7 +231,7 @@ See `examples/choreography.toml`. Projects without sections work as before: one 
 ### Features
 - Beat detection with a built-in NumPy tracker (no heavy dependencies), a fixed-BPM grid, or optional librosa.
 - Cut every N beats, with a minimum shot length so fast songs don't turn into strobe lights.
-- 34 transitions out of the box: hard cut, FFmpeg's `xfade` family, and ten layout-aware column and split-screen transitions.
+- 35 transitions out of the box: hard cut, FFmpeg's `xfade` family, and eleven layout-aware column and split-screen transitions.
 - Clips played in order or sampled at random; trim each clip with `start`/`end`.
 - Optional intro clip prepended to every video, image watermark, and a credits end card.
 - Crop-to-fill or letterbox framing, any resolution (including vertical), any frame rate.

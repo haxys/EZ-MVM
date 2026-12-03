@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 
 from ezmvm.config import TEMPLATE, Project, tomllib
@@ -68,6 +69,9 @@ def test_layout_panels_tile_the_frame():
     for name in reg.names("layouts"):
         layout = reg.create("layouts", name)
         panels = layout.panels(1920, 1080)
-        assert sum(p.w * p.h for p in panels) == 1920 * 1080, name
+        covered = np.zeros((1080, 1920), bool)  # panels may overlap (an inset over a background)
+        for p in panels:
+            covered[p.y:p.y + p.h, p.x:p.x + p.w] = True
+        assert covered.all(), name
         assert {p.slot for p in panels} == set(range(len(layout.slots))), name
         assert all(p.w % 2 == 0 and p.x + p.w <= 1920 for p in panels), name
