@@ -172,3 +172,54 @@ class SceneDetector(Plugin):
 
         0.0 is implied and must not be returned. `duration` is the video's length when known.
         """
+
+
+# --------------------------------------------------------------------------- visual beats
+class VisualBeatDetector(Plugin):
+    """Suggests a clip's visual beats: moments of impact (a foot landing, a punch, a sudden stop or flash).
+
+    The core decodes the clip and feeds small RGB frames, as for scene detectors. `analyse` returns a
+    per-frame strength curve; the app also uses it to snap hand-tapped beats to the nearest strong frame.
+    `pick` turns the curve into beat times; the default keeps clear local peaks at least `min_gap` apart.
+    """
+
+    analysis_size: ClassVar[tuple[int, int]] = (96, 54)
+
+    @abstractmethod
+    def analyse(self, frames: Iterable[tuple[float, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
+        """Consume (time, HxWx3 uint8 RGB) pairs; return (times, strength), one value per frame, strength >= 0."""
+
+    def pick(self, times: np.ndarray, strength: np.ndarray) -> list[float]:
+        min_gap = float(self.options.get("min_gap", 0.25))
+        sensitivity = float(self.options.get("sensitivity", 1.0))
+        return pick_peaks(times, strength, min_gap=min_gap, sensitivity=sensitivity)
+
+
+def pick_peaks(times: np.ndarray, strength: np.ndarray, min_gap: float = 0.25, sensitivity: float = 1.0,
+               window: float = 2.0) -> list[float]:
+    """Local maxima that stand out from their surroundings (adaptive threshold), at least `min_gap` apart.
+
+    A peak must beat the median of the strength within +-`window`/2 seconds by 3/sensitivity times the
+    median absolute deviation, and reach 15% of the clip's strongest moments.
+    """
+    times, strength = np.asarray(times, float), np.asarray(strength, float)
+    if len(times) < 3 or not np.any(strength > 0):
+        return []
+    floor = 0.15 * float(np.percentile(strength, 99))
+    peaks: list[tuple[float, float]] = []
+    for k in range(1, len(times) - 1):
+        s = strength[k]
+        if s <= floor or s < strength[k - 1] or s < strength[k + 1]:
+            continue
+        near = strength[np.abs(times - times[k]) <= window / 2]
+        med = float(np.median(near))
+        mad = float(np.median(np.abs(near - med))) + 1e-9
+        if s - med < (3.0 / max(sensitivity, 1e-3)) * mad:
+            continue
+        peaks.append((float(times[k]), float(s)))
+    # Strongest first, then drop anything within min_gap of a stronger peak.
+    kept: list[tuple[float, float]] = []
+    for t, s in sorted(peaks, key=lambda p: -p[1]):
+        if all(abs(t - u) >= min_gap for u, _ in kept):
+            kept.append((t, s))
+    return sorted(round(t, 3) for t, _ in kept)

@@ -224,8 +224,11 @@ class Renderer:
             if not mine:
                 continue
             if slot.clip is not None:
-                inputs += ["-ss", f"{slot.start:.3f}", "-t", f"{length + 0.5:.3f}", "-i", str(slot.clip)]
-                src = (f"[{n_inputs}:v]fps={f.fps},tpad=stop_mode=clone:stop_duration={length:.3f},"
+                rate = slot.rate or 1.0
+                inputs += ["-ss", f"{slot.start:.3f}", "-t", f"{rate * length + 0.5:.3f}", "-i", str(slot.clip)]
+                # Beat sync may speed footage up or slow it down a little (rate 1.05 = 5% faster).
+                speed = f"setpts=(PTS-STARTPTS)/{rate:.5f}," if abs(rate - 1.0) > 1e-4 else ""
+                src = (f"[{n_inputs}:v]{speed}fps={f.fps},tpad=stop_mode=clone:stop_duration={length:.3f},"
                        f"trim=duration={length:.3f},setpts=PTS-STARTPTS")
                 n_inputs += 1
                 names = [f"c{j}_{k}" for k in range(len(mine))]

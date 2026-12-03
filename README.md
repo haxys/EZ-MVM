@@ -33,6 +33,7 @@ transitions you like, and press **Render video**.
 ./ezmvm.sh timeline my_video.toml # print sections, shots and transitions as a table
 ./ezmvm.sh beats song.mp3         # show the detected tempo
 ./ezmvm.sh split raw/ clips/      # pre-process: save every scene of every video in raw/ as a clip
+./ezmvm.sh clipbeats clips/*.mp4 --project my_video.toml  # suggest each clip's visual beats
 ./ezmvm.sh plugins                # list transitions, beat detectors, overlays
 ./ezmvm.sh gui my_video.toml      # open a project in the app
 ```
@@ -105,6 +106,44 @@ every shot (with a small icon of its layout) and the transitions between them. Y
 - **Show footage** draws thumbnails in the shots and makes **Preview animatic** use real footage where a
   slot has it (`animatic.use_clips`, or `ezmvm animatic --with-clips`).
 
+**Visual beats.** A clip often has its own rhythm: a foot landing, a punch, a head turn, a door slam.
+Mark those moments and EZ-MVM lines them up with the music's beats wherever the clip is used.
+- On the *Music & clips* tab, select a clip and press **Mark beats…** (or double-click it, here or in the
+  Timeline's clip bin). Play the clip, slowed to ½× or ¼× if you like, and press **B** at each impact.
+  Drag markers to move them, **,** / **.** nudge the selected one a frame, **Del** removes it, and
+  **PgUp/PgDn** moves to the previous/next clip so you can work through a folder of scenes.
+- **Snap taps to motion** (on by default): a tap made while watching lands a little late, so it moves
+  back to the strongest moment of impact in the quarter second before it, when there is a clear one.
+- **Suggest beats** adds the impacts the `motion` detector finds, as a starting point to review. It
+  looks for sudden stops and reversals of movement (and flashes), from a coarse motion field. It does
+  well on dance, fight and sports footage and poorly on slow, smooth or shaky handheld shots; that's why
+  marking by hand is the main way in. `ezmvm clipbeats CLIP… [--project P]` does the same from the CLI.
+- When a slot shows a clip with marked beats, its in-point moves (by up to 2 s, within the clip's trim)
+  so the marked beats that are on screen land on a beat of the music. The limit keeps shots cut from one
+  long clip from all jumping to its single best moment. If one more beat can be landed by
+  changing speed slightly, the clip plays up to 10% faster or slower. An impact that would land off the
+  beat counts against a choice; one landing exactly between two beats counts half. Where nothing fits,
+  the in-point stays as it was.
+- Per slot, untick **Line up marked beats with the music** in the shot inspector to keep its in-point
+  exactly as set. Turn the whole feature off with the checkbox on *Music & clips*, or tune it in the
+  project file:
+
+```toml
+[[clips]]
+path = "clips/fight_scene004.mp4"
+beats = [0.733, 1.9, 2.467]   # seconds into the file
+
+[clip_sync]
+enabled = true
+max_speed = 0.1    # largest speed change, 0.1 = 90%..110%; 0 = never change speed
+tolerance = 0.06   # seconds; about two frames at 30 fps
+half_beats = true  # an impact halfway between two beats counts half
+max_shift = 2.0    # seconds the in-point may move from where the sequencer (or you) put it
+```
+
+`ezmvm timeline P --with-clips` shows the result per slot: `clip.mp4@1.23 ♪2 x1.04` is in-point 1.23 s,
+two marked beats on the beat, 104% speed. Visual beat detectors are plugins (`ezmvm.visual_beat_detectors`).
+
 **Layout transitions.** Where the layout changes, EZ-MVM picks a transition that knows both layouts:
 `columns_in` (single to three columns: the columns slide in from the left, right and top),
 `center_expand` (three columns to single: the new shot opens in the centre column and widens),
@@ -138,6 +177,7 @@ song ──> beat detector ──> sections + beat grids ──> shots (explicit
 | `ezmvm/plugins/` | Plugin base classes and the registry |
 | `ezmvm/builtin/` | Built-in plugins (registered through the same entry points as third-party ones) |
 | `ezmvm/timeline.py` | Resolves sections, beat grids, shots, slots and transitions into one timeline |
+| `ezmvm/clipsync.py` | Visual beats: lines clips' marked beats up with the music (in-point and speed) |
 | `ezmvm/edit.py` | Editing operations on the choreography (sections, pinning, tap tempo, undo), Qt-free |
 | `ezmvm/render.py` | Render pipeline; reports progress through one callback |
 | `ezmvm/cli.py`, `ezmvm/gui/` | Thin front ends over the same core (`gui/timeline_editor.py` is the Timeline tab) |
@@ -147,7 +187,8 @@ That keeps them small and lets the core schedule and test them.
 
 ## Writing a plugin
 
-There are five plugin types: `Transition`, `BeatDetector`, `Sequencer`, `Overlay` and `Layout` (in `ezmvm.plugins`).
+Plugin types (in `ezmvm.plugins`): `Transition`, `BeatDetector`, `Sequencer`, `Overlay`, `Layout`,
+`SceneDetector` and `VisualBeatDetector`.
 A plugin is a class with a `name`; it receives its options from the project file as keyword arguments.
 A transition that sets `layout_aware = True` also gets a `ctx` describing the layouts and panel geometry
 on both sides of the cut (see `ezmvm/builtin/layout_transitions.py`).

@@ -105,7 +105,8 @@ class MainWindow(QMainWindow):
         from ezmvm.gui.timeline_editor import TimelineEditor
 
         self.timeline = TimelineEditor(self.registry, base=lambda: self._loaded, current=self.project_from_widgets,
-                                       add_clips=self.add_clip_paths, remove_clips=self.remove_clip_paths)
+                                       add_clips=self.add_clip_paths, remove_clips=self.remove_clip_paths,
+                                       mark_beats=self.mark_beats_for)
         tabs = QTabWidget()
         self.tabs = tabs
         tabs.addTab(self._build_media_tab(), "Music && clips")
@@ -187,12 +188,23 @@ class MainWindow(QMainWindow):
         add.clicked.connect(self._add_clips)
         rm.clicked.connect(lambda: [self.clip_list.takeItem(self.clip_list.row(i))
                                     for i in self.clip_list.selectedItems()])
+        beats = QPushButton("Mark beats…")
+        beats.setToolTip("Mark a clip's visual beats (a step, a punch, a slam): the moments that should land "
+                         "on the music's beat. The render shifts the clip, and its speed by up to 10%, to line "
+                         "them up.")
+        beats.clicked.connect(lambda: self.open_clip_beats())
+        self.clip_list.itemDoubleClicked.connect(lambda it: self.open_clip_beats(self.clip_list.row(it)))
+        self.sync_box = QCheckBox("Line up marked beats with the music")
+        self.sync_box.setToolTip("Move each clip's in-point (and nudge its speed) so its marked beats land on "
+                                 "the music's beats")
         row = QHBoxLayout()
         row.addWidget(add)
         row.addWidget(rm)
+        row.addWidget(beats)
         row.addWidget(split)
+        row.addWidget(self.sync_box)
         row.addStretch(1)
-        row.addWidget(QLabel("Drag to reorder."))
+        row.addWidget(QLabel("Drag to reorder. Double-click to mark beats."))
 
         lay = QVBoxLayout(w)
         lay.addLayout(form)
@@ -306,16 +318,59 @@ class MainWindow(QMainWindow):
             s.setSpecialValueText(special)
         return s
 
+    @staticmethod
+    def _clip_item(clip: Clip) -> QListWidgetItem:
+        item = QListWidgetItem()
+        MainWindow._set_clip(item, clip)
+        return item
+
+    @staticmethod
+    def _set_clip(item: QListWidgetItem, clip: Clip) -> None:
+        n = len(clip.beats)
+        item.setText(clip.path + (f"    ♪ {n} beat{'s' if n != 1 else ''}" if n else ""))
+        item.setData(Qt.UserRole, clip)  # keeps start/end trims and beats that the list doesn't show
+
     def add_clip_paths(self, paths: list[str]) -> None:
         for p in paths:
-            item = QListWidgetItem(p)
-            item.setData(Qt.UserRole, Clip(path=p))
-            self.clip_list.addItem(item)
+            self.clip_list.addItem(self._clip_item(Clip(path=p)))
+
+    def clip_at(self, row: int) -> Clip:
+        return self.clip_list.item(row).data(Qt.UserRole)
+
+    def open_clip_beats(self, row: int | None = None):
+        """Open the beat-marking dialog on a clip (default: the selected one), with every clip one click away."""
+        if not self.clip_list.count():
+            QMessageBox.information(self, "No clips", "Add some clips first.")
+            return None
+        if row is None:
+            row = self.clip_list.currentRow() if self.clip_list.currentRow() >= 0 else 0
+        from ezmvm.gui.clip_beats import ClipBeatsDialog
+        clips = [self.clip_at(i) for i in range(self.clip_list.count())]
+        base = Project(base_dir=self.base_dir)
+        dlg = ClipBeatsDialog(self, clips, row, resolve=base.resolve)
+
+        def accepted():
+            for i, clip in enumerate(dlg.clips()):
+                if i < self.clip_list.count():
+                    self._set_clip(self.clip_list.item(i), clip)
+            if self.tabs.currentWidget() is self.timeline:
+                self.timeline.refresh()
+        dlg.accepted.connect(accepted)
+        dlg.open()
+        return dlg
+
+    def mark_beats_for(self, path: str):
+        """Open the dialog on the clip with this (absolute) path, e.g. from the timeline's clip bin."""
+        base = Project(base_dir=self.base_dir)
+        for i in range(self.clip_list.count()):
+            if str(base.resolve(self.clip_at(i).path)) == str(Path(path).resolve()):
+                return self.open_clip_beats(i)
+        return None
 
     def remove_clip_paths(self, paths: list[str]) -> None:
         targets = {str(Path(p).resolve()) for p in paths}
         for i in reversed(range(self.clip_list.count())):
-            clip = self.clip_list.item(i).data(Qt.UserRole) or Clip(self.clip_list.item(i).text())
+            clip = self.clip_at(i)
             if str(self._loaded.resolve(clip.path)) in targets:
                 self.clip_list.takeItem(i)
 
@@ -327,10 +382,7 @@ class MainWindow(QMainWindow):
 
     def _add_clips(self) -> None:
         paths, _ = QFileDialog.getOpenFileNames(self, "Add clips", str(self.base_dir), VIDEO_FILTER)
-        for p in paths:
-            item = QListWidgetItem(p)
-            item.setData(Qt.UserRole, Clip(path=p))
-            self.clip_list.addItem(item)
+        self.add_clip_paths(paths)
 
     # ------------------------------------------------------------------ project <-> widgets
     def load_into_widgets(self, p: Project) -> None:
@@ -340,9 +392,8 @@ class MainWindow(QMainWindow):
         self.audio_end.setValue(p.audio.end or 0)
         self.clip_list.clear()
         for c in p.clips:
-            item = QListWidgetItem(c.path)
-            item.setData(Qt.UserRole, c)  # keeps start/end trims that the list doesn't show
-            self.clip_list.addItem(item)
+            self.clip_list.addItem(self._clip_item(c))
+        self.sync_box.setChecked(p.clip_sync.enabled)
 
         self._select(self.detector, p.beats.detector)
         self.every.setValue(p.beats.every)
@@ -398,8 +449,8 @@ class MainWindow(QMainWindow):
         p.base_dir, p.intro, p.credits = self.base_dir, None, None
         p.audio = AudioSettings(path=self.audio_pick.text(), start=self.audio_start.value(),
                                 end=self.audio_end.value() or None, fade_out=self.fade_out.value())
-        p.clips = [self.clip_list.item(i).data(Qt.UserRole) or Clip(self.clip_list.item(i).text())
-                   for i in range(self.clip_list.count())]
+        p.clips = [copy.deepcopy(self.clip_at(i)) for i in range(self.clip_list.count())]
+        p.clip_sync.enabled = self.sync_box.isChecked()
         p.beats.detector = self.detector.currentData()
         p.beats.every = self.every.value()
         p.beats.min_shot = self.min_shot.value()

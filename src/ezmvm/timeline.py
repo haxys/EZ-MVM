@@ -32,6 +32,9 @@ class Slot:
     start: float               # in-point (seconds into the clip)
     label: str
     color: str
+    sync: bool = True          # line up the clip's visual beats with the music
+    rate: float = 1.0          # playback speed chosen by beat sync
+    beat_hits: int = 0         # visual beats landing on a music beat
 
 
 @dataclass
@@ -285,7 +288,10 @@ def build_timeline(project: Project, detected: np.ndarray, duration: float, regi
         shots.append(TimelineShot(d.start, d.end, d.section, d.layout, [], name, dur, d.label, d.spec_index))
 
     _fill_slots(project, drafts, shots, sections, registry, footage)
-    return Timeline(duration, sections, shots)
+    tl = Timeline(duration, sections, shots)
+    from .clipsync import sync_timeline
+    sync_timeline(project, tl)
+    return tl
 
 
 def _fill_slots(project: Project, drafts: Sequence[_Draft], shots: list[TimelineShot],
@@ -305,7 +311,7 @@ def _fill_slots(project: Project, drafts: Sequence[_Draft], shots: list[Timeline
                 if footage:
                     raise FileNotFoundError(f"Clip not found: {spec.clip}")
                 label, path = spec.label or Path(spec.clip).name, None
-            shot.slots.append(Slot(path, spec.start, label, spec.color or shade(color, j)))
+            shot.slots.append(Slot(path, spec.start, label, spec.color or shade(color, j), sync=spec.sync is not False))
             # Labels are choreography notes; only an explicit color keeps a slot a color field.
             if path is None and not spec.color and clips:
                 needs.append((k, j))
@@ -341,6 +347,17 @@ def clip_shape_of(path: Path) -> str:
     return probe(path).orientation or "horizontal"
 
 
+def _slot_text(s: Slot) -> str:
+    if s.clip is None:
+        return f"[{s.label}]"
+    text = f"{s.clip.name}@{s.start:.2f}"
+    if s.beat_hits:
+        text += f" ♪{s.beat_hits}"
+    if abs(s.rate - 1.0) > 1e-3:
+        text += f" x{s.rate:.2f}"
+    return text
+
+
 def describe(tl: Timeline) -> str:
     """Plain-text table of the timeline, for the CLI."""
     lines = []
@@ -348,7 +365,7 @@ def describe(tl: Timeline) -> str:
         bpm = f"{sec.bpm:.1f} BPM" if sec.bpm else "no beat"
         lines.append(f"== {sec.name}  {sec.start:7.2f}s - {sec.end:7.2f}s  ({bpm}, {len(sec.beats)} beats)")
         for shot in (s for s in tl.shots if s.section == si):
-            content = " | ".join(s.clip.name if s.clip else f"[{s.label}]" for s in shot.slots)
+            content = " | ".join(_slot_text(s) for s in shot.slots)
             trans = f"-> {shot.transition} {shot.transition_duration:.2f}s" if shot.transition else ""
             lines.append(f"   {shot.start:7.2f}s  {shot.end - shot.start:5.2f}s  {shot.layout:<16} {content}  {trans}")
     return "\n".join(lines)

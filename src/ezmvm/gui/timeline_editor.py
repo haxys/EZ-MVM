@@ -546,6 +546,23 @@ class Inspector(QStackedWidget):
             g.addRow("Label", label)
             g.addRow("Clip", clip)
             g.addRow("Clip starts at", start)
+            sync = QCheckBox("Line up marked beats with the music")
+            sync.setToolTip("Move the in-point (and nudge the speed up to 10%) so the clip's marked visual "
+                            "beats land on the music's beats. Untick to keep the in-point exactly as set.")
+            sync.setChecked(not (spec_slot and spec_slot.sync is False))
+            g.addRow("Beat sync", sync)
+            resolved = shot.slots[j] if j < len(shot.slots) else None
+            if resolved is not None and resolved.clip is not None and resolved.sync:
+                marked = next((c.beats for c in project.clips
+                               if str(project.resolve(c.path)) == str(resolved.clip)), [])
+                if marked:
+                    text = (f"{resolved.beat_hits} marked beat{'s' if resolved.beat_hits != 1 else ''} on the "
+                            f"beat; plays from {resolved.start:.2f}s")
+                    if abs(resolved.rate - 1.0) > 1e-3:
+                        text += f" at {resolved.rate * 100:.0f}% speed"
+                    g.addRow("", QLabel(text))
+            sync.toggled.connect(lambda on, j=j: self._emit_shot(
+                lambda s: edit.set_slot(s, j, sync=None if on else False)))
             label.editingFinished.connect(lambda j=j, w=label: self._emit_shot(
                 lambda s: edit.set_slot(s, j, label=w.text().strip() or None)))
             clip.edit.editingFinished.connect(lambda j=j, w=clip: self._emit_shot(
@@ -633,9 +650,11 @@ class TimelineEditor(QWidget):
 
     def __init__(self, registry: Registry, base: Callable[[], Project], current: Callable[[], Project],
                  add_clips: Callable[[list[str]], None] | None = None,
-                 remove_clips: Callable[[list[str]], None] | None = None) -> None:
+                 remove_clips: Callable[[list[str]], None] | None = None,
+                 mark_beats: Callable[[str], object] | None = None) -> None:
         super().__init__()
         self.registry, self.base, self.current = registry, base, current
+        self.mark_beats_cb = mark_beats or (lambda path: None)
         self.add_clips_cb = add_clips or (lambda paths: None)
         self.remove_clips_cb = remove_clips or (lambda paths: None)
         self.thumbs: dict[str, QPixmap] = {}
@@ -680,7 +699,8 @@ class TimelineEditor(QWidget):
         legend.setWordWrap(True)
         tl_lay.addWidget(legend)
         bin_bar = QHBoxLayout()
-        bin_bar.addWidget(QLabel("<b>Clips</b> (drag onto a shot; vertical clips suit the columns of a triptych)"))
+        bin_bar.addWidget(QLabel("<b>Clips</b> (drag onto a shot; vertical clips suit the columns of a triptych; "
+                                 "double-click to mark beats)"))
         bin_bar.addStretch(1)
         add_clips = QPushButton("Add clips…")
         rm_clips = QPushButton("Remove")
@@ -697,6 +717,7 @@ class TimelineEditor(QWidget):
         add_clips.clicked.connect(self._browse_clips)
         rm_clips.clicked.connect(lambda: self._remove_selected_clips())
         fill.clicked.connect(self.fill_empty_slots)
+        self.bin.itemDoubleClicked.connect(lambda it: self.mark_beats_cb(it.data(Qt.UserRole)))
         self.footage_box.toggled.connect(self._toggle_footage)
         right.addWidget(top)
         inspector_scroll = QScrollArea()
@@ -926,6 +947,8 @@ class TimelineEditor(QWidget):
             try:
                 info = probe(path)
                 text = f"{info.duration or 0:.1f}s · {info.orientation or '?'}"
+                if c.beats:
+                    text += f" · ♪{len(c.beats)}"
                 self.loader.request(path)
             except Exception:
                 text = "missing"
