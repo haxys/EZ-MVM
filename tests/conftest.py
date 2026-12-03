@@ -1,4 +1,9 @@
+import os
 import subprocess
+import tempfile
+
+# Keep test runs out of the real per-user cache.
+os.environ.setdefault("EZMVM_CACHE_DIR", tempfile.mkdtemp(prefix="ezmvm-test-cache-"))
 
 import pytest
 

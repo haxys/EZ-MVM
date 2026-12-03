@@ -292,3 +292,23 @@ def test_clip_bin_fit_and_shape_filter(window, media):
     ed.shape_filter.setCurrentIndex(0)
     ed.select_section(0)
     assert names() == ["b.mp4", "a.mp4", "tall.mp4"]
+
+
+def test_switching_back_to_an_unchanged_timeline_reuses_it(window, media, monkeypatch):
+    import ezmvm.gui.timeline_editor as te
+    ed = window.timeline
+    builds = []
+    real = te.build_timeline
+    monkeypatch.setattr(te, "build_timeline", lambda *a, **k: builds.append(1) or real(*a, **k))
+    tl = ed.tl
+    window.tabs.setCurrentIndex(0)
+    window.tabs.setCurrentWidget(ed)
+    assert ed.tl is tl and builds == []  # nothing changed: no rebuild
+    window.add_clip_paths([str(media / "a.mp4")])  # a change on the other tab
+    window.tabs.setCurrentIndex(0)
+    window.tabs.setCurrentWidget(ed)
+    assert ed.tl is not tl and len(builds) == 1 and ed.bin.count() == 1
+    ed.split_shot(1, 2.6)  # edits always rebuild
+    assert len(builds) == 2
+    ed.reload(force=True)  # "Re-detect beats"
+    assert len(builds) == 3

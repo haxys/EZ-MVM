@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import functools
 import os
 import re
@@ -81,12 +82,119 @@ _AUDIO_RE = re.compile(r"Stream #\S+.*?: Audio:")
 _ROTATION_RE = re.compile(r"(?:rotation of (-?\d+(?:\.\d+)?) degrees|rotate\s*:\s*(-?\d+))")
 
 
-@functools.lru_cache(maxsize=512)
+def cache_dir() -> Path:
+    """Where EZ-MVM keeps caches that outlive the app (probe results, thumbnails): $EZMVM_CACHE_DIR,
+    else the platform's per-user cache folder."""
+    override = os.environ.get("EZMVM_CACHE_DIR")
+    if override:
+        return Path(override)
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Caches"
+    else:
+        base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    return base / "ezmvm"
+
+
+def file_key(path: str | Path) -> str:
+    """Identifies a file's current content cheaply: absolute path, modification time and size.
+    Raises FileNotFoundError for a missing file."""
+    p = Path(path)
+    st = p.stat()
+    return f"{os.path.abspath(p)}|{st.st_mtime_ns}|{st.st_size}"
+
+
+class _ProbeCache:
+    """probe() results by file_key, in memory and in <cache_dir>/probe.json (saved at exit).
+
+    Probing spawns FFmpeg (tens of milliseconds per clip, more on macOS/Windows), and the GUI probes every
+    clip whenever the timeline is shown, so a project with hundreds of clips re-probed on every tab switch
+    once a small LRU cache overflowed. Keying by mtime and size means an edited file is probed again.
+    """
+
+    VERSION = 1
+
+    def __init__(self) -> None:
+        self.mem: dict[str, dict] = {}
+        self.loaded_from: Path | None = None
+        self.dirty = False
+        self.lock = threading.Lock()
+
+    def _file(self) -> Path:
+        return cache_dir() / "probe.json"
+
+    def _load(self) -> None:
+        f = self._file()
+        if self.loaded_from == f:
+            return
+        self.loaded_from = f
+        try:
+            import json
+            data = json.loads(f.read_text("utf-8"))
+            if data.get("version") == self.VERSION:
+                self.mem.update(data.get("entries", {}))
+        except (OSError, ValueError):
+            pass
+
+    def get(self, key: str) -> dict | None:
+        with self.lock:
+            self._load()
+            return self.mem.get(key)
+
+    def put(self, key: str, fields: dict) -> None:
+        with self.lock:
+            self.mem[key] = fields
+            self.dirty = True
+
+    def save(self) -> None:
+        with self.lock:
+            if not self.dirty:
+                return
+            try:
+                import json
+                f = self._file()
+                f.parent.mkdir(parents=True, exist_ok=True)
+                live = {k: v for k, v in self.mem.items() if Path(k.rsplit("|", 2)[0]).exists()}
+                tmp = f.with_suffix(".tmp")
+                tmp.write_text(json.dumps({"version": self.VERSION, "entries": live}), "utf-8")
+                os.replace(tmp, f)
+                self.dirty = False
+            except OSError:
+                pass
+
+    def clear(self) -> None:
+        with self.lock:
+            self.mem.clear()
+            self.loaded_from = None
+            self.dirty = False
+
+
+_probe_cache = _ProbeCache()
+atexit.register(_probe_cache.save)
+
+
 def probe(path: str | Path) -> MediaInfo:
-    """Probe a media file. imageio-ffmpeg ships no ffprobe, so this parses `ffmpeg -i` output."""
+    """Probe a media file (cached by path, modification time and size; see _ProbeCache)."""
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(path)
+    key = file_key(path)
+    fields = _probe_cache.get(key)
+    if fields is None:
+        info = _probe(path)
+        fields = {k: getattr(info, k) for k in ("duration", "has_video", "has_audio", "width", "height",
+                                                "rotation", "fps")}
+        _probe_cache.put(key, fields)
+    return MediaInfo(path=path, **fields)
+
+
+probe.cache_clear = _probe_cache.clear  # type: ignore[attr-defined]  (as functools caches have)
+probe.save_cache = _probe_cache.save  # type: ignore[attr-defined]
+
+
+def _probe(path: Path) -> MediaInfo:
+    """Probe a media file. imageio-ffmpeg ships no ffprobe, so this parses `ffmpeg -i` output."""
     proc = subprocess.run(
         [ffmpeg_exe(), "-hide_banner", "-i", str(path)],
         capture_output=True, text=True, errors="replace", creationflags=_NO_WINDOW,
