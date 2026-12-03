@@ -242,7 +242,7 @@ class TimelineCanvas(QWidget):
         k = edit.shot_at(self.tl, self.t(x))
         shot = self.tl.shots[k]
         r = QRectF(self.x(shot.start) + 1, LANE_Y["shots"] + 4, (shot.end - shot.start) * self.pps - 2, SHOTS - 30)
-        for pn, pr in self._panel_rects(shot.layout, r):
+        for pn, pr in reversed(self._panel_rects(shot.layout, r)):  # the topmost panel wins
             if pr.contains(QPointF(x, min(max(y, pr.top() + 1), pr.bottom() - 1))):
                 return k, pn.slot
         return k, 0

@@ -81,10 +81,11 @@ before any footage exists. Missing intro and watermark files become placeholders
 
 Layouts: `single`, `triptych` (three different sources), `triptych_mirror` (centre source, mirrored
 sides), `triptych_repeat` (one source three times), `split` (two side-by-side halves), `split_mirror`
-(one source, right half mirrored), `wide_left` / `wide_right` (a 2/3 panel for a widescreen clip next to a
-1/3 panel for a vertical one; slots `wide` and `narrow`). Three columns suit vertical clips: at 1080p each
-column is 640x1080, close to 9:16; a split half is 960x1080 and a 2/3 panel 1280x1080. Empty slots get
-footage of the matching shape, so a 2/3 panel takes widescreen clips and a 1/3 panel vertical ones.
+(one source, right half mirrored), `wide_left` / `wide_right` (a widescreen clip fills the frame as a background
+and a vertical clip sits on top of it in the right or left third; slots `wide` and `narrow`). Three columns suit vertical clips: at 1080p each
+column is 640x1080, close to 9:16; a split half is 960x1080. Empty slots get footage of the matching
+shape, so the `wide` background takes widescreen clips and the `narrow` third vertical ones. Later panels
+in a layout are drawn on top of earlier ones, so a layout plugin can overlap panels.
 
 **Timeline editor.** The app's **Timeline** tab shows the song's waveform, its sections, the beat grid,
 every shot (with a small icon of its layout) and the transitions between them. You can:

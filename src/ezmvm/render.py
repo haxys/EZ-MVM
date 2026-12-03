@@ -346,6 +346,8 @@ class Renderer:
         inputs: list[str] = []
         graph = [f"color=c=black:s={f.width}x{f.height}:r={f.fps}:d={length:.3f}[base]"]
         labels: list[tuple[str, int, int]] = []  # (stream label, x, y)
+        layer = {id(pn): i for i, pn in enumerate(panels)}  # later panels are drawn on top
+        order: list[int] = []
         n_inputs = 0
 
         for j, slot in enumerate(shot.slots):
@@ -379,6 +381,7 @@ class Renderer:
                     flip = ",hflip" if pnl.hflip else ""
                     graph.append(f"[{nm}]{fit_filter(pnl.w, pnl.h, f.fit)}{flip}[p{j}_{k}]")
                     labels.append((f"p{j}_{k}", pnl.x, pnl.y))
+                    order.append(layer[id(pnl)])
             else:
                 for k, pnl in enumerate(mine):
                     text = slot.label
@@ -391,8 +394,10 @@ class Renderer:
                     graph.append(f"color=c={slot.color}:s={pnl.w}x{pnl.h}:r={f.fps}:d={length:.3f},"
                                  f"drawbox=x=0:y=0:w=iw:h=ih:color=black@0.35:t={border},{draw}[p{j}_{k}]")
                     labels.append((f"p{j}_{k}", pnl.x, pnl.y))
+                    order.append(layer[id(pnl)])
 
         cur = "base"
+        labels = [lbl for _, lbl in sorted(zip(order, labels), key=lambda t: t[0])]
         for n, (lbl, x, y) in enumerate(labels):
             graph.append(f"[{cur}][{lbl}]overlay=x={x}:y={y}:eof_action=pass[o{n}]")
             cur = f"o{n}"

@@ -47,10 +47,13 @@ class TransitionContext:
         return side, self.width - 2 * side
 
     def column_spans(self, panels: Sequence["Panel"]) -> list[tuple[int, int]] | None:
-        """(x, width) of each column, left to right, if the panels are full-height columns; else None."""
+        """(x, width) of each visible column, left to right, if the panels are full-height columns; else None.
+
+        Later panels are drawn on top, so a full-frame background with a 1/3 inset counts as two columns.
+        """
         if not panels or any(p.y != 0 or p.h != self.height for p in panels):
             return None
-        return sorted({(p.x, p.w) for p in panels})
+        return visible_columns(panels, self.width)
 
     def seam(self, panels: Sequence["Panel"]) -> int | None:
         """x of the seam if the panels form a two-column layout, else None."""
@@ -64,6 +67,22 @@ class TransitionContext:
             if x is not None:
                 return x
         return (self.width // 2) // 2 * 2
+
+
+def visible_columns(panels: Sequence["Panel"], width: int) -> list[tuple[int, int]]:
+    """(x, width) of the visible part of each full-height panel, left to right; later panels are on top."""
+    owner = [-1] * width
+    for i, p in enumerate(panels):
+        for x in range(max(0, p.x), min(width, p.x + p.w)):
+            owner[x] = i
+    spans: list[tuple[int, int]] = []
+    start = 0
+    for x in range(1, width + 1):
+        if x == width or owner[x] != owner[start]:
+            if owner[start] >= 0:
+                spans.append((start, x - start))
+            start = x
+    return spans
 
 
 class Transition(Plugin):

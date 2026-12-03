@@ -19,6 +19,7 @@ import numpy as np
 from .config import EffectSpec, Project, SectionSpec, ShotSpec, SlotSpec
 from .media import probe
 from .plugins import Layout, Registry, Segment, SourceClip, TimeMap
+from .plugins.base import visible_columns
 
 # Distinct, readable section colors (used when a section doesn't set one).
 SECTION_COLORS = ["#3b6fd8", "#d8553b", "#2f9e6a", "#9b4fd1", "#d1a12f", "#2a9fb0", "#c8487e", "#6b7a2a"]
@@ -159,7 +160,7 @@ def auto_layout_transition(old: str, new: str, registry: Registry) -> str:
     """A sensible transition for a change of layout."""
     a, b = _columns(old, registry), _columns(new, registry)
     if a == b == 2:
-        seam = lambda name: sorted(p.x for p in registry.create("layouts", name).panels(1920, 1080))[1]
+        seam = lambda name: visible_columns(registry.create("layouts", name).panels(1920, 1080), 1920)[-1][0]
         return "split_slide" if seam(old) == seam(new) else "seam_shift"
     return {(3, 1): "center_expand", (1, 3): "columns_in", (2, 3): "squeeze_in", (3, 2): "squeeze_out",
             (2, 1): "split_open", (1, 2): "split_close", (2, 2): "split_slide"}.get((a, b), "column_cascade")

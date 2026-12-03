@@ -79,22 +79,24 @@ class SplitMirror(Layout):
 
 class WideLeft(Layout):
     name = "wide_left"
-    description = "Two columns: a wide 2/3 panel on the left (widescreen clip), a narrow 1/3 one on the right (vertical clip)."
+    description = ("A widescreen clip fills the frame as a background; a vertical clip sits on top in the right "
+                   "third, leaving the wide one visible across the left 2/3.")
     slots = ["wide", "narrow"]
 
     def panels(self, width, height):
         side, _ = _thirds(width)  # same edges as the triptych's columns, so transitions line up
-        return [Panel(0, 0, width - side, height, 0), Panel(width - side, 0, side, height, 1)]
+        return [Panel(0, 0, width, height, 0), Panel(width - side, 0, side, height, 1)]
 
 
 class WideRight(Layout):
     name = "wide_right"
-    description = "Two columns: a narrow 1/3 panel on the left (vertical clip), a wide 2/3 one on the right (widescreen clip)."
+    description = ("A widescreen clip fills the frame as a background; a vertical clip sits on top in the left "
+                   "third, leaving the wide one visible across the right 2/3.")
     slots = ["narrow", "wide"]
 
     def panels(self, width, height):
         side, _ = _thirds(width)
-        return [Panel(0, 0, side, height, 0), Panel(side, 0, width - side, height, 1)]
+        return [Panel(0, 0, width, height, 1), Panel(0, 0, side, height, 0)]
 
 
 def register(registry: Registry) -> None:
