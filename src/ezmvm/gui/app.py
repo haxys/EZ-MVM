@@ -303,12 +303,16 @@ class MainWindow(QMainWindow):
         self.fit.addItem("Letterbox (keep whole image)", "pad")
         self.crf = QSpinBox(minimum=0, maximum=51, toolTip="Lower is better quality and bigger files.")
         self.fade_out = self._seconds()
+        self.duck = QSpinBox(minimum=0, maximum=100, suffix=" %", singleStep=5)
+        self.duck.setToolTip("How loud the music stays while a shot plays its clip's own sound "
+                             "(turned on per slot in the Timeline tab). 100 % leaves the music alone.")
         f.addRow("Save to", self.out_pick)
         f.addRow("Resolution", self.resolution)
         f.addRow("Frame rate", self.fps)
         f.addRow("Framing", self.fit)
         f.addRow("Quality (CRF)", self.crf)
         f.addRow("Music fade-out", self.fade_out)
+        f.addRow("Music under clip sound", self.duck)
         return w
 
     @staticmethod
@@ -434,6 +438,7 @@ class MainWindow(QMainWindow):
         self._select(self.fit, o.fit)
         self.crf.setValue(o.crf)
         self.fade_out.setValue(p.audio.fade_out)
+        self.duck.setValue(round(p.audio.duck * 100))
         self._loaded = p
         if hasattr(self, "timeline"):
             self.timeline.history = type(self.timeline.history)()
@@ -448,7 +453,8 @@ class MainWindow(QMainWindow):
         p = copy.deepcopy(base)  # keeps settings the GUI doesn't expose (seeds, plugin options, ...)
         p.base_dir, p.intro, p.credits = self.base_dir, None, None
         p.audio = AudioSettings(path=self.audio_pick.text(), start=self.audio_start.value(),
-                                end=self.audio_end.value() or None, fade_out=self.fade_out.value())
+                                end=self.audio_end.value() or None, fade_out=self.fade_out.value(),
+                                duck=self.duck.value() / 100)
         p.clips = [copy.deepcopy(self.clip_at(i)) for i in range(self.clip_list.count())]
         p.clip_sync.enabled = self.sync_box.isChecked()
         p.beats.detector = self.detector.currentData()

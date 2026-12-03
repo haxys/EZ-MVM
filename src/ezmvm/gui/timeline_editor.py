@@ -7,8 +7,11 @@ it only through `ezmvm.edit`, and re-resolves the timeline after every edit.
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable
 
 import numpy as np
@@ -24,7 +27,7 @@ from ezmvm import edit
 from ezmvm.config import Project
 from ezmvm.media import decode_audio, probe, thumbnail
 from ezmvm.plugins import Registry
-from ezmvm.render import ANALYSIS_SR, audio_window
+from ezmvm.render import ANALYSIS_SR, audio_window, clip_sounds, preview_mix
 from ezmvm.timeline import Timeline, build_timeline
 
 log = logging.getLogger(__name__)
@@ -289,6 +292,11 @@ class TimelineCanvas(QWidget):
             p.drawRect(r.adjusted(1, 1, -1, -1))
             if r.width() > 40:
                 self._layout_icon(p, shot.layout, QRectF(r.left() + 5, r.top() + 5, 32, 18))
+            if r.width() > 24 and any(s.audio and s.clip for s in shot.slots):
+                badge = QRectF(r.right() - 20, r.top() + 4, 16, 16)  # this shot plays clip sound
+                p.fillRect(badge, QColor(0, 0, 0, 150))
+                p.setPen(Qt.white)
+                p.drawText(badge, Qt.AlignCenter, "♪")
             if r.width() > 50 and not any(s.clip and str(s.clip) in self.thumbs for s in shot.slots):
                 p.setPen(Qt.white)
                 labels = " | ".join(s.clip.name if s.clip else s.label for s in shot.slots)
@@ -561,6 +569,25 @@ class Inspector(QStackedWidget):
                     if abs(resolved.rate - 1.0) > 1e-3:
                         text += f" at {resolved.rate * 100:.0f}% speed"
                     g.addRow("", QLabel(text))
+            sound = QCheckBox("Play the clip's own sound with the music")
+            sound.setToolTip("Mix this clip's audio over the song for this shot. It follows beat-sync speed "
+                             "changes (pitch kept) and fades with the transitions.")
+            sound.setChecked(bool(spec_slot and spec_slot.audio))
+            vol = QSpinBox(minimum=0, maximum=400, singleStep=10, suffix=" %")
+            vol.setValue(round((spec_slot.volume if spec_slot and spec_slot.volume is not None else 1.0) * 100))
+            vol.setEnabled(sound.isChecked())
+            row = QHBoxLayout()
+            row.addWidget(sound)
+            row.addWidget(vol)
+            g.addRow("Sound", row)
+            if resolved is not None and resolved.clip is not None and not probe(resolved.clip).has_audio:
+                sound.setEnabled(sound.isChecked())  # still allow turning a stale setting off
+                vol.setEnabled(False)
+                g.addRow("", QLabel("This clip has no sound."))
+            sound.toggled.connect(lambda on, j=j: self._emit_shot(
+                lambda s: edit.set_slot(s, j, audio=True if on else None)))
+            vol.valueChanged.connect(lambda v, j=j: self._emit_shot(
+                lambda s: edit.set_slot(s, j, volume=None if v == 100 else v / 100)))
             sync.toggled.connect(lambda on, j=j: self._emit_shot(
                 lambda s: edit.set_slot(s, j, sync=None if on else False)))
             label.editingFinished.connect(lambda j=j, w=label: self._emit_shot(
@@ -769,6 +796,8 @@ class TimelineEditor(QWidget):
         self._timer = QTimer(self, interval=33, timeout=self._tick)
         self._loaded_media: str | None = None
         self._pending_seek: int | None = None
+        self._media_offset: float | None = None
+        self._mix_dir: tempfile.TemporaryDirectory | None = None
 
     # ------------------------------------------------------------ data
     def _audio_key(self, p: Project) -> tuple | None:
@@ -1014,7 +1043,44 @@ class TimelineEditor(QWidget):
             self.player.setPosition(int((self._audio_start() + t) * 1000))
 
     def _audio_start(self) -> float:
+        """Where output time 0 is in the file being played (the song's trim, or 0 for a preview mix)."""
+        if self._media_offset is not None:
+            return self._media_offset
         return max(0.0, self.current().audio.start)
+
+    def _playback_source(self) -> tuple[str, float]:
+        """The file to play and its offset: the song, or a mix with clip sound when any slot asks for it."""
+        song = self.analysis.key[0]
+        p = self.current()
+        if not any(sl.audio for sec in p.sections for sh in sec.shots for sl in sh.slots):
+            return song, max(0.0, p.audio.start)
+        try:
+            tl = self.tl
+            if not p.animatic.use_clips:  # generated slots only get footage (and its sound) when resolved with it
+                tl = build_timeline(p, self.analysis.beats, self.analysis.duration, self.registry, footage=True)
+            sounds = clip_sounds(tl)
+            if not sounds:
+                return song, max(0.0, p.audio.start)
+            key = repr((song, p.audio.start, p.audio.end, p.audio.fade_out, p.audio.duck,
+                        [tuple(vars(x).values()) for x in sounds]))
+            name = f"preview_{hashlib.sha1(key.encode()).hexdigest()[:16]}.wav"
+            if self._mix_dir is None:
+                self._mix_dir = tempfile.TemporaryDirectory(prefix="ezmvm-preview-")
+            out = Path(self._mix_dir.name) / name
+            if not out.exists():
+                from PySide6.QtWidgets import QApplication
+                QApplication.setOverrideCursor(Qt.WaitCursor)
+                try:
+                    for old in Path(self._mix_dir.name).glob("preview_*"):
+                        old.unlink(missing_ok=True)
+                    preview_mix(p, tl, out)
+                finally:
+                    QApplication.restoreOverrideCursor()
+            return str(out), 0.0
+        except Exception as exc:
+            log.warning("Could not mix clip sound for playback: %s", exc)
+            self.status.setText(f"⚠ Playing the song only: {exc}")
+            return song, max(0.0, p.audio.start)
 
     def toggle_play(self) -> None:
         if self.player is None or self.tl is None:
@@ -1024,8 +1090,8 @@ class TimelineEditor(QWidget):
             self._timer.stop()
             self.play_btn.setText("▶ Play")
             return
-        path = self.analysis.key[0]
-        pos = int((self._audio_start() + self.canvas.playhead) * 1000)
+        path, self._media_offset = self._playback_source()
+        pos = int((self._media_offset + self.canvas.playhead) * 1000)
         if self._loaded_media != path:
             self.player.setSource(QUrl.fromLocalFile(path))
             self._loaded_media = path

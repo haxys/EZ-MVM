@@ -31,6 +31,8 @@ class AudioSettings:
     start: float = 0.0
     end: float | None = None   # None = to the end of the song
     fade_out: float = 2.0
+    # Music level (0..1) while a slot plays its clip's own sound; 1 leaves the music alone.
+    duck: float = 1.0
 
 
 @dataclass
@@ -99,6 +101,8 @@ class SlotSpec:
     label: str | None = None
     color: str | None = None
     sync: bool | None = None   # False: keep this in-point; otherwise line the clip's visual beats up with the music
+    audio: bool | None = None  # True: mix the clip's own sound in with the music (off by default)
+    volume: float | None = None  # level of the clip's sound when `audio` is on (default 1.0 = as recorded)
 
 
 @dataclass
@@ -303,6 +307,13 @@ class Project:
             problems.append("Output width and height must be even numbers.")
         if self.beats.every < 1:
             problems.append("beats.every must be at least 1.")
+        if not 0 <= self.audio.duck <= 1:
+            problems.append("audio.duck must be between 0 and 1.")
+        for sec in self.sections:
+            for sh in sec.shots:
+                for sl in sh.slots:
+                    if sl.volume is not None and not 0 <= sl.volume <= 4:
+                        problems.append(f"Slot volume must be between 0 and 4 (section '{sec.name}').")
         if not 0 <= self.clip_sync.max_speed <= 0.5:
             problems.append("clip_sync.max_speed must be between 0 and 0.5.")
         return problems
@@ -316,6 +327,7 @@ path = "song.mp3"
 start = 0.0          # trim the song: start time in seconds
 # end = 180.0        # optional end time
 fade_out = 2.0
+# duck = 0.5         # music level while a slot plays its clip's own sound (slot: audio = true)
 
 [output]
 path = "my_video.mp4"

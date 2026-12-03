@@ -24,5 +24,9 @@ def media(tmp_path_factory):
     make(d / "bounce.mp4", "-f", "lavfi", "-i",
          "color=c=gray:s=320x180:r=30:d=4[bg];color=c=white:s=40x40:r=30:d=4[box];"
          "[bg][box]overlay=x='20+240*abs(mod(t\\,1)-0.5)':y=70")
+    # A clip with its own sound: a steady 1 kHz tone (the song is a 60 Hz kick), so a mix can be measured.
+    make(d / "talk.mp4", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=6", "-f", "lavfi", "-i",
+         "sine=frequency=1000:sample_rate=48000:d=6", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac",
+         "-shortest")
     make(d / "logo.png", "-f", "lavfi", "-i", "color=c=yellow:s=64x32", "-frames:v", "1")
     return d

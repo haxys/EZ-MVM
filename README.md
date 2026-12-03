@@ -148,6 +148,21 @@ beats_per_bar = 4  # major beats are every 4th beat from a section's first beat;
 `ezmvm timeline P --with-clips` shows the result per slot: `clip.mp4@1.23 ♪2 x1.04` is in-point 1.23 s,
 two marked beats on the beat, 104% speed. Visual beat detectors are plugins (`ezmvm.visual_beat_detectors`).
 
+**Clip sound.** By default only the song plays. For a shot where the footage's own sound matters (a
+line of dialogue, a crowd roar), tick **Play the clip's own sound with the music** on that slot in the shot
+inspector and set its level (100% = as recorded). The sound follows beat sync's speed change with
+`atempo`, so it stays in sync and keeps its pitch, and it fades with the transitions into and out of the
+shot. Clips without an audio stream are skipped with a warning. **Music under clip sound** on the Output
+tab dips the song while clip sound plays (100% = no dip). Timeline playback and the animatic both include it.
+
+```toml
+[audio]
+duck = 0.5   # music at 50% while a clip's own sound plays (1.0 = off)
+
+[[sections.shots]]
+slots = [{ clip = "clips/speech.mp4", start = 3.2, audio = true, volume = 0.8 }]
+```
+
 **Layout transitions.** Where the layout changes, EZ-MVM picks a transition that knows both layouts:
 `columns_in` (single to three columns: the columns slide in from the left, right and top),
 `center_expand` (three columns to single: the new shot opens in the centre column and widens),

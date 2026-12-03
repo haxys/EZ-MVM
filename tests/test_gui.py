@@ -132,3 +132,36 @@ def test_mark_clip_beats_dialog(window, media, tmp_path):
     window.project_from_widgets().save(out)
     back = Project.load(out)
     assert back.clips[-1].beats == [2.0] and back.clip_sync.enabled is False
+
+
+def test_clip_sound_toggle_and_preview(window, media, tmp_path):
+    ed = window.timeline
+    ed.assign_clips(0, 0, [str(media / "talk.mp4")])
+    ed.select_shot(0)
+
+    def widgets():
+        boxes = [b for b in ed.inspector.findChildren(QtWidgets.QCheckBox)
+                 if b.text().startswith("Play the clip's own sound")]
+        return boxes[-1], [s for s in ed.inspector.findChildren(QtWidgets.QSpinBox) if s.suffix() == " %"][-1]
+
+    assert ed._playback_source()[0].endswith("song.wav")  # nothing asks for clip sound yet
+    sound, vol = widgets()
+    assert not sound.isChecked() and not vol.isEnabled()
+    sound.setChecked(True)
+    slot = window._loaded.sections[0].shots[0].slots[0]
+    assert slot.audio is True and ed.tl.shots[0].slots[0].audio
+    _, vol = widgets()
+    vol.setValue(50)
+    assert window._loaded.sections[0].shots[0].slots[0].volume == 0.5
+
+    window.duck.setValue(40)
+    assert window.project_from_widgets().audio.duck == pytest.approx(0.4)
+    path, offset = ed._playback_source()
+    assert path.endswith(".wav") and "preview_" in path and offset == 0.0
+    assert ed._playback_source()[0] == path  # cached until something changes
+
+    # A clip without sound says so.
+    ed.assign_clips(1, 0, [str(media / "a.mp4")])
+    ed.select_shot(1)
+    labels = [lb.text() for lb in ed.inspector.findChildren(QtWidgets.QLabel)]
+    assert "This clip has no sound." in labels
