@@ -9,8 +9,8 @@ import threading
 from pathlib import Path
 
 try:
-    from PySide6.QtCore import QObject, Qt, QThread, QUrl, Signal
-    from PySide6.QtGui import QDesktopServices
+    from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal
+    from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
     from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox,
                                    QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
                                    QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit,
@@ -94,10 +94,10 @@ class LogHandler(logging.Handler, QObject):
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("EZ Music Video Maker")
         self.resize(1180, 760)
         self.registry = default_registry()
         self.project_path: Path | None = None
+        self._saved_state: dict | None = None
         self.base_dir = Path.cwd()
         self._thread: QThread | None = None
         self._worker: RenderWorker | None = None
@@ -122,9 +122,16 @@ class MainWindow(QMainWindow):
         self.log_view.setMaximumBlockCount(500)
         self.log_view.setFixedHeight(110)
 
-        open_btn, save_btn = QPushButton("Open project…"), QPushButton("Save project…")
-        open_btn.clicked.connect(self.open_project)
+        open_btn, save_btn = QPushButton("Open project…"), QPushButton("Save project")
+        save_as_btn = QPushButton("Save as…")
+        open_btn.clicked.connect(lambda: self.open_project())
         save_btn.clicked.connect(self.save_project)
+        save_as_btn.clicked.connect(self.save_project_as)
+        for keys, slot in ((QKeySequence.Open, lambda: self.open_project()), (QKeySequence.Save, self.save_project),
+                           (QKeySequence("Ctrl+Shift+S"), self.save_project_as)):  # Windows has no SaveAs default
+            act = QAction(self, shortcut=keys)
+            act.triggered.connect(slot)
+            self.addAction(act)
         self.analyse_btn = QPushButton("Detect beats")
         self.analyse_btn.clicked.connect(self.analyse)
         self.animatic_btn = QPushButton("Preview animatic")
@@ -139,7 +146,7 @@ class MainWindow(QMainWindow):
         self.cancel_btn.clicked.connect(self.cancel_render)
 
         buttons = QHBoxLayout()
-        for b in (open_btn, save_btn):
+        for b in (open_btn, save_btn, save_as_btn):
             buttons.addWidget(b)
         buttons.addStretch(1)
         for b in (self.analyse_btn, self.animatic_btn, self.render_btn, self.cancel_btn):
@@ -165,6 +172,11 @@ class MainWindow(QMainWindow):
             self.log_view.appendPlainText(f"warning: {err}")
 
         self.load_into_widgets(Project())
+        self._mark_clean()
+        # Edits come from many widgets and the timeline, so compare against the saved state instead of wiring each.
+        self._dirty_timer = QTimer(self, interval=1000)
+        self._dirty_timer.timeout.connect(self._check_modified)
+        self._dirty_timer.start()
 
     # ------------------------------------------------------------------ tabs
     def _build_media_tab(self) -> QWidget:
@@ -507,20 +519,50 @@ class MainWindow(QMainWindow):
             return
         try:
             self.load_into_widgets(Project.load(path))
-            self.project_path = Path(path)
-            self.setWindowTitle(f"EZ Music Video Maker: {self.project_path.name}")
         except Exception as exc:
             QMessageBox.critical(self, "Could not open project", str(exc))
-
-    def save_project(self) -> None:
-        start = str(self.project_path or self.base_dir / "project.toml")
-        path, _ = QFileDialog.getSaveFileName(self, "Save project", start, PROJECT_FILTER)
-        if not path:
             return
-        p = self.project_from_widgets()
-        p.save(path)
         self.project_path = Path(path)
+        self._mark_clean()
+
+    def save_project(self) -> bool:
+        """Save to the project's file; only ask where for a project that has never been saved or opened."""
+        if self.project_path is None:
+            return self.save_project_as()
+        return self._write_project(self.project_path)
+
+    def save_project_as(self) -> bool:
+        start = str(self.project_path or self.base_dir / "project.toml")
+        path, _ = QFileDialog.getSaveFileName(self, "Save project as", start, PROJECT_FILTER)
+        return bool(path) and self._write_project(Path(path))
+
+    def _write_project(self, path: Path) -> bool:
+        try:
+            self.project_from_widgets().save(path)
+        except Exception as exc:
+            QMessageBox.critical(self, "Could not save project", str(exc))
+            return False
+        self.project_path = path
+        self._mark_clean()
         self.status.setText(f"Saved {path}")
+        return True
+
+    def _current_state(self) -> dict | None:
+        try:
+            return self.project_from_widgets().to_dict()
+        except Exception:  # a half-edited widget shouldn't break the title bar
+            return None
+
+    def _mark_clean(self) -> None:
+        self._saved_state = self._current_state()
+        name = self.project_path.name if self.project_path else "Untitled"
+        self.setWindowTitle(f"{name}[*] - EZ Music Video Maker")
+        self.setWindowModified(False)
+
+    def _check_modified(self) -> None:
+        state = self._current_state()
+        if state is not None:
+            self.setWindowModified(state != self._saved_state)
 
     def analyse(self) -> None:
         from ezmvm.render import detect_beats
