@@ -40,6 +40,8 @@ class Slot:
     volume: float = 1.0
     follows: int | None = None  # index of the previous shot's slot this one continues
     time_map: TimeMap | None = None  # set by a retiming effect (speed ramp); overrides `rate`
+    name: str = ""             # the layout's name for this slot, e.g. "left"
+    follow: str | None = None  # name of the previous shot's slot this one continues (see `follows`)
 
 
 @dataclass
@@ -385,7 +387,8 @@ def _fill_slots(project: Project, drafts: Sequence[_Draft], shots: list[Timeline
                     where = (f"the previous shot ({drafts[k - 1].layout}) has slots {', '.join(prev_names)}"
                              if k else "it is the first shot")
                     raise ValueError(f"Shot '{d.label}': slot '{slot_name}' follows '{spec.follow}', but {where}")
-                shot.slots.append(Slot(None, 0.0, "", "", sync=False, follows=prev_names.index(spec.follow)))
+                shot.slots.append(Slot(None, 0.0, "", "", sync=False, follows=prev_names.index(spec.follow),
+                                       name=slot_name, follow=spec.follow))
                 follows.append((k, j, spec))
                 continue
             label = spec.label or (d.label if len(names) == 1 else f"{d.label} · {slot_name}")
@@ -396,7 +399,7 @@ def _fill_slots(project: Project, drafts: Sequence[_Draft], shots: list[Timeline
                 label, path = spec.label or Path(spec.clip).name, None
             shot.slots.append(Slot(path, spec.start, label, spec.color or shade(color, j), sync=spec.sync is not False,
                                    audio=bool(spec.audio),
-                                   volume=spec.volume if spec.volume is not None else 1.0))
+                                   volume=spec.volume if spec.volume is not None else 1.0, name=slot_name))
             # Labels are choreography notes; only an explicit color keeps a slot a color field.
             if path is None and not spec.color and clips:
                 needs.append((k, j))
