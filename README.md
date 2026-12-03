@@ -250,6 +250,39 @@ slot of the previous shot, from where it left off and at the same speed (its sou
 makes `squeeze_in` look like one continuous move: the two halves carry on while the third clip pushes in.
 In the app, it's the slot's **Continues** setting.
 
+A continued clip also keeps its place on screen: the new panel is a window onto the same picture, so the
+footage doesn't move. Full frame -> `wide_left` keeps the clip's left edge on the frame's left edge, and a
+triptych column that continues it shows exactly the pixels that were there, so new clips appear to drop in
+over it. A layout change into a shot that continues a clip picks `panel_drop` unless you set a transition;
+`squeeze_in`/`squeeze_out` and `seam_shift` keep continued clips still too. If the new panel needs picture
+the clip didn't have there (a new 2/3 clip, centred, that continues into `wide_right`, or a 1/3 vertical
+going full frame), it moves as little as it can: it slides until it lines up with the panel's edge, or
+scales up if it is too small. This applies with `fit = "crop"` (the default).
+
+```toml
+# A full-frame clip, then verticals drop in on the right, the centre and the left, one per beat.
+[[sections.shots]]
+beats = 1
+layout = "single"
+slots = [{ clip = "clips/wide.mp4" }]
+
+[[sections.shots]]
+beats = 1
+layout = "wide_left"
+slots = [{ follow = "main" }, { clip = "clips/v1.mp4" }]
+
+[[sections.shots]]
+beats = 1
+layout = "triptych"
+slots = [{ follow = "wide" }, { clip = "clips/v2.mp4" }, { follow = "narrow" }]
+transition = "panel_drop"  # same layout: name it (layout changes into a continued clip pick it already)
+
+[[sections.shots]]
+beats = 1
+layout = "triptych"
+slots = [{ clip = "clips/v3.mp4" }, { follow = "center" }, { follow = "right" }]
+```
+
 ```toml
 [[sections.shots]]
 layout = "split"

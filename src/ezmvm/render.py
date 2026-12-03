@@ -16,12 +16,13 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Sequence
 
 import numpy as np
 
 from .config import Project
 from .media import Cancelled, decode_audio, default_font, filter_script_args, probe, run_ffmpeg
+from .framing import Placement, changed_regions, timeline_placements
 from .effects import audio_segments, frame_filter, make as make_effect, setpts_expr, shot_context
 from .plugins import BeatDetector, Layout, OverlayContext, Registry, TimeMap, TransitionContext, default_registry
 from .timeline import Timeline, TimelineShot, build_timeline
@@ -237,6 +238,15 @@ class Renderer:
             self.fmt = Format(o.width, o.height, o.fps, o.fit, o.crf, o.preset)
         self.font: str | None = None  # font file name inside the work dir
 
+    def plan_placements(self, tl: Timeline) -> list[list[Placement | None]]:
+        """Where each slot's clip sits on screen; continued clips keep their place (see framing.py)."""
+        def size_of(path: Path) -> tuple[int, int] | None:
+            try:
+                return probe(path).display_size
+            except Exception:  # unreadable: let FFmpeg fit it per panel (and report the real error)
+                return None
+        return timeline_placements(tl, self.reg, self.fmt.width, self.fmt.height, self.fmt.fit, size_of)
+
     # Overall progress budget per stage.
     _STAGES = {"analyse": (0.0, 0.05), "shots": (0.05, 0.55), "final": (0.55, 1.0)}
 
@@ -286,8 +296,9 @@ class Renderer:
             if font:
                 self.font = "font" + font.suffix.lower()
                 shutil.copyfile(font, work / self.font)
-            shot_files = self._render_shots(tl, work)
-            self._render_final(tl, shot_files, work, out_path)
+            places = self.plan_placements(tl)
+            shot_files = self._render_shots(tl, work, places)
+            self._render_final(tl, shot_files, work, out_path, places)
         finally:
             if self.keep_temp:
                 log.info("Kept temporary files in %s", work)
@@ -317,7 +328,7 @@ class Renderer:
         return f
 
     # ------------------------------------------------------------------ stage 1: compose shots
-    def _render_shots(self, tl: Timeline, work: Path) -> list[Path]:
+    def _render_shots(self, tl: Timeline, work: Path, places: list[list[Placement | None]]) -> list[Path]:
         total = len(tl.shots)
         done = [0.0] * total
         lock = threading.Lock()
@@ -331,12 +342,13 @@ class Renderer:
                     self._report("shots", sum(done) / total)
 
             ctx = shot_context(self.p, tl, i, self.fmt.width, self.fmt.height, self.fmt.fps, self.animatic)
-            return self._compose_shot(i, tl.shots[i], work, prog, ctx)
+            return self._compose_shot(i, tl.shots[i], work, prog, ctx, places[i])
 
         with ThreadPoolExecutor(self.workers) as pool:
             return list(pool.map(one, range(total)))
 
-    def _compose_shot(self, i: int, shot: TimelineShot, work: Path, prog, ctx=None) -> Path:
+    def _compose_shot(self, i: int, shot: TimelineShot, work: Path, prog, ctx=None,
+                      placements: Sequence[Placement | None] = ()) -> Path:
         """Render one shot at exact length: every layout panel filled with footage or a placeholder."""
         f = self.fmt
         length = shot.length
@@ -355,6 +367,7 @@ class Renderer:
             if not mine:
                 continue
             if slot.clip is not None:
+                place = placements[j] if j < len(placements) else None
                 tm = slot.time_map
                 if tm is not None:
                     # Speed ramp: fast, then slow from the landing beat. Smoothing slow motion is costly, so
@@ -362,7 +375,8 @@ class Renderer:
                     inputs += ["-ss", f"{tm.start:.3f}", "-t", f"{tm.span(length) + 0.5:.3f}", "-i", str(slot.clip)]
                     big = max(mine, key=lambda pn: pn.w * pn.h)
                     smooth = tm.smooth != "none" and not self.animatic  # previews stay fast
-                    pre = f"{fit_filter(big.w, big.h, f.fit)}," if smooth else ""
+                    pre = ((f"scale={place.w}:{place.h},setsar=1," if place else f"{fit_filter(big.w, big.h, f.fit)},")
+                           if smooth else "")
                     speed = f"setpts='{setpts_expr(tm)}',{pre}"
                     rate_filter = frame_filter(tm, f.fps) if smooth else f"fps={f.fps}"
                 else:
@@ -379,7 +393,13 @@ class Renderer:
                              else f"{src}[{names[0]}]")
                 for k, (pnl, nm) in enumerate(zip(mine, names)):
                     flip = ",hflip" if pnl.hflip else ""
-                    graph.append(f"[{nm}]{fit_filter(pnl.w, pnl.h, f.fit)}{flip}[p{j}_{k}]")
+                    if place is not None:  # one panel: a window into the clip where it sits on screen
+                        cx, cy = place.crop(pnl)
+                        scale = "" if tm is not None and smooth else f"scale={place.w}:{place.h},setsar=1,"
+                        geo = f"{scale}crop={pnl.w}:{pnl.h}:{cx}:{cy}"
+                    else:
+                        geo = fit_filter(pnl.w, pnl.h, f.fit)
+                    graph.append(f"[{nm}]{geo}{flip}[p{j}_{k}]")
                     labels.append((f"p{j}_{k}", pnl.x, pnl.y))
                     order.append(layer[id(pnl)])
             else:
@@ -420,7 +440,8 @@ class Renderer:
         return dst
 
     # ------------------------------------------------------------------ stage 2: assemble
-    def _render_final(self, tl: Timeline, shots: list[Path], work: Path, out_path: Path) -> None:
+    def _render_final(self, tl: Timeline, shots: list[Path], work: Path, out_path: Path,
+                      places: list[list[Placement | None]]) -> None:
         f, p = self.fmt, self.p
         inputs: list[list[str]] = [["-i", s.name] for s in shots]  # cwd=work keeps names short
         graph: list[str] = []
@@ -435,15 +456,12 @@ class Renderer:
             if getattr(trans, "layout_aware", False):
                 after = tl.shots[k + 1]
                 to_panels = tuple(self.reg.create("layouts", after.layout).panels(f.width, f.height))
-                changed = None
-                if after.layout == shot.layout:
-                    # A slot that follows the same slot keeps playing, so its panels don't change.
-                    keep = {j for j, sl in enumerate(after.slots) if sl.follows == j}
-                    changed = tuple(pn for pn in to_panels if pn.slot not in keep)
+                from_panels = tuple(self.reg.create("layouts", shot.layout).panels(f.width, f.height))
+                # A continued clip keeps its pixels, so only the rest of the frame changes.
+                changed = changed_regions(f.width, f.height, from_panels, to_panels, places[k], places[k + 1],
+                                          [sl.follows for sl in after.slots], after.layout == shot.layout)
                 kw["ctx"] = TransitionContext(
-                    f.width, f.height, f.fps, shot.layout, after.layout,
-                    tuple(self.reg.create("layouts", shot.layout).panels(f.width, f.height)),
-                    to_panels, changed)
+                    f.width, f.height, f.fps, shot.layout, after.layout, from_panels, to_panels, changed)
             graph.append(trans.filter(cur, f"s{k + 1}", nxt, shot.end, shot.transition_duration, **kw))
             cur = nxt
 

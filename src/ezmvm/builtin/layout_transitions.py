@@ -8,11 +8,11 @@ a per-pixel `xfade` expression at 1080p.
 In the composite, [a] is the tail of the old shot and [b] the head of the new one, both exactly
 `duration` long. The column geometry comes from the layouts on either side of the cut.
 
-Panels that change width (squeeze_in / squeeze_out) can't be animated with `crop`, whose size is fixed
-when the graph starts. Instead each panel's footage slides by half the width it loses, so the visible
-part stays centred, and whatever spills over is covered by the neighbouring panel. With `fit = "cover"`
-that matches how the narrower panel crops the same clip, so a slot that `follow`s across the cut
-continues seamlessly.
+Panels that change width (squeeze_in / squeeze_out, seam_shift) can't be animated with `crop`, whose size
+is fixed when the graph starts. A panel whose clip continues across the cut keeps its footage still (the
+renderer keeps a continued clip where it was on screen, see ezmvm/framing.py), and the moving seam just
+reveals or covers it. A panel with a new clip slides its footage by half the width it gains or loses, so
+it stays centred, and whatever spills over is covered by the neighbouring panel.
 """
 
 from __future__ import annotations
@@ -219,10 +219,13 @@ class Squeeze(SplitTransition):
         xl = f"({M}+{S - M}*{f})"          # right edge of the left panel
         xr = f"({M}+{S + C - M}*{f})"      # left edge of the right panel
         sides, centre = (a, b) if self.opening else (b, a)
-        # Slide each half by half of what it loses, so it stays centred in its narrowing panel.
+        # Slide each half by half of what it loses, so it stays centred in its narrowing panel; a half whose
+        # clip continues stays still (the triptych shows the same pixels of it).
+        ldx = "0" if ctx.unchanged(0, S) else f"({xl}-{M})/2"
+        rdx = "0" if ctx.unchanged(S + C, W) else f"({xr}-{M})/2"
         body = (f"{halves(sides, out + 's', M, W, H, keep=True)};"
-                f"[{out}s_f][{out}s_l]overlay=x='({xl}-{M})/2':y=0[{out}_1];"
-                f"[{out}_1][{out}s_r]overlay=x='{M}+({xr}-{M})/2':y=0[{out}_2]")
+                f"[{out}s_f][{out}s_l]overlay=x='{ldx}':y=0[{out}_1];"
+                f"[{out}_1][{out}s_r]overlay=x='{M}+{rdx}':y=0[{out}_2]")
         m = mask(f"{out}_m", d, W, H, fps, "white",
                  [("black", W, H, f"{xl}-{W}", "0"), ("black", W, H, xr, "0")])
         return f"{body};" + self.masked(f"{out}_2", centre, out, m, f"{out}_m")
@@ -244,8 +247,8 @@ class SeamShift(ColumnTransition):
     """Two columns -> two columns with the seam somewhere else (halves <-> 2/3 + 1/3, or 2/3 left <-> right).
 
     The seam slides to its new place. A panel that grows shows the new shot (its footage is already wide
-    enough), a panel that shrinks keeps the old one; both stay centred as they resize, so slots that
-    `follow` across the cut carry on seamlessly.
+    enough), a panel that shrinks keeps the old one. A panel whose clip continues across the cut stays
+    still while the seam reveals or covers it; one with a new clip stays centred as it resizes.
     """
 
     name = "seam_shift"
@@ -259,22 +262,25 @@ class SeamShift(ColumnTransition):
         x = f"({m0}+{m1 - m0}*{ease(d)})"
         (ls, lw), (rs, rx) = ((b, m1), (a, m0)) if m1 >= m0 else ((a, m0), (b, m1))
         rw = W - rx
+        lo, hi = min(m0, m1), max(m0, m1)  # each side's columns on both sides of the cut: 0..lo and hi..W
+        lx = "0" if ctx.unchanged(0, lo) else f"({x}-{lw})/2"
+        rx_ = str(rx) if ctx.unchanged(hi, W) else f"{x}+({W}-{x}-{rw})/2"
         canvas = lambda n: f"color=c=black:s={W}x{H}:r={fps}:d={d:.4f}[{out}_{n}]"
         parts = [f"[{ls}]crop={lw}:{H}:0:0[{out}_l]", f"[{rs}]crop={rw}:{H}:{rx}:0[{out}_r]",
                  canvas("cl"), canvas("cr"),
-                 f"[{out}_cl][{out}_l]overlay=x='({x}-{lw})/2':y=0[{out}_lf]",
-                 f"[{out}_cr][{out}_r]overlay=x='{x}+({W}-{x}-{rw})/2':y=0[{out}_rf]"]
+                 f"[{out}_cl][{out}_l]overlay=x='{lx}':y=0[{out}_lf]",
+                 f"[{out}_cr][{out}_r]overlay=x='{rx_}':y=0[{out}_rf]"]
         m = mask(f"{out}_m", d, W, H, fps, "black", [("white", W, H, f"{x}-{W}", "0")])
         return ";".join(parts) + ";" + self.masked(f"{out}_rf", f"{out}_lf", out, m, f"{out}_m")
 
 
 # ----------------------------------------------------------------------------- per-panel swaps
 class PanelTransition(ColumnTransition):
-    """Swaps only the panels whose clip changes; panels whose slot `follow`s carry on untouched.
+    """Swaps only the parts of the frame whose clip changes; clips that continue carry on untouched.
 
-    Each changed panel runs FFmpeg's xfade between its old and new content, cropped to the panel, and
-    is laid back over the new shot. When the layout changes (or nothing follows), the whole frame is
-    one panel. Panels on the left of the frame use `left_mode`, on the right `right_mode`, in the
+    Each changed panel (or the part of it that changes, e.g. where a continued clip is revealed past its
+    old panel) runs FFmpeg's xfade between its old and new content, cropped to that rectangle, and is
+    laid back over the new shot. When nothing continues, the whole frame is one panel. Panels on the left of the frame use `left_mode`, on the right `right_mode`, in the
     middle `mode`, so slides come in from the nearest edge.
     """
 

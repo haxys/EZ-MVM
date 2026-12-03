@@ -158,8 +158,15 @@ def _columns(layout: str, registry: Registry) -> int:
     return len(registry.create("layouts", layout).panels(1920, 1080))
 
 
-def auto_layout_transition(old: str, new: str, registry: Registry) -> str:
-    """A sensible transition for a change of layout."""
+def auto_layout_transition(old: str, new: str, registry: Registry, follows: bool = False) -> str:
+    """A sensible transition for a change of layout.
+
+    With `follows` (the new shot continues a clip), the new clips drop into the panels that change while
+    the continued clip stays where it is on screen. Moving seams (squeeze_in/out, seam_shift) keep a
+    continued clip still too, so they remain a good explicit choice when it stays on its side of the frame.
+    """
+    if follows:
+        return "panel_drop"
     a, b = _columns(old, registry), _columns(new, registry)
     if a == b == 2:
         seam = lambda name: visible_columns(registry.create("layouts", name).panels(1920, 1080), 1920)[-1][0]
@@ -301,7 +308,8 @@ def build_timeline(project: Project, detected: np.ndarray, duration: float, regi
                 names.append(project.transitions.layout_change[lc_count % len(project.transitions.layout_change)])
                 lc_count += 1
             else:
-                names.append(auto_layout_transition(d.layout, nxt.layout, registry))
+                follows = any(sp.follow for sp in nxt.spec_slots)
+                names.append(auto_layout_transition(d.layout, nxt.layout, registry, follows))
             continue
         spec = kept_specs[d.section]
         swap = spec.pattern and nxt.section == d.section and nxt.spec_index is None

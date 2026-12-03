@@ -36,9 +36,16 @@ class TransitionContext:
     to_layout: str
     from_panels: tuple["Panel", ...]
     to_panels: tuple["Panel", ...]
-    #: Panels of the new layout whose content changes at the cut; the others carry on (their slot
-    #: `follow`s the same slot). None when everything changes (e.g. the layout changes).
+    #: Parts of the new layout's panels whose picture changes at the cut; the rest of the frame carries on
+    #: pixel for pixel (a slot `follow`s a clip that stays where it was on screen). None when everything
+    #: changes.
     changed: tuple["Panel", ...] | None = None
+
+    def unchanged(self, x0: int, x1: int) -> bool:
+        """True if the columns x0..x1 show the same clip, at the same place, on both sides of the cut."""
+        if self.changed is None:
+            return False
+        return not any(p.x < x1 and p.x + p.w > x0 for p in self.changed)
 
     def columns(self) -> tuple[int, int]:
         """(side, centre) column widths: from a three-column layout on either side, else thirds."""

@@ -602,7 +602,8 @@ class Inspector(QStackedWidget):
                 for prev_name in self.registry.get("layouts", tl.shots[index - 1].layout).slots:
                     follow.addItem(f"Yes: the previous shot's '{prev_name}' slot", prev_name)
             follow.setToolTip("Keep playing a clip from the previous shot, from where it left off, at the same "
-                              "speed. Use it so the halves of a split carry on through squeeze_in.")
+                              "speed and in the same place on screen, so the new panel shows a window of it. Use it so the "
+                              "halves of a split carry on through squeeze_in, or to drop clips in over a full-frame one.")
             follow.setCurrentIndex(max(0, follow.findData(spec_slot.follow)) if spec_slot and spec_slot.follow else 0)
             follow.setEnabled(follow.count() > 1)
             g.addRow("Continues", follow)
