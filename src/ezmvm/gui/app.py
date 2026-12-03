@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import re
 import sys
 import threading
 from pathlib import Path
@@ -21,6 +22,7 @@ except ImportError as exc:  # pragma: no cover
 from ezmvm.config import (AudioSettings, Clip, CreditsSettings, IntroSettings, OverlaySpec, Project)
 from ezmvm.media import Cancelled
 from ezmvm.plugins import default_registry
+from ezmvm.scenes import VIDEO_EXTS
 
 VIDEO_FILTER = "Video (*.mp4 *.mkv *.mov *.webm *.avi *.m4v);;All files (*)"
 AUDIO_FILTER = "Audio (*.mp3 *.wav *.flac *.ogg *.m4a *.aac *.opus);;All files (*)"
@@ -30,13 +32,117 @@ RESOLUTIONS = {"1080p (1920x1080)": (1920, 1080), "720p (1280x720)": (1280, 720)
                "4K (3840x2160)": (3840, 2160), "Vertical 1080x1920": (1080, 1920),
                "Square 1080x1080": (1080, 1080)}
 POSITIONS = ["bottom-right", "bottom-left", "top-right", "top-left", "center"]
+DROP_STYLE = "border: 2px dashed palette(highlight);"
+
+
+def filter_exts(file_filter: str) -> set[str]:
+    """The extensions named in a file dialog filter's first group, e.g. {".mp3", ".wav"}."""
+    return {e.lower() for e in re.findall(r"\*(\.\w+)", file_filter.split(";;")[0])}
+
+
+def collect_media(paths: list[str], exts: set[str]) -> tuple[list[str], list[str]]:
+    """Expand dropped paths into files with a wanted extension. Folders are searched (with subfolders, in name
+    order). Returns (accepted, skipped); skipped lists files with another extension."""
+    accepted, skipped = [], []
+    for raw in paths:
+        p = Path(raw)
+        files = sorted((f for f in p.rglob("*") if f.is_file()), key=lambda f: str(f).lower()) if p.is_dir() else [p]
+        for f in files:
+            if f.suffix.lower() in exts:
+                accepted.append(str(f))
+            elif not p.is_dir():  # files that merely sit in a dropped folder aren't worth reporting
+                skipped.append(str(f))
+    return accepted, skipped
+
+
+def _local_paths(mime) -> list[str]:
+    return [u.toLocalFile() for u in mime.urls() if u.isLocalFile()] if mime.hasUrls() else []
+
+
+class DropLineEdit(QLineEdit):
+    """A line edit that takes one dropped file with a wanted extension (instead of pasting its file:// URL)."""
+
+    def __init__(self, exts: set[str]) -> None:
+        super().__init__()
+        self.exts = exts
+
+    def _wanted(self, event) -> str | None:
+        files, _ = collect_media(_local_paths(event.mimeData())[:1], self.exts)
+        return files[0] if files else None
+
+    def dragEnterEvent(self, event) -> None:
+        if self._wanted(event):
+            event.acceptProposedAction()
+            self.setStyleSheet(DROP_STYLE)
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event) -> None:
+        if self._wanted(event):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, event) -> None:
+        self.setStyleSheet("")
+
+    def dropEvent(self, event) -> None:
+        self.setStyleSheet("")
+        path = self._wanted(event)
+        if path:
+            self.setText(path)
+            event.acceptProposedAction()
+
+
+class ClipList(QListWidget):
+    """The clip list: drag to reorder, or drop video files and folders from the desktop to import them."""
+
+    def __init__(self, on_drop) -> None:
+        super().__init__()
+        self.on_drop = on_drop  # on_drop(paths, row): row is where they were dropped, or None for the end
+        self.setDragDropMode(QAbstractItemView.InternalMove)  # external file drops are handled below
+        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
+
+    def _drop_row(self, pos) -> int | None:
+        item = self.itemAt(pos)
+        if item is None:
+            return None
+        row = self.row(item)
+        return row + 1 if pos.y() > self.visualItemRect(item).center().y() else row
+
+    def dragEnterEvent(self, event) -> None:
+        if _local_paths(event.mimeData()):
+            event.acceptProposedAction()
+            self.setStyleSheet(DROP_STYLE)
+        else:
+            super().dragEnterEvent(event)
+
+    def dragMoveEvent(self, event) -> None:
+        if _local_paths(event.mimeData()):
+            event.acceptProposedAction()
+        else:
+            super().dragMoveEvent(event)
+
+    def dragLeaveEvent(self, event) -> None:
+        self.setStyleSheet("")
+        super().dragLeaveEvent(event)
+
+    def dropEvent(self, event) -> None:
+        self.setStyleSheet("")
+        paths = _local_paths(event.mimeData())
+        if not paths:
+            super().dropEvent(event)
+            return
+        event.setDropAction(Qt.CopyAction)
+        event.accept()
+        self.on_drop(paths, self._drop_row(event.position().toPoint()))
 
 
 class FilePicker(QWidget):
     def __init__(self, caption: str, file_filter: str, save: bool = False) -> None:
         super().__init__()
         self.caption, self.file_filter, self.save = caption, file_filter, save
-        self.edit = QLineEdit()
+        self.edit = QLineEdit() if save else DropLineEdit(filter_exts(file_filter))
         btn = QPushButton("Browse…")
         btn.clicked.connect(self._browse)
         lay = QHBoxLayout(self)
@@ -189,9 +295,7 @@ class MainWindow(QMainWindow):
         form.addRow("Start at", self.audio_start)
         form.addRow("End at", self.audio_end)
 
-        self.clip_list = QListWidget()
-        self.clip_list.setDragDropMode(QAbstractItemView.InternalMove)
-        self.clip_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.clip_list = ClipList(self.drop_clip_paths)
         add, rm = QPushButton("Add clips…"), QPushButton("Remove")
         split = QPushButton("Split videos into scenes…")
         split.setToolTip("Pre-process a folder of long videos: save every scene (between the cuts already in "
@@ -216,7 +320,7 @@ class MainWindow(QMainWindow):
         row.addWidget(split)
         row.addWidget(self.sync_box)
         row.addStretch(1)
-        row.addWidget(QLabel("Drag to reorder. Double-click to mark beats."))
+        row.addWidget(QLabel("Drop videos or folders here. Drag to reorder. Double-click to mark beats."))
 
         lay = QVBoxLayout(w)
         lay.addLayout(form)
@@ -346,9 +450,36 @@ class MainWindow(QMainWindow):
         item.setText(clip.path + (f"    ♪ {n} beat{'s' if n != 1 else ''}" if n else ""))
         item.setData(Qt.UserRole, clip)  # keeps start/end trims and beats that the list doesn't show
 
-    def add_clip_paths(self, paths: list[str]) -> None:
-        for p in paths:
-            self.clip_list.addItem(self._clip_item(Clip(path=p)))
+    def add_clip_paths(self, paths: list[str], row: int | None = None) -> None:
+        for i, p in enumerate(paths):
+            if row is None:
+                self.clip_list.addItem(self._clip_item(Clip(path=p)))
+            else:
+                self.clip_list.insertItem(row + i, self._clip_item(Clip(path=p)))
+
+    def drop_clip_paths(self, paths: list[str], row: int | None = None) -> None:
+        """Import video files and folders dropped on the clip list, skipping non-videos and clips already in it."""
+        videos, skipped = collect_media(paths, VIDEO_EXTS)
+        base = Project(base_dir=self.base_dir)
+        have = {str(base.resolve(self.clip_at(i).path).resolve()) for i in range(self.clip_list.count())}
+        new, dupes = [], 0
+        for v in videos:
+            key = str(Path(v).resolve())
+            if key in have:
+                dupes += 1
+            else:
+                have.add(key)
+                new.append(v)
+        self.add_clip_paths(new, row)
+        msg = f"Added {len(new)} clip{'s' if len(new) != 1 else ''}."
+        if dupes:
+            msg += f" {dupes} already in the list."
+        if skipped:
+            names = ", ".join(Path(p).name for p in skipped[:3]) + ("…" if len(skipped) > 3 else "")
+            msg += f" Skipped {len(skipped)} non-video file{'s' if len(skipped) != 1 else ''}: {names}"
+        if not new and not dupes and not skipped:
+            msg = "No video files found in what was dropped."
+        self.status.setText(msg)
 
     def clip_at(self, row: int) -> Clip:
         return self.clip_list.item(row).data(Qt.UserRole)
