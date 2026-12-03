@@ -889,7 +889,8 @@ class TimelineEditor(QWidget):
         redo.clicked.connect(self.redo)
         refresh.clicked.connect(lambda: self.reload(force=True))
         for key, fn in (("Space", self.toggle_play), ("T", self.tap), ("S", lambda: self.add_section(self.canvas.playhead)),
-                        (QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo)):
+                        (QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
+                        (QKeySequence.Delete, lambda: self.remove_shot())):
             sc = QShortcut(QKeySequence(key), self)
             sc.setContext(Qt.WidgetWithChildrenShortcut)
             sc.activated.connect(fn)
@@ -1085,6 +1086,13 @@ class TimelineEditor(QWidget):
             except ValueError:
                 split = menu.addAction("Split shot (no beat inside it)")
                 split.setEnabled(False)
+            in_section = sum(1 for x in self.tl.shots if x.section == shot.section)
+            first = k == 0 or self.tl.shots[k - 1].section != shot.section
+            rm = menu.addAction("Remove shot (the next one takes its time)" if first else
+                                "Remove shot (the previous one takes its time)", lambda: self.remove_shot(k))
+            if in_section < 2:
+                rm.setText("Remove shot (the only one in its section)")
+                rm.setEnabled(False)
             self._add_clear_actions(menu, k)
             menu.addSeparator()
             menu.addAction("Pin this shot", lambda: self.apply(lambda p, tl: edit.pin_shot(p, tl, k)))
@@ -1102,6 +1110,16 @@ class TimelineEditor(QWidget):
             self.select_shot(edit.shot_at(self.tl, t))
             note = "" if kind == "downbeat" else " (no downbeat inside the shot, so on the nearest beat)"
             self.status.setText(f"Split at {_fmt_time(t)}{note}")
+
+    def remove_shot(self, k: int | None = None) -> None:
+        """Delete shot k (default: the selected one); its neighbour in the section takes its time."""
+        k = self.canvas.selected_shot if k is None else k
+        if self.tl is None or k is None or k >= len(self.tl.shots):
+            return
+        result: list[int] = []
+        if self.apply(lambda p, tl: result.append(edit.remove_shot(p, tl, k))):
+            self.select_shot(result[0])
+            self.status.setText("Shot removed")
 
     def clear_slot(self, k: int, j: int | None) -> None:
         if self.apply(lambda p, tl: edit.clear_slot(p, tl, k, j)):

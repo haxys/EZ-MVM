@@ -169,6 +169,53 @@ def footage_needed(tl: Timeline, shot_index: int, slot_index: int | None = None)
     return max(need, default=shot.length)
 
 
+def remove_shot(project: Project, tl: Timeline, shot_index: int) -> int:
+    """Delete shot `shot_index`; the shot before it (in the same section) grows to cover its time, or,
+    for the first shot of a section, the shot after it starts earlier instead.
+
+    The grown shot keeps its own layout, clips and effects. Growing the previous shot, it takes over the
+    removed shot's outgoing transition. Slots of the shot after the gap that continued ("follow") a slot
+    the new neighbour doesn't have go back to empty. Returns the timeline index of the grown shot.
+    """
+    shot = tl.shots[shot_index]
+    sec = tl.sections[shot.section]
+    in_section = [k for k, s in enumerate(tl.shots) if s.section == shot.section]
+    if len(in_section) < 2:
+        raise ValueError(f"'{shot.label}' is the only shot in '{sec.name}': delete or move the section instead")
+    first = shot_index == in_section[0]
+    keep, gone = (shot_index + 1, shot_index) if first else (shot_index - 1, shot_index)
+    a, b = sorted((keep, gone))
+
+    def shown(k: int) -> int:
+        return _beats_in(tl, k)
+    beats = shown(a) + shown(b)
+    if abs(tl.shots[b].end - sec.end) < 1e-6:
+        beats += 1  # "to the end of the section", as pin_shot does
+    sec_i, last_i = pin_shot(project, tl, b)
+    shots = project.sections[sec_i].shots
+    keep_i, gone_i = (last_i, last_i - 1) if first else (last_i - 1, last_i)
+    kept, removed = shots[keep_i], shots[gone_i]
+    kept.beats = beats
+    if not first:
+        kept.transition, kept.transition_duration = removed.transition, removed.transition_duration
+    del shots[gone_i]
+
+    # The shot now right after the gap must only follow slots its new previous shot has.
+    if first:  # the grown shot now comes after whatever preceded the removed one
+        after, before = kept, (shot_index - 1 if shot_index > 0 else None)
+    else:
+        after, before = None, keep
+        if b + 1 < len(tl.shots) and tl.shots[b + 1].spec_index is not None:
+            nxt = tl.shots[b + 1]
+            shift = 1 if nxt.section == shot.section else 0  # one explicit shot fewer before it
+            after = project.sections[tl.sections[nxt.section].spec_index].shots[nxt.spec_index - shift]
+    names = {sl.name for sl in tl.shots[before].slots} if before is not None else set()
+    for sl in after.slots if after is not None else []:
+        if sl.follow and sl.follow not in names:
+            sl.follow = None
+    return a
+
+
 def split_point(project: Project, tl: Timeline, shot_index: int, at: float) -> tuple[float, str]:
     """Where a split of shot `shot_index` near time `at` lands: (time, "downbeat" or "beat").
 
