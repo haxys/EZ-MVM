@@ -521,61 +521,74 @@ class Renderer:
 
     # ------------------------------------------------------------------ stage 3: assemble
     def _render_final(self, tl: Timeline, main: Path, work: Path, out_path: Path) -> None:
-        """Soundtrack, overlays, animatic guides, intro and credits over the joined video, in one pass."""
+        """Soundtrack, overlays, animatic guides, intro and credits over the joined video.
+
+        Picture and sound are rendered in separate FFmpeg runs and then muxed. In one graph, FFmpeg 9.0 (the
+        build bundled on macOS) stalled the sound's timestamps where the joined picture crossed a segment
+        boundary: the soundtrack stopped there while the picture ran on, and players stuttered.
+        """
         f, p = self.fmt, self.p
         if main.suffix == ".txt":  # several joined segments: read them back to back as one stream
-            inputs: list[list[str]] = [["-f", "concat", "-safe", "0", "-i", main.name]]
+            vin: list[list[str]] = [["-f", "concat", "-safe", "0", "-i", main.name]]
         else:
-            inputs = [["-i", main.name]]  # cwd=work keeps names short
-        graph: list[str] = ["[0:v]settb=AVTB,setpts=PTS-STARTPTS[main]"]
+            vin = [["-i", main.name]]  # cwd=work keeps names short
+        vgraph: list[str] = ["[0:v]settb=AVTB,setpts=PTS-STARTPTS[main]"]
+        ain: list[list[str]] = []
+        agraph: list[str] = []
         cur = "main"
 
         # Song, plus the clips' own sound where a slot asks for it.
-        audio_graph(p, tl, inputs, graph, "amain")
+        audio_graph(p, tl, ain, agraph, "amain")
 
         # Overlays (main section only, so the intro and credits stay clean).
-        ctx = OverlayContext(f.width, f.height, f.fps, tl.duration, p.base_dir, inputs, _input_offset=0,
+        ctx = OverlayContext(f.width, f.height, f.fps, tl.duration, p.base_dir, vin, _input_offset=0,
                              animatic=self.animatic)
         for j, spec in enumerate(p.overlays):
             ov = self.reg.create("overlays", spec.type, **spec.options)
             nxt = f"ov{j}"
-            graph.append(ov.filter(ctx, cur, nxt))
+            vgraph.append(ov.filter(ctx, cur, nxt))
             cur = nxt
         credits = self._credits_plan(tl) if p.credits else None
         if credits and p.credits.placement == "overlap":  # roll over the ending footage, under the guides
-            cur = self._credits_overlap(graph, work, cur, credits)
+            cur = self._credits_overlap(vgraph, work, cur, credits)
         if self.animatic:
-            graph.append(f"[{cur}]{self._burn_ins(tl, work)}[anim]")
+            vgraph.append(f"[{cur}]{self._burn_ins(tl, work)}[anim]")
             cur = "anim"
-        graph.append(f"[{cur}]format=yuv420p,setsar=1[vmain]")
+        vgraph.append(f"[{cur}]format=yuv420p,setsar=1[vmain]")
 
         parts = [("vmain", "amain")]
         total = tl.duration
         if p.intro:
-            iv, ia, dur = self._intro(inputs, graph, work)
+            iv, ia, dur = self._intro(vin, vgraph, ain, agraph, work)
             parts.insert(0, (iv, ia))
             total += dur
         if credits and p.credits.placement != "overlap":
-            cv, ca = self._credits(inputs, graph, work, credits)
+            cv, ca = self._credits(vin, vgraph, agraph, work, credits)
             parts.append((cv, ca))
             total += credits.duration
 
+        vout, aout = "vmain", "amain"
         if len(parts) > 1:
-            streams = "".join(f"[{v}][{a}]" for v, a in parts)
-            graph.append(f"{streams}concat=n={len(parts)}:v=1:a=1[vout][aout]")
+            vgraph.append("".join(f"[{v}]" for v, _ in parts) + f"concat=n={len(parts)}:v=1:a=0[vout]")
+            agraph.append("".join(f"[{a}]" for _, a in parts) + f"concat=n={len(parts)}:v=0:a=1[aout]")
             vout, aout = "vout", "aout"
-        else:
-            vout, aout = "vmain", "amain"
 
-        script = work / "graph.txt"
-        script.write_text(";\n".join(graph), encoding="utf-8")
-        args = [a for inp in inputs for a in inp]
-        args += [*filter_script_args(script.name), "-map", f"[{vout}]", "-map", f"[{aout}]",
-                 "-c:v", "libx264", "-preset", f.preset, "-crf", str(f.crf), "-pix_fmt", "yuv420p",
-                 "-c:a", "aac", "-b:a", "256k" if not self.animatic else "128k",
-                 "-movflags", "+faststart", str(out_path)]
-        run_ffmpeg(args, cwd=work, expected_duration=total,
-                   on_progress=lambda fr: self._report("final", fr), cancel=self.cancel)
+        # Sound first: it takes seconds, and a problem with the song shows up before the long picture pass.
+        (work / "audio.txt").write_text(";\n".join(agraph), encoding="utf-8")
+        sound = work / "soundtrack.m4a"
+        run_ffmpeg([*(a for inp in ain for a in inp), *filter_script_args("audio.txt"), "-map", f"[{aout}]",
+                    "-c:a", "aac", "-b:a", "256k" if not self.animatic else "128k", sound.name],
+                   cwd=work, expected_duration=total, cancel=self.cancel)
+        (work / "graph.txt").write_text(";\n".join(vgraph), encoding="utf-8")
+        picture = work / "picture.mp4"
+        run_ffmpeg([*(a for inp in vin for a in inp), *filter_script_args("graph.txt"), "-map", f"[{vout}]", "-an",
+                    "-c:v", "libx264", "-preset", f.preset, "-crf", str(f.crf), "-pix_fmt", "yuv420p", picture.name],
+                   cwd=work, expected_duration=total, on_progress=lambda fr: self._report("final", fr * 0.98),
+                   cancel=self.cancel)
+        run_ffmpeg(["-i", picture.name, "-i", sound.name, "-map", "0:v", "-map", "1:a", "-c", "copy",
+                    "-movflags", "+faststart", str(out_path)],
+                   cwd=work, expected_duration=total, on_progress=lambda fr: self._report("final", 0.98 + 0.02 * fr),
+                   cancel=self.cancel)
 
     def _burn_ins(self, tl: Timeline, work: Path, prefix: str = "bi") -> str:
         """Animatic guides: section strip with playhead, section name, beat ticks, transition names."""
@@ -611,7 +624,8 @@ class Renderer:
         return (",".join(filters) + f"[{prefix}_g];{head}[{prefix}_ph];"
                 f"[{prefix}_g][{prefix}_ph]overlay=x='t/{D:.3f}*{W}':y={H - bar - 3}")
 
-    def _intro(self, inputs: list[list[str]], graph: list[str], work: Path) -> tuple[str, str, float]:
+    def _intro(self, inputs: list[list[str]], graph: list[str], ainputs: list[list[str]], agraph: list[str],
+               work: Path) -> tuple[str, str, float]:
         f = self.fmt
         path = self.p.resolve(self.p.intro.path)
         if not path.exists():  # animatic without the file: a labelled placeholder
@@ -620,7 +634,7 @@ class Renderer:
                               "(w-text_w)/2", "(h-text_h)/2")
             graph.append(f"color=c=#444444:s={f.width}x{f.height}:r={f.fps}:d={dur:.3f},{draw},"
                          f"format=yuv420p,setsar=1,settb=AVTB[iv]")
-            graph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f},aformat=sample_fmts=fltp[ia]")
+            agraph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f},aformat=sample_fmts=fltp[ia]")
             return "iv", "ia", dur
         info = probe(path)
         idx = len(inputs)
@@ -629,9 +643,10 @@ class Renderer:
         graph.append(f"[{idx}:v]{scale_filter(f.width, f.height, f.fps, f.fit)},trim=duration={dur:.3f},"
                      f"settb=AVTB,setpts=PTS-STARTPTS[iv]")
         if info.has_audio:
-            graph.append(f"[{idx}:a]{AUDIO_FMT},apad,atrim=duration={dur:.3f},asetpts=PTS-STARTPTS[ia]")
+            ainputs.append(["-i", str(path)])
+            agraph.append(f"[{len(ainputs) - 1}:a]{AUDIO_FMT},apad,atrim=duration={dur:.3f},asetpts=PTS-STARTPTS[ia]")
         else:
-            graph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f},aformat=sample_fmts=fltp[ia]")
+            agraph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f},aformat=sample_fmts=fltp[ia]")
         return "iv", "ia", dur
 
     def _credits_plan(self, tl: Timeline) -> CreditsPlan:
@@ -665,7 +680,8 @@ class Renderer:
                          f"enable='between(t,{a + offset:.3f},{b + offset:.3f})'")
         return draws or ["null"]
 
-    def _credits(self, inputs: list[list[str]], graph: list[str], work: Path, plan: CreditsPlan) -> tuple[str, str]:
+    def _credits(self, inputs: list[list[str]], graph: list[str], agraph: list[str], work: Path,
+                 plan: CreditsPlan) -> tuple[str, str]:
         """Credits appended after the video, over a color or an image."""
         f, c = self.fmt, self.p.credits
         dur = plan.duration
@@ -681,7 +697,7 @@ class Renderer:
         graph.append(f"{bg},{','.join(self._credit_lines(work, plan))},"
                      f"fade=t=in:d={fade:.3f},fade=t=out:st={dur - fade:.3f}:d={fade:.3f},"
                      f"format=yuv420p,setsar=1,settb=AVTB[cv]")
-        graph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f},aformat=sample_fmts=fltp[ca]")
+        agraph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f},aformat=sample_fmts=fltp[ca]")
         return "cv", "ca"
 
     def _credits_overlap(self, graph: list[str], work: Path, cur: str, plan: CreditsPlan) -> str:

@@ -77,3 +77,28 @@ def test_shots_join_in_segments_with_exact_timing(media, tmp_path, monkeypatch):
     assert len(r.segments(r.timeline())) > 3
     info = probe(render_animatic(p))
     assert abs(info.duration - 8.0) < 0.05
+
+
+
+def test_sound_runs_the_whole_length_across_joined_segments(media, tmp_path, monkeypatch):
+    """Picture and sound are rendered apart, then muxed: the sound must not stop at a segment seam."""
+    import subprocess
+
+    from ezmvm.config import SectionSpec
+    from ezmvm.media import ffmpeg_exe
+    from ezmvm.render import Renderer, render_animatic
+
+    monkeypatch.setattr(Renderer, "SEGMENT_SHOTS", 2)
+    p = Project(base_dir=media)
+    p.audio.path = "song.wav"
+    p.animatic.path = str(tmp_path / "av.mp4")
+    p.credits = CreditsSettings(lines=["Credits"], duration=1.0)
+    p.sections = [SectionSpec("A", 0.0, bpm=120, first_beat=0.0, every=2, transitions=["fade", "cut"])]
+    out = render_animatic(p)
+    info = probe(out)
+    assert abs(info.duration - 9.0) < 0.1
+    packets = subprocess.run([ffmpeg_exe(), "-hide_banner", "-i", str(out), "-map", "0:a", "-c", "copy", "-f",
+                              "framecrc", "-"], capture_output=True, text=True, check=True).stdout
+    rows = [line.split(",") for line in packets.splitlines() if line and not line.startswith("#")]
+    assert all(int(r[3]) >= 1000 for r in rows[:-1])  # every AAC packet advances time (no stalled timestamps)
+    assert int(rows[-1][2]) / 48000 > 8.9  # the sound reaches the end of the credits
