@@ -398,7 +398,7 @@ song ──> beat detector ──> sections + beat grids ──> shots (explicit
 | `ezmvm/clipsync.py` | Visual beats: lines clips' marked beats up with the music (in-point and speed) |
 | `ezmvm/edit.py` | Editing operations on the choreography (sections, pinning, tap tempo, undo), Qt-free |
 | `ezmvm/song/` | Song analysis (beats, tempo, loudness envelope) shared by the renderer, CLI and GUI |
-| `ezmvm/render.py` | Render pipeline; reports progress through one callback |
+| `ezmvm/render/` | Render pipeline: `renderer.py` plans each FFmpeg run as a job, `jobs.py` runs them (work files, render cache); reports progress through one callback |
 | `ezmvm/app/` | Application layer the front ends share, with no Qt: project document (open, save, unsaved changes), clip-bin imports, UI labels |
 | `ezmvm/cli.py`, `ezmvm/gui/` | Thin front ends over the same core (`gui/timeline_editor.py` is the Timeline tab) |
 

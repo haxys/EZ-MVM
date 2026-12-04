@@ -1,5 +1,8 @@
 """The render pipeline: analyse -> timeline -> compose each shot -> join shots in segments -> final pass.
 
+Each stage plans its FFmpeg runs as jobs (see jobs.py) and hands them to the Executor, which alone writes
+work files, consults the render cache and starts FFmpeg.
+
 The same pipeline renders the animatic: a fast, low-resolution preview in which slots without
 footage are labelled color fields, with section names, beat ticks and transition names burned in.
 
@@ -18,22 +21,21 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
 
-
-from .choreography import Project, credits_background_image
-from .credits import CreditsPlan, plan_credits
-from . import render_cache
-from .render_cache import RenderCache
-from .media import (Cancelled, FFmpegError, ProbeCatalog, count_frames, default_font, filter_script_args, probe,
-                    run_ffmpeg)
-from .framing import Placement, changed_regions, timeline_placements
-from .effects import audio_segments, frame_filter, make as make_effect, setpts_expr, shot_context
-from .plugins import Layout, OverlayContext, Registry, TimeMap, TransitionContext, default_registry
-from .song import ANALYSIS_SR, audio_window, detect_beats  # noqa: F401  (re-exported: older callers import them from here)
-from .timeline import Timeline, TimelineShot, build_timeline
+from .. import render_cache
+from ..choreography import Project, credits_background_image
+from ..credits import CreditsPlan, plan_credits
+from ..effects import frame_filter, make as make_effect, setpts_expr, shot_context
+from ..framing import Placement, changed_regions, timeline_placements
+from ..media import Cancelled, ProbeCatalog, default_font, filter_script_args, probe
+from ..plugins import Layout, OverlayContext, Registry, TransitionContext, default_registry
+from ..render_cache import RenderCache
+from ..song import detect_beats
+from ..timeline import Timeline, TimelineShot, build_timeline
+from .audio import audio_graph
+from .filters import AUDIO_FMT, Format, _enable_any, fit_filter, scale_filter
+from .jobs import Executor, FFmpegJob, Runner
 
 log = logging.getLogger(__name__)
-
-AUDIO_FMT = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
 
 
 @dataclass
@@ -45,166 +47,12 @@ class Progress:
 ProgressFn = Callable[[Progress], None]
 
 
-def fit_filter(w: int, h: int, fit: str) -> str:
-    if fit == "pad":
-        return f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1"
-    if fit == "crop":
-        return f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1"
-    raise ValueError("output.fit must be 'crop' or 'pad'")
-
-
-def scale_filter(w: int, h: int, fps: int, fit: str) -> str:
-    if fit == "pad":
-        geo = f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
-    elif fit == "crop":
-        geo = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}"
-    else:
-        raise ValueError("output.fit must be 'crop' or 'pad'")
-    return f"{geo},setsar=1,fps={fps},format=yuv420p"
-
-
-@dataclass
-class Format:
-    width: int
-    height: int
-    fps: int
-    fit: str
-    crf: int
-    preset: str
-
-
-def _enable_any(times: list[tuple[float, float]]) -> str:
-    return "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in times)
-
-
-# ----------------------------------------------------------------------------- audio
-MIN_FADE = 0.015   # every clip sound fades in and out at least this much, so hard cuts don't click
-DUCK_RAMP = 0.25   # seconds the music takes to dip under (and come back from) a clip's sound
-
-
-@dataclass
-class ClipSound:
-    """One slot's own sound, placed on the output timeline."""
-
-    path: Path
-    at: float          # output time at which the shot (and its sound) starts
-    start: float       # in-point in the clip
-    length: float      # output seconds, including the outgoing transition
-    rate: float        # beat-sync speed; the sound is time-stretched to match (pitch unchanged)
-    volume: float
-    fade_in: float     # matches the incoming transition
-    fade_out: float    # matches the outgoing transition
-    time_map: TimeMap | None = None  # speed ramp: the sound follows it (pitch kept)
-
-
-def clip_sounds(tl: Timeline) -> list[ClipSound]:
-    """Every slot that plays its clip's sound. Clips without an audio stream are skipped."""
-    out: list[ClipSound] = []
-    playing: dict[int, int] = {}  # slot index in the previous shot -> its sound in `out`
-    for k, shot in enumerate(tl.shots):
-        length = shot.length
-        prev = tl.shots[k - 1].transition_duration if k else 0.0
-        now: dict[int, int] = {}
-        for j, slot in enumerate(shot.slots):
-            if not slot.audio or slot.clip is None or slot.volume <= 0:
-                continue
-            if not probe(slot.clip).has_audio:
-                log.warning("%s has no sound; ignoring 'play clip sound' for shot %d", slot.clip.name, k + 1)
-                continue
-            fade_out = min(max(shot.transition_duration, MIN_FADE), length / 2)
-            n = playing.get(slot.follows) if slot.follows is not None else None
-            if n is not None and abs(out[n].volume - slot.volume) < 1e-6:
-                # A followed slot keeps playing the same sound: extend it instead of crossfading it with itself.
-                s = out[n]
-                out[n] = ClipSound(s.path, s.at, s.start, shot.start - s.at + length, s.rate, s.volume,
-                                   s.fade_in, fade_out, s.time_map)  # a time map runs on at its last speed
-                now[j] = n
-                continue
-            now[j] = len(out)
-            out.append(ClipSound(slot.clip, shot.start, slot.start, length, slot.rate or 1.0, slot.volume,
-                                 min(max(prev, MIN_FADE), length / 2), fade_out, slot.time_map))
-        playing = now
-    return out
-
-
-def duck_intervals(sounds: list[ClipSound], ramp: float = DUCK_RAMP) -> list[tuple[float, float]]:
-    """Output-time spans with clip sound, merged where the music wouldn't have time to come back up."""
-    spans = sorted((s.at, s.at + s.length) for s in sounds)
-    merged: list[list[float]] = []
-    for a, b in spans:
-        if merged and a - merged[-1][1] < 2 * ramp:
-            merged[-1][1] = max(merged[-1][1], b)
-        else:
-            merged.append([a, b])
-    return [(a, b) for a, b in merged]
-
-
-def duck_expr(spans: list[tuple[float, float]], level: float, ramp: float = DUCK_RAMP) -> str:
-    """A `volume` expression that dips the music to `level` over each span, ramping in and out."""
-    r = f"{ramp:.3f}"
-    terms = [f"clip(min((t-{a - ramp:.3f})/{r},({b + ramp:.3f}-t)/{r}),0,1)" for a, b in spans]
-    return f"1-{1 - level:.4f}*min(1,{'+'.join(terms)})"
-
-
-def audio_graph(p: Project, tl: Timeline, inputs: list[list[str]], graph: list[str], out: str) -> None:
-    """Append the song (and any clip sound mixed over it) to an FFmpeg graph, ending in [out]."""
-    audio_path, a_start, a_dur = audio_window(p)
-    a_idx = len(inputs)
-    inputs.append(["-ss", f"{a_start:.3f}", "-t", f"{a_dur:.3f}", "-i", str(audio_path)])
-    fade = min(p.audio.fade_out, a_dur / 2)
-    afade = f",afade=t=out:st={a_dur - fade:.3f}:d={fade:.3f}" if fade > 0 else ""
-    sounds = clip_sounds(tl)
-    music = out if not sounds else f"{out}_music"
-    duck = ""
-    if sounds and p.audio.duck < 1:
-        duck = f",volume='{duck_expr(duck_intervals(sounds), p.audio.duck)}':eval=frame"
-    graph.append(f"[{a_idx}:a]{AUDIO_FMT},atrim=duration={a_dur:.3f},asetpts=PTS-STARTPTS{afade}{duck}[{music}]")
-    if not sounds:
-        return
-    labels = []
-    for n, s in enumerate(sounds):
-        idx = len(inputs)
-        label = f"{out}_c{n}"
-        if s.time_map is not None:
-            # Speed ramp: each part of the sound is stretched like the footage, so an impact lands on the beat.
-            inputs.append(["-ss", f"{s.time_map.start:.3f}", "-t", f"{s.time_map.span(s.length) + 0.1:.3f}",
-                           "-i", str(s.path)])
-            graph.append(audio_segments(s.time_map, s.length, f"{idx}:a", f"{label}_r", AUDIO_FMT))
-            head = f"[{label}_r]"
-        else:
-            inputs.append(["-ss", f"{s.start:.3f}", "-t", f"{s.rate * s.length + 0.1:.3f}", "-i", str(s.path)])
-            # atempo keeps pitch while matching the footage's beat-sync speed (at most a few percent).
-            tempo = f",atempo={s.rate:.5f}" if abs(s.rate - 1.0) > 1e-4 else ""
-            head = f"[{idx}:a]{AUDIO_FMT},asetpts=PTS-STARTPTS{tempo},"
-        graph.append(
-            f"{head}apad,atrim=duration={s.length:.3f},"
-            f"afade=t=in:d={s.fade_in:.3f}:curve=qsin,"
-            f"afade=t=out:st={s.length - s.fade_out:.3f}:d={s.fade_out:.3f}:curve=qsin,"
-            f"volume={s.volume:.3f},adelay=delays={round(s.at * 1000)}:all=1[{label}]")
-        labels.append(label)
-    streams = "".join(f"[{x}]" for x in [music, *labels])
-    graph.append(f"{streams}amix=inputs={len(labels) + 1}:duration=first:dropout_transition=0:normalize=0[{out}]")
-
-
-def preview_mix(project: Project, tl: Timeline, out_path: Path, cancel: threading.Event | None = None) -> Path:
-    """Render only the soundtrack (song + clip sound) to a WAV file, for the editor's playback."""
-    inputs: list[list[str]] = []
-    graph: list[str] = []
-    audio_graph(project, tl, inputs, graph, "mix")
-    out_path = Path(out_path)
-    script = out_path.with_suffix(".graph.txt")
-    script.write_text(";\n".join(graph), encoding="utf-8")
-    args = [a for inp in inputs for a in inp]
-    args += [*filter_script_args(script.name), "-map", "[mix]", "-c:a", "pcm_s16le", out_path.name]
-    run_ffmpeg(args, cwd=out_path.parent, expected_duration=tl.duration, cancel=cancel)
-    return out_path
-
-
 class Renderer:
     def __init__(self, project: Project, registry: Registry | None = None,
                  on_progress: ProgressFn | None = None, cancel: threading.Event | None = None,
                  workers: int | None = None, keep_temp: bool = False, animatic: bool = False,
-                 use_cache: bool = True) -> None:
+                 use_cache: bool = True, runner: Runner | None = None) -> None:
+        """`runner` runs one FFmpeg command (default: media.run_ffmpeg); tests pass a recording one."""
         self.p = project
         self.reg = registry or default_registry()
         self.on_progress = on_progress or (lambda _p: None)
@@ -219,6 +67,7 @@ class Renderer:
             self.fmt = Format(o.width, o.height, o.fps, o.fit, o.crf, o.preset)
         self.font: str | None = None  # font file name inside the work dir
         self.use_cache = use_cache
+        self.runner = runner
         self.cache: RenderCache | None = None
 
     def plan_placements(self, tl: Timeline) -> list[list[Placement | None]]:
@@ -280,15 +129,16 @@ class Renderer:
 
         work = Path(tempfile.mkdtemp(prefix="ezmvm-"))
         self.cache = RenderCache(work, enabled=self.use_cache)
+        run = Executor(work, self.cache, self.cancel, self.runner)
         try:
             font = self._font_path()
             if font:
                 self.font = "font" + font.suffix.lower()
                 shutil.copyfile(font, work / self.font)
             places = self.plan_placements(tl)
-            shot_files = self._render_shots(tl, work, places)
-            main = self._join_shots(tl, shot_files, work, places)
-            self._render_final(tl, main, work, out_path)
+            shot_files = self._render_shots(tl, run, places)
+            main = self._join_shots(tl, shot_files, run, places)
+            self._render_final(tl, main, run, out_path)
             c = self.cache
             if c.hits:
                 log.info("Reused %d of %d rendered pieces from the render cache", c.hits, c.hits + c.misses)
@@ -307,12 +157,12 @@ class Renderer:
             return self.p.resolve(c.font)
         return default_font()
 
-    def _text(self, work: Path, name: str, text: str, size: int, x: str, y: str, color: str = "white",
+    def _text(self, files: dict[str, str], name: str, text: str, size: int, x: str, y: str, color: str = "white",
               box: bool = False, enable: str | None = None) -> str:
-        """A drawtext filter reading its text from a file in the work dir (no escaping needed)."""
+        """A drawtext filter reading its text from a work file (no escaping needed), added to `files`."""
         if not self.font:
             return "null"
-        (work / name).write_text(text, encoding="utf-8")
+        files[name] = text
         f = (f"drawtext=fontfile={self.font}:textfile={name}:expansion=none:fontsize={size}:"
              f"fontcolor={color}:x={x}:y={y}")
         if box:
@@ -322,7 +172,7 @@ class Renderer:
         return f
 
     # ------------------------------------------------------------------ stage 1: compose shots
-    def _render_shots(self, tl: Timeline, work: Path, places: list[list[Placement | None]]) -> list[Path]:
+    def _render_shots(self, tl: Timeline, run: Executor, places: list[list[Placement | None]]) -> list[Path]:
         total = len(tl.shots)
         done = [0.0] * total
         lock = threading.Lock()
@@ -336,15 +186,18 @@ class Renderer:
                     self._report("shots", sum(done) / total)
 
             ctx = shot_context(self.p, tl, i, self.fmt.width, self.fmt.height, self.fmt.fps, self.animatic)
-            return self._compose_shot(i, tl.shots[i], work, prog, ctx, places[i])
+            job = self.shot_job(i, tl.shots[i], ctx, places[i])
+            if run.run(job, prog):
+                prog(1.0)
+            return run.work / job.output
 
         with ThreadPoolExecutor(self.workers) as pool:
             return list(pool.map(one, range(total)))
 
-    def _compose_shot(self, i: int, shot: TimelineShot, work: Path, prog, ctx=None,
-                      placements: Sequence[Placement | None] = ()) -> Path:
-        """Render one shot at exact length: every layout panel filled with footage or a placeholder."""
+    def shot_job(self, i: int, shot: TimelineShot, ctx=None, placements: Sequence[Placement | None] = ()) -> FFmpegJob:
+        """Plan one shot at exact length: every layout panel filled with footage or a placeholder."""
         f = self.fmt
+        files: dict[str, str] = {}
         length = shot.length
         layout = self.reg.create("layouts", shot.layout)
         assert isinstance(layout, Layout)
@@ -401,9 +254,9 @@ class Renderer:
                     text = slot.label
                     size = int(max(10, min(pnl.h / 9, pnl.w * 0.92 / (0.58 * max(len(text), 6)))))
                     border = max(2, min(pnl.w, pnl.h) // 90)
-                    draw = self._text(work, f"label_{i}_{j}_{k}.txt", text, size, "(w-text_w)/2", "(h-text_h)/2")
+                    draw = self._text(files, f"label_{i}_{j}_{k}.txt", text, size, "(w-text_w)/2", "(h-text_h)/2")
                     if pnl.hflip:
-                        draw += "," + self._text(work, f"mirror_{i}_{j}_{k}.txt", "mirrored", max(9, size * 2 // 3),
+                        draw += "," + self._text(files, f"mirror_{i}_{j}_{k}.txt", "mirrored", max(9, size * 2 // 3),
                                                  "(w-text_w)/2", f"(h+text_h)/2+{size}")
                     graph.append(f"color=c={slot.color}:s={pnl.w}x{pnl.h}:r={f.fps}:d={length:.3f},"
                                  f"drawbox=x=0:y=0:w=iw:h=ih:color=black@0.35:t={border},{draw}[p{j}_{k}]")
@@ -423,20 +276,13 @@ class Renderer:
                     cur = f"fx{n}"
         graph.append(f"[{cur}]trim=duration={length:.3f},setpts=PTS-STARTPTS,format=yuv420p[v]")
 
-        script = work / f"shot_{i:04d}.txt"
-        script.write_text(";\n".join(graph), encoding="utf-8")
-        dst = work / f"shot_{i:04d}.mp4"
+        script = f"shot_{i:04d}.txt"
+        files[script] = ";\n".join(graph)
         crf = "16" if not self.animatic else str(self.fmt.crf)
-        args = [*inputs, *filter_script_args(script.name), "-map", "[v]", "-an",
+        args = [*inputs, *filter_script_args(script), "-map", "[v]", "-an",
                 "-c:v", "libx264", "-preset", "veryfast" if not self.animatic else "ultrafast",
                 "-crf", crf, "-g", str(f.fps)]
-        make = lambda: run_ffmpeg([*args, dst.name], cwd=work, expected_duration=length, on_progress=prog,
-                                  cancel=self.cancel)
-        if self.cache is None:
-            make()
-        elif self.cache.run(args, dst, script.name, make):
-            prog(1.0)
-        return dst
+        return FFmpegJob(args, f"shot_{i:04d}.mp4", length, script, files)
 
     # ------------------------------------------------------------------ stage 2: join shots
     def _transition(self, tl: Timeline, k: int, left: str, right: str, out: str, origin: float,
@@ -479,27 +325,31 @@ class Renderer:
             out.append((a, n))
         return out
 
-    def _join_shots(self, tl: Timeline, shots: list[Path], work: Path,
-                    places: list[list[Placement | None]]) -> Path:
-        """Join the shot files with their transitions into one video, a few shots per FFmpeg run.
+    @dataclass
+    class JoinStep:
+        job: FFmpegJob
+        frames: int    # exactly this many frames, checked after the run
+        what: str      # for the error message
+        weight: float  # share of the join stage's progress
+
+    def join_plan(self, tl: Timeline, shots: Sequence[str], places: list[list[Placement | None]],
+                  keys: Sequence[str] | None = None) -> list[JoinStep]:
+        """Plan joining the shot files (work file names) with their transitions, a few shots per FFmpeg run.
 
         Segment [a, b) covers output time [start of shot a, start of shot b). A transition into shot a
         starts at that boundary, so the segment also reads shot a-1 to build it, then trims it away.
-        Segments are cut on the output's frame grid, so they add up to the exact length.
+        Segments are cut on the output's frame grid, so they add up to the exact length. `keys` are the
+        shots' render cache keys, for content-defined segment bounds (see `segments`).
         """
         f = self.fmt
-        keys = [self.cache.keys.get(p.name) for p in shots] if self.cache is not None else None
-        segs = self.segments(tl, keys if keys and all(keys) else None)
+        segs = self.segments(tl, keys)
         frame = lambda t: round(t * f.fps)
         bounds = [tl.shots[a].start for a, _ in segs] + [tl.duration]
-        weights = [sum(tl.shots[k].length for k in range(a, b)) for a, b in segs]
-        done = [0.0] * len(segs)
-        files = []
+        steps = []
         for j, (a, b) in enumerate(segs):
-            self._check()
             first = a - 1 if a > 0 and tl.shots[a - 1].transition_duration > 0 else a
             origin = tl.shots[first].start
-            inputs = [arg for k in range(first, b) for arg in ("-i", shots[k].name)]
+            inputs = [arg for k in range(first, b) for arg in ("-i", shots[k])]
             graph = [f"[{k - first}:v]settb=AVTB,setpts=PTS-STARTPTS[s{k}]" for k in range(first, b)]
             cur = f"s{first}"
             for k in range(first, b - 1):
@@ -510,57 +360,75 @@ class Renderer:
             # Clone the last frame if rounding leaves the chain a frame short; trim to the exact frame count.
             graph.append(f"[{cur}]tpad=stop_mode=clone:stop_duration=1,trim=start_frame={skip}:end_frame={skip + count},"
                          f"setpts=N/({f.fps}*TB),format=yuv420p[v]")
-            script = work / f"join_{j:04d}.txt"
-            script.write_text(";\n".join(graph), encoding="utf-8")
-            dst = work / f"join_{j:04d}.mp4"
-            files.append(dst)
+            script = f"join_{j:04d}.txt"
+            args = [*inputs, *filter_script_args(script), "-map", "[v]", "-an", "-r", str(f.fps),
+                    "-c:v", "libx264", "-preset", "veryfast" if not self.animatic else "ultrafast",
+                    "-crf", "16" if not self.animatic else str(f.crf), "-g", str(f.fps)]
+            job = FFmpegJob(args, f"join_{j:04d}.mp4", count / f.fps, script, {script: ";\n".join(graph)})
+            steps.append(self.JoinStep(job, count, f"joined shots {a + 1}-{b}",
+                                       sum(tl.shots[k].length for k in range(a, b))))
+        return steps
+
+    def _join_shots(self, tl: Timeline, shots: list[Path], run: Executor,
+                    places: list[list[Placement | None]]) -> Path:
+        """Run the join plan, checking every segment's frame count. Returns the joined picture: one file, or a
+        concat listing of the segments."""
+        keys = [self.cache.keys.get(p.name) for p in shots] if self.cache is not None else None
+        steps = self.join_plan(tl, [p.name for p in shots], places, keys if keys and all(keys) else None)
+        total = sum(st.weight for st in steps) or 1
+        done = [0.0] * len(steps)
+        for j, st in enumerate(steps):
+            self._check()
 
             def prog(fr: float, j: int = j) -> None:
                 done[j] = fr
-                self._report("join", sum(w * d for w, d in zip(weights, done)) / (sum(weights) or 1))
+                self._report("join", sum(s.weight * d for s, d in zip(steps, done)) / total)
 
-            args = [*inputs, *filter_script_args(script.name), "-map", "[v]", "-an", "-r", str(f.fps),
-                    "-c:v", "libx264", "-preset", "veryfast" if not self.animatic else "ultrafast",
-                    "-crf", "16" if not self.animatic else str(f.crf), "-g", str(f.fps)]
-            make = lambda args=args, dst=dst, count=count, prog=prog: run_ffmpeg(
-                [*args, dst.name], cwd=work, expected_duration=count / f.fps, on_progress=prog, cancel=self.cancel)
-            if self.cache is None:
-                make()
-            elif self.cache.run(args, dst, script.name, make):
+            if run.run(st.job, prog):
                 prog(1.0)
-            self._expect_frames(["-i", dst.name], work, count, f"joined shots {a + 1}-{b}")
-        if len(files) == 1:
-            return files[0]
-        listing = work / "joined.txt"
-        listing.write_text("".join(f"file '{p.name}'\n" for p in files), encoding="utf-8")
-        self._expect_frames(["-f", "concat", "-safe", "0", "-i", listing.name], work,
-                            frame(tl.duration), "the joined picture")
-        return listing
-
-    @staticmethod
-    def _expect_frames(args: list[str], work: Path, want: int, what: str) -> None:
-        """Stop with a clear error if FFmpeg wrote fewer frames than planned (it can end early without failing)."""
-        got = count_frames(args, cwd=work)
-        if got < want:
-            raise FFmpegError(f"Rendering {what} came out short: {got} of {want} frames "
-                              f"({(want - got) / max(1, want) * 100:.0f}% missing). See the FFmpeg warnings in the log.")
+            run.expect_frames(["-i", st.job.output], st.frames, st.what)
+        if len(steps) == 1:
+            return run.work / steps[0].job.output
+        listing = "joined.txt"
+        run.write({listing: "".join(f"file '{st.job.output}'\n" for st in steps)})
+        run.expect_frames(["-f", "concat", "-safe", "0", "-i", listing], round(tl.duration * self.fmt.fps),
+                          "the joined picture")
+        return run.work / listing
 
     # ------------------------------------------------------------------ stage 3: assemble
-    def _render_final(self, tl: Timeline, main: Path, work: Path, out_path: Path) -> None:
-        """Soundtrack, overlays, animatic guides, intro and credits over the joined video.
+    @dataclass
+    class FinalPlan:
+        sound: FFmpegJob
+        picture: FFmpegJob
+        mux: FFmpegJob
+        frames: int  # the picture must have at least this many frames
+
+    def _render_final(self, tl: Timeline, main: Path, run: Executor, out_path: Path) -> None:
+        plan = self.final_plan(tl, main.name, out_path)
+        # Sound first: it takes seconds, and a problem with the song shows up before the long picture pass.
+        run.run(plan.sound)
+        run.run(plan.picture, lambda fr: self._report("final", fr * 0.98))
+        # The guides and credits run on their own clocks; a picture that ended early must not be padded by them.
+        run.expect_frames(["-i", plan.picture.output], plan.frames, "the final picture")
+        run.run(plan.mux, lambda fr: self._report("final", 0.98 + 0.02 * fr))
+
+    def final_plan(self, tl: Timeline, main: str, out_path: Path) -> FinalPlan:
+        """Soundtrack, overlays, animatic guides, intro and credits over the joined video (`main`: a work file,
+        or a .txt concat listing of segments), then the two muxed into `out_path`.
 
         Picture and sound are rendered in separate FFmpeg runs and then muxed. In one graph, FFmpeg 9.0 (the
         build bundled on macOS) stalled the sound's timestamps where the joined picture crossed a segment
         boundary: the soundtrack stopped there while the picture ran on, and players stuttered.
         """
         f, p = self.fmt, self.p
+        files: dict[str, str] = {}  # label and credit text the picture's graph reads
         # -reinit_filter 0: segments made from differently tagged clips (colour space, range) change the frame
         # properties at a seam. FFmpeg would rebuild the filters there, restarting setpts' frame count N, so every
         # frame after the seam was stamped over earlier ones and dropped: the picture came out short or froze.
-        if main.suffix == ".txt":  # several joined segments: read them back to back as one stream
-            vin: list[list[str]] = [["-reinit_filter", "0", "-f", "concat", "-safe", "0", "-i", main.name]]
+        if main.endswith(".txt"):  # several joined segments: read them back to back as one stream
+            vin: list[list[str]] = [["-reinit_filter", "0", "-f", "concat", "-safe", "0", "-i", main]]
         else:
-            vin = [["-reinit_filter", "0", "-i", main.name]]  # cwd=work keeps names short
+            vin = [["-reinit_filter", "0", "-i", main]]  # work file names keep the command short
         # Timestamps come from the frame count, not the concat demuxer: the joined picture is exactly one frame
         # per 1/fps, and on macOS FFmpeg 9.0 sometimes stamped every segment after a seam with the seam's time,
         # so the picture jumped to its last frame there while the guides and sound ran on.
@@ -582,20 +450,20 @@ class Renderer:
             cur = nxt
         credits = self._credits_plan(tl) if p.credits else None
         if credits and p.credits.placement == "overlap":  # roll over the ending footage, under the guides
-            cur = self._credits_overlap(vgraph, work, cur, credits)
+            cur = self._credits_overlap(vgraph, files, cur, credits)
         if self.animatic:
-            vgraph.append(f"[{cur}]{self._burn_ins(tl, work)}[anim]")
+            vgraph.append(f"[{cur}]{self._burn_ins(tl, files)}[anim]")
             cur = "anim"
         vgraph.append(f"[{cur}]format=yuv420p,setsar=1[vmain]")
 
         parts = [("vmain", "amain")]
         total = tl.duration
         if p.intro:
-            iv, ia, dur = self._intro(vin, vgraph, ain, agraph, work)
+            iv, ia, dur = self._intro(vin, vgraph, ain, agraph, files)
             parts.insert(0, (iv, ia))
             total += dur
         if credits and p.credits.placement != "overlap":
-            cv, ca = self._credits(vin, vgraph, agraph, work, credits)
+            cv, ca = self._credits(vin, vgraph, agraph, files, credits)
             parts.append((cv, ca))
             total += credits.duration
 
@@ -605,36 +473,19 @@ class Renderer:
             agraph.append("".join(f"[{a}]" for _, a in parts) + f"concat=n={len(parts)}:v=0:a=1[aout]")
             vout, aout = "vout", "aout"
 
-        # Sound first: it takes seconds, and a problem with the song shows up before the long picture pass.
-        (work / "audio.txt").write_text(";\n".join(agraph), encoding="utf-8")
-        sound = work / "soundtrack.m4a"
         a_args = [*(a for inp in ain for a in inp), *filter_script_args("audio.txt"), "-map", f"[{aout}]",
                   "-c:a", "aac", "-b:a", "256k" if not self.animatic else "128k"]
-        self._cached(a_args, sound, "audio.txt",
-                     lambda: run_ffmpeg([*a_args, sound.name], cwd=work, expected_duration=total, cancel=self.cancel))
-        (work / "graph.txt").write_text(";\n".join(vgraph), encoding="utf-8")
-        picture = work / "picture.mp4"
+        sound = FFmpegJob(a_args, "soundtrack.m4a", total, "audio.txt", {"audio.txt": ";\n".join(agraph)})
         v_args = [*(a for inp in vin for a in inp), *filter_script_args("graph.txt"), "-map", f"[{vout}]", "-an",
                   "-c:v", "libx264", "-preset", f.preset, "-crf", str(f.crf), "-pix_fmt", "yuv420p"]
-        self._cached(v_args, picture, "graph.txt",
-                     lambda: run_ffmpeg([*v_args, picture.name], cwd=work, expected_duration=total,
-                                        on_progress=lambda fr: self._report("final", fr * 0.98), cancel=self.cancel))
-        # The guides and credits run on their own clocks; a picture that ended early must not be padded by them.
-        self._expect_frames(["-i", picture.name], work, round(total * f.fps) - 1, "the final picture")
+        picture = FFmpegJob(v_args, "picture.mp4", total, "graph.txt", {**files, "graph.txt": ";\n".join(vgraph)})
         # The picture is already upright. Some FFmpeg builds carry a phone clip's rotation tag (display matrix)
         # through to the encoded picture, and players then turn the whole video on its side: reset it here.
-        run_ffmpeg(["-display_rotation", "0", "-i", picture.name, "-i", sound.name, "-map", "0:v", "-map", "1:a",
-                    "-c", "copy", "-movflags", "+faststart", str(out_path)],
-                   cwd=work, expected_duration=total, on_progress=lambda fr: self._report("final", 0.98 + 0.02 * fr),
-                   cancel=self.cancel)
+        mux = FFmpegJob(["-display_rotation", "0", "-i", picture.output, "-i", sound.output, "-map", "0:v", "-map",
+                         "1:a", "-c", "copy", "-movflags", "+faststart"], str(out_path), total, cached=False)
+        return self.FinalPlan(sound, picture, mux, round(total * f.fps) - 1)
 
-    def _cached(self, args: list[str], dst: Path, script: str, make) -> None:
-        if self.cache is None:
-            make()
-        else:
-            self.cache.run(args, dst, script, make)
-
-    def _burn_ins(self, tl: Timeline, work: Path, prefix: str = "bi") -> str:
+    def _burn_ins(self, tl: Timeline, files: dict[str, str], prefix: str = "bi") -> str:
         """Animatic guides: section strip with playhead, section name, beat ticks, transition names."""
         f = self.fmt
         W, H, D = f.width, f.height, tl.duration
@@ -648,7 +499,7 @@ class Renderer:
         # Section name, top-left.
         for si, sec in enumerate(tl.sections):
             bpm = f"  {sec.bpm:.0f} BPM" if sec.bpm else ""
-            filters.append(self._text(work, f"sec_{si}.txt", f"{sec.name}{bpm}", size, str(size // 2), str(size // 2),
+            filters.append(self._text(files, f"sec_{si}.txt", f"{sec.name}{bpm}", size, str(size // 2), str(size // 2),
                                       box=True, enable=f"between(t,{sec.start:.3f},{sec.end:.3f})"))
         # Beat ticks: a dot that flashes on every beat (chunked to keep expressions short).
         beats = [float(b) for b in tl.beats]
@@ -660,7 +511,7 @@ class Renderer:
         # Transition name at each cut.
         for k, shot in enumerate(tl.shots[:-1]):
             show = max(shot.transition_duration, 0.4)
-            filters.append(self._text(work, f"tr_{k}.txt", f"{shot.transition}", size, "(w-text_w)/2",
+            filters.append(self._text(files, f"tr_{k}.txt", f"{shot.transition}", size, "(w-text_w)/2",
                                       f"h-{bar}-text_h-{size}", color="yellow", box=True,
                                       enable=f"between(t,{shot.end:.3f},{shot.end + show:.3f})"))
         # Playhead: drawbox can't move over time, so overlay a small bar whose x follows t.
@@ -669,12 +520,12 @@ class Renderer:
                 f"[{prefix}_g][{prefix}_ph]overlay=x='t/{D:.3f}*{W}':y={H - bar - 3}:shortest=1")
 
     def _intro(self, inputs: list[list[str]], graph: list[str], ainputs: list[list[str]], agraph: list[str],
-               work: Path) -> tuple[str, str, float]:
+               files: dict[str, str]) -> tuple[str, str, float]:
         f = self.fmt
         path = self.p.resolve(self.p.intro.path)
         if not path.exists():  # animatic without the file: a labelled placeholder
             dur = self.p.intro.duration
-            draw = self._text(work, "intro.txt", f"INTRO ({path.name})", max(10, f.height // 14),
+            draw = self._text(files, "intro.txt", f"INTRO ({path.name})", max(10, f.height // 14),
                               "(w-text_w)/2", "(h-text_h)/2")
             graph.append(f"color=c=#444444:s={f.width}x{f.height}:r={f.fps}:d={dur:.3f},{draw},"
                          f"format=yuv420p,setsar=1,settb=AVTB[iv]")
@@ -705,7 +556,7 @@ class Renderer:
                         "or 0 for auto", plan.read_seconds)
         return plan
 
-    def _credit_lines(self, work: Path, plan: CreditsPlan, offset: float = 0.0) -> list[str]:
+    def _credit_lines(self, files: dict[str, str], plan: CreditsPlan, offset: float = 0.0) -> list[str]:
         """One drawtext per line, each drawn only while it's on screen. Outlined so it reads over footage."""
         c = self.p.credits
         t = f"t-{offset:.3f}" if offset else "t"
@@ -716,7 +567,7 @@ class Renderer:
                 continue
             a, b = plan.line_window(i)
             name = f"credit_{i}.txt"
-            (work / name).write_text(line, encoding="utf-8")
+            files[name] = line
             draws.append(f"drawtext=fontfile={self.font}:textfile={name}:expansion=none:fontsize={plan.fontsize}:"
                          f"fontcolor={c.color}:borderw={border}:bordercolor=black@0.7:"
                          f"shadowx={border}:shadowy={border}:shadowcolor=black@0.5:"
@@ -724,7 +575,7 @@ class Renderer:
                          f"enable='between(t,{a + offset:.3f},{b + offset:.3f})'")
         return draws or ["null"]
 
-    def _credits(self, inputs: list[list[str]], graph: list[str], agraph: list[str], work: Path,
+    def _credits(self, inputs: list[list[str]], graph: list[str], agraph: list[str], files: dict[str, str],
                  plan: CreditsPlan) -> tuple[str, str]:
         """Credits appended after the video, over a color or an image."""
         f, c = self.fmt, self.p.credits
@@ -738,13 +589,13 @@ class Renderer:
         else:
             color = "black" if image else c.background  # animatic without the image
             bg = f"color=c={color}:s={f.width}x{f.height}:r={f.fps}:d={dur:.3f}"
-        graph.append(f"{bg},{','.join(self._credit_lines(work, plan))},"
+        graph.append(f"{bg},{','.join(self._credit_lines(files, plan))},"
                      f"fade=t=in:d={fade:.3f},fade=t=out:st={dur - fade:.3f}:d={fade:.3f},"
                      f"format=yuv420p,setsar=1,settb=AVTB[cv]")
         agraph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f},aformat=sample_fmts=fltp[ca]")
         return "cv", "ca"
 
-    def _credits_overlap(self, graph: list[str], work: Path, cur: str, plan: CreditsPlan) -> str:
+    def _credits_overlap(self, graph: list[str], files: dict[str, str], cur: str, plan: CreditsPlan) -> str:
         """Credits rolling over the video's last seconds: darken the footage, then draw the lines."""
         f, c = self.fmt, self.p.credits
         start, dur = plan.start, plan.duration
@@ -755,7 +606,7 @@ class Renderer:
                          f"setpts=PTS+{start:.3f}/TB[cdim]")
             graph.append(f"[{cur}][cdim]overlay=eof_action=pass:repeatlast=0[cdimmed]")
             cur = "cdimmed"
-        graph.append(f"[{cur}]{','.join(self._credit_lines(work, plan, offset=start))}[credited]")
+        graph.append(f"[{cur}]{','.join(self._credit_lines(files, plan, offset=start))}[credited]")
         return "credited"
 
 
