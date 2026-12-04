@@ -1,0 +1,30 @@
+# Per-section [variety] overrides over the project's; transitions variety; same name repeated.
+[audio]
+path = "song.wav"
+[beats]
+every = 4
+min_shot = 0.2
+[transitions]
+pool = ["fade", "cut", "wipeleft"]
+[sequencer]
+seed = 5
+[variety]
+lengths = true
+transitions = true
+[[clips]]
+path = "a.mp4"
+[[clips]]
+path = "b.mp4"
+
+[[sections]]
+name = "Verse"
+start = 0.0
+variety = { lengths = false }
+[[sections]]
+name = "Chorus"
+start = 5.0
+variety = { syncopation = true, clips = false }
+[[sections]]
+name = "Verse"
+start = 10.0
+variety = { wild = true }

@@ -1,0 +1,620 @@
+{
+ "duration": 16.0,
+ "sections": [
+  {
+   "name": "Waltz",
+   "start": 0.0,
+   "end": 6.0,
+   "color": "#3b6fd8",
+   "bpm": 120.0,
+   "meter": "3/4",
+   "spec_index": 0,
+   "beats": [
+    0.02,
+    0.52,
+    1.02,
+    1.52,
+    2.02,
+    2.52,
+    3.02,
+    3.52,
+    4.02,
+    4.52,
+    5.02,
+    5.52
+   ],
+   "downbeats": [
+    0.02,
+    1.52,
+    3.02,
+    4.52
+   ]
+  },
+  {
+   "name": "Six eight",
+   "start": 6.0,
+   "end": 11.0,
+   "color": "#d8553b",
+   "bpm": 180,
+   "meter": "6/8",
+   "spec_index": 1,
+   "beats": [
+    6.0,
+    6.3333,
+    6.6667,
+    7.0,
+    7.3333,
+    7.6667,
+    8.0,
+    8.3333,
+    8.6667,
+    9.0,
+    9.3333,
+    9.6667,
+    10.0,
+    10.3333,
+    10.6667
+   ],
+   "downbeats": [
+    6.0,
+    6.6667,
+    7.3333,
+    8.0,
+    8.6667,
+    9.3333,
+    10.0,
+    10.6667
+   ]
+  },
+  {
+   "name": "Common",
+   "start": 11.0,
+   "end": 16.0,
+   "color": "#2f9e6a",
+   "bpm": 120.0,
+   "meter": "4/4",
+   "spec_index": 2,
+   "beats": [
+    11.02,
+    11.52,
+    12.02,
+    12.52,
+    13.02,
+    13.52,
+    14.02,
+    14.52,
+    15.02,
+    15.52
+   ],
+   "downbeats": [
+    11.02,
+    13.02,
+    15.02
+   ]
+  }
+ ],
+ "shots": [
+  {
+   "start": 0.0,
+   "end": 0.77,
+   "section": 0,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Waltz 1",
+   "spec_index": 0,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Waltz 1",
+     "color": "#1d4390",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 0.77,
+   "end": 1.145,
+   "section": 0,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Waltz 2",
+   "spec_index": 1,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Waltz 2",
+     "color": "#3269d7",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 1.145,
+   "end": 2.27,
+   "section": 0,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Waltz 3",
+   "spec_index": 2,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Waltz 3",
+     "color": "#204ba2",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 2.27,
+   "end": 3.52,
+   "section": 0,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Waltz 4",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Waltz 4",
+     "color": "#4476d9",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 3.52,
+   "end": 5.02,
+   "section": 0,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Waltz 5",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Waltz 5",
+     "color": "#2353b2",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 5.02,
+   "end": 6.0,
+   "section": 0,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Waltz 6",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Waltz 6",
+     "color": "#5482de",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 6.0,
+   "end": 6.1111,
+   "section": 1,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Six eight 1",
+   "spec_index": 0,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Six eight 1",
+     "color": "#90301d",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 6.1111,
+   "end": 6.6667,
+   "section": 1,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Six eight 2",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Six eight 2",
+     "color": "#d74e32",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 6.6667,
+   "end": 7.3333,
+   "section": 1,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Six eight 3",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Six eight 3",
+     "color": "#a23620",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 7.3333,
+   "end": 8.0,
+   "section": 1,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Six eight 4",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Six eight 4",
+     "color": "#d95c44",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 8.0,
+   "end": 8.6667,
+   "section": 1,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Six eight 5",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Six eight 5",
+     "color": "#b23c23",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 8.6667,
+   "end": 9.3333,
+   "section": 1,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Six eight 6",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Six eight 6",
+     "color": "#de6b54",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 9.3333,
+   "end": 10.0,
+   "section": 1,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Six eight 7",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Six eight 7",
+     "color": "#90301d",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 10.0,
+   "end": 10.6667,
+   "section": 1,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Six eight 8",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Six eight 8",
+     "color": "#d74e32",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 10.6667,
+   "end": 11.0,
+   "section": 1,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Six eight 9",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Six eight 9",
+     "color": "#a23620",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 11.0,
+   "end": 13.02,
+   "section": 2,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Common 1",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Common 1",
+     "color": "#31a66f",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 13.02,
+   "end": 15.02,
+   "section": 2,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Common 2",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Common 2",
+     "color": "#216f4b",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 15.02,
+   "end": 16.0,
+   "section": 2,
+   "layout": "single",
+   "transition": null,
+   "transition_duration": 0.0,
+   "label": "Common 3",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Common 3",
+     "color": "#36b67a",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  }
+ ]
+}

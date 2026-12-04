@@ -35,3 +35,30 @@ def media(tmp_path_factory):
          "-shortest")
     make(d / "logo.png", "-f", "lavfi", "-i", "color=c=yellow:s=64x32", "-frames:v", "1")
     return d
+
+
+def pytest_addoption(parser):
+    parser.addoption("--update-goldens", action="store_true", default=False,
+                     help="Rewrite tests/goldens/*/ expected files from the current behaviour.")
+
+
+@pytest.fixture
+def golden(request):
+    """Compare text to tests/goldens/<kind>/<name>; with --update-goldens, (re)write it instead."""
+    from pathlib import Path
+
+    update = request.config.getoption("--update-goldens")
+    root = Path(__file__).parent / "goldens"
+
+    def check(kind: str, name: str, text: str) -> None:
+        path = root / kind / name
+        if update or not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="\n")
+            if not update:
+                pytest.fail(f"Golden {kind}/{name} was missing and has been written; check it in and re-run.")
+            return
+        expected = path.read_text(encoding="utf-8")
+        assert text == expected, (f"{kind}/{name} differs from its golden. If the change is intended, run "
+                                  f"pytest --update-goldens and review the diff.")
+    return check

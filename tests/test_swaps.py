@@ -5,7 +5,7 @@ import subprocess
 import numpy as np
 import pytest
 
-from ezmvm.config import Clip, Project, SectionSpec, ShotSpec, SlotSpec
+from ezmvm.config import Clip, Project, SectionSpec, ShotSpec
 from ezmvm.media import ffmpeg_exe, probe
 from ezmvm.plugins import TransitionContext, default_registry
 from ezmvm.timeline import build_timeline

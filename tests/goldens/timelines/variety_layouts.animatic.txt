@@ -1,0 +1,12 @@
+== All     0.00s -    8.00s  (120.0 BPM, 4/4, 16 beats, 4 bars)
+      0.00s   2.02s  wide_left        [All 1 · wide] | [All 1 · narrow]  -> panel_drop 0.30s
+      2.02s   2.00s  wide_left        ...[All 1 · wide] | [All 2 · narrow]  -> split_open 0.50s
+      4.02s   1.00s  single           [All 3]  -> fade 0.30s
+      5.02s   1.00s  single           [All 4]  -> cut 0.00s
+      6.02s   1.00s  single           [All 5]  -> fade 0.30s
+      7.02s   0.98s  single           [All 6]  -> cut 0.00s
+== Picked     8.00s -   16.00s  (120.0 BPM, 4/4, 16 beats, 4 bars)
+      8.00s   2.02s  single           [Picked 1]  -> fade 0.30s
+     10.02s   2.00s  single           [Picked 2]  -> cut 0.00s
+     12.02s   2.00s  single           [Picked 3]  -> fade 0.30s
+     14.02s   1.98s  single           [Picked 4]  

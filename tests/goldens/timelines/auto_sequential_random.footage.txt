@@ -1,0 +1,17 @@
+== Song     0.00s -   16.00s  (120.0 BPM, 4/4, 32 beats, 8 bars)
+      0.00s   1.52s  single           a.mp4@0.50  -> wipeleft 0.30s
+      1.52s   1.00s  single           a.mp4@2.32  -> fade 0.30s
+      2.52s   1.00s  single           a.mp4@0.50  -> wipeleft 0.30s
+      3.52s   1.00s  single           a.mp4@1.80  -> cut 0.00s
+      4.52s   1.00s  single           a.mp4@0.50  -> fade 0.30s
+      5.52s   1.00s  single           a.mp4@1.80  -> fade 0.30s
+      6.52s   1.00s  single           a.mp4@0.50  -> cut 0.00s
+      7.52s   1.00s  single           a.mp4@1.50  -> fade 0.30s
+      8.52s   1.00s  single           a.mp4@0.50  -> wipeleft 0.30s
+      9.52s   1.00s  single           a.mp4@1.80  -> cut 0.00s
+     10.52s   1.00s  single           a.mp4@0.50  -> fade 0.30s
+     11.52s   1.00s  single           a.mp4@1.80  -> cut 0.00s
+     12.52s   1.00s  single           a.mp4@0.50  -> fade 0.30s
+     13.52s   1.00s  single           a.mp4@1.80  -> fade 0.30s
+     14.52s   1.00s  single           a.mp4@0.50  -> fade 0.24s
+     15.52s   0.48s  single           a.mp4@1.74  

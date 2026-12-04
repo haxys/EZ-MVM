@@ -1,0 +1,38 @@
+# Time signatures: a project meter, a 3/4 section, a 6/8 section; fractional shot lengths on the grid.
+[audio]
+path = "song.wav"
+[beats]
+every = 3
+min_shot = 0.2
+time_signature = "3/4"
+subdivision = 4
+[transitions]
+pool = ["cut"]
+[[clips]]
+path = "a.mp4"
+[[clips]]
+path = "b.mp4"
+
+[[sections]]
+name = "Waltz"
+start = 0.0
+  [[sections.shots]]
+  beats = 1.5
+  [[sections.shots]]
+  beats = 0.75
+  [[sections.shots]]
+  beats = 2.25
+[[sections]]
+name = "Six eight"
+start = 6.0
+bpm = 180
+first_beat = 6.0
+time_signature = "6/8"
+every = 2
+  [[sections.shots]]
+  beats = 0.3333
+[[sections]]
+name = "Common"
+start = 11.0
+time_signature = "4/4"
+every = 4

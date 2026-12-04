@@ -1,0 +1,52 @@
+# Explicit shots first, generated ones fill the rest; per-section pools, colors, layouts and effects.
+[audio]
+path = "song.wav"
+[beats]
+min_shot = 0.25
+[transitions]
+pool = ["cut"]
+[sequencer]
+seed = 2
+[[clips]]
+path = "a.mp4"
+[[clips]]
+path = "tall.mp4"
+[[clips]]
+path = "b.mp4"
+
+[[sections]]
+name = "Verse"
+start = 0.0
+bpm = 120
+first_beat = 0.0
+color = "#2f9e6a"
+  [[sections.shots]]
+  beats = 4
+  slots = [{ label = "hero" }]
+  transition = "fade"
+  [[sections.shots]]
+  beats = 2
+  layout = "triptych"
+  slots = [{ clip = "tall.mp4", start = 0.5 }, { label = "B", color = "#ff0000" }, {}]
+  transition_duration = 0.2
+  label = "Wall"
+  [[sections.shots]]
+  beats = 2.5
+  slots = [{ clip = "a.mp4", sync = false, audio = true, volume = 0.5 }]
+  effects = []
+
+[[sections]]
+name = "Chorus"
+start = 8.0
+bpm = 240
+first_beat = 8.0
+every = 2
+layout = "triptych_mirror"
+transitions = ["wipeleft", "cut"]
+effects = [{ type = "pulse", on = "major" }]
+
+[[sections]]
+name = "Chorus"
+start = 12.0
+every = 3
+layout = "split"

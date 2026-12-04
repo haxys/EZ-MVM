@@ -1,0 +1,18 @@
+== Swaps     0.00s -   10.00s  (120.0 BPM, 4/4, 20 beats, 5 bars)
+      0.00s   1.02s  triptych         [Swaps 1 · left] | [Swaps 1 · center] | [Swaps 1 · right]  -> panel_drop 0.30s
+      1.02s   1.00s  triptych         [Swaps 2 · left] | ...[Swaps 1 · center] | ...[Swaps 1 · right]  -> panel_drop 0.30s
+      2.02s   1.00s  triptych         ...[Swaps 2 · left] | ...[Swaps 1 · center] | [Swaps 3 · right]  -> panel_drop 0.30s
+      3.02s   1.00s  triptych         [Swaps 4 · left] | ...[Swaps 1 · center] | ...[Swaps 3 · right]  -> panel_drop 0.30s
+      4.02s   1.00s  triptych         ...[Swaps 4 · left] | ...[Swaps 1 · center] | [Swaps 5 · right]  -> panel_drop 0.30s
+      5.02s   1.00s  triptych         [Swaps 6 · left] | ...[Swaps 1 · center] | ...[Swaps 5 · right]  -> panel_drop 0.30s
+      6.02s   1.00s  triptych         ...[Swaps 6 · left] | ...[Swaps 1 · center] | [Swaps 7 · right]  -> panel_drop 0.30s
+      7.02s   1.00s  triptych         [Swaps 8 · left] | ...[Swaps 1 · center] | ...[Swaps 7 · right]  -> panel_drop 0.30s
+      8.02s   1.00s  triptych         ...[Swaps 8 · left] | ...[Swaps 1 · center] | [Swaps 9 · right]  -> panel_drop 0.30s
+      9.02s   0.98s  triptych         [Swaps 10 · left] | ...[Swaps 1 · center] | ...[Swaps 9 · right]  -> center_expand 0.49s
+== Plain    10.00s -   16.00s  (120.0 BPM, 4/4, 12 beats, 3 bars)
+     10.00s   1.02s  single           [Plain 1]  -> fade 0.30s
+     11.02s   1.00s  single           [Plain 2]  -> fade 0.30s
+     12.02s   1.00s  single           [Plain 3]  -> fade 0.30s
+     13.02s   1.00s  single           [Plain 4]  -> fade 0.30s
+     14.02s   1.00s  single           [Plain 5]  -> fade 0.30s
+     15.02s   0.98s  single           [Plain 6]  

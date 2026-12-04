@@ -1,0 +1,35 @@
+# Intro, overlays, credits, animatic and output settings: project-file round trip only.
+[audio]
+path = "song.wav"
+start = 1.0
+end = 7.5
+fade_out = 1.0
+[output]
+path = "out/video.mp4"
+width = 1280
+height = 720
+fps = 25
+fit = "pad"
+crf = 23
+preset = "fast"
+[animatic]
+width = 320
+height = 180
+fps = 12
+use_clips = true
+[intro]
+path = "intro.mp4"
+duration = 1.0
+[[overlays]]
+type = "watermark"
+path = "logo.png"
+position = "top-left"
+opacity = 0.5
+[credits]
+lines = ["Song: Test - Tone", "Edited by: Tests"]
+duration = 2.0
+scroll = false
+placement = "overlap"
+dim = 0.4
+[[clips]]
+path = "a.mp4"

@@ -1,0 +1,17 @@
+== Song     0.00s -   16.00s  (120.0 BPM, 4/4, 32 beats, 8 bars)
+      0.00s   1.52s  single           [Song 1]  -> wipeleft 0.30s
+      1.52s   1.00s  single           [Song 2]  -> fade 0.30s
+      2.52s   1.00s  single           [Song 3]  -> wipeleft 0.30s
+      3.52s   1.00s  single           [Song 4]  -> cut 0.00s
+      4.52s   1.00s  single           [Song 5]  -> fade 0.30s
+      5.52s   1.00s  single           [Song 6]  -> fade 0.30s
+      6.52s   1.00s  single           [Song 7]  -> cut 0.00s
+      7.52s   1.00s  single           [Song 8]  -> fade 0.30s
+      8.52s   1.00s  single           [Song 9]  -> wipeleft 0.30s
+      9.52s   1.00s  single           [Song 10]  -> cut 0.00s
+     10.52s   1.00s  single           [Song 11]  -> fade 0.30s
+     11.52s   1.00s  single           [Song 12]  -> cut 0.00s
+     12.52s   1.00s  single           [Song 13]  -> fade 0.30s
+     13.52s   1.00s  single           [Song 14]  -> fade 0.30s
+     14.52s   1.00s  single           [Song 15]  -> fade 0.24s
+     15.52s   0.48s  single           [Song 16]  

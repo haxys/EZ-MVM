@@ -1,0 +1,19 @@
+== Verse     0.00s -    8.00s  (120.0 BPM, 4/4, 16 beats, 4 bars)
+      0.00s   2.00s  single           a.mp4@0.00  -> fade 0.30s
+      2.00s   1.00s  triptych         tall.mp4@0.50 | [B] | tall.mp4@0.00  -> center_expand 0.20s
+      3.00s   1.25s  single           a.mp4@0.00 +sound 50%  -> cut 0.00s
+      4.25s   1.75s  single           a.mp4@2.72  -> cut 0.00s
+      6.00s   2.00s  single           a.mp4@1.49  -> columns_in 0.25s
+== Chorus     8.00s -   12.00s  (240.0 BPM, 4/4, 16 beats, 4 bars)
+      8.00s   0.50s  triptych_mirror  tall.mp4@0.00 | tall.mp4@2.89  -> wipeleft 0.25s  fx: pulse
+      8.50s   0.50s  triptych_mirror  tall.mp4@1.39 | tall.mp4@4.33  -> cut 0.00s  fx: pulse
+      9.00s   0.50s  triptych_mirror  tall.mp4@3.65 | tall.mp4@0.85  -> wipeleft 0.25s  fx: pulse
+      9.50s   0.50s  triptych_mirror  tall.mp4@4.01 | tall.mp4@1.66  -> cut 0.00s  fx: pulse
+     10.00s   0.50s  triptych_mirror  tall.mp4@0.54 | tall.mp4@2.11  -> wipeleft 0.25s  fx: pulse
+     10.50s   0.50s  triptych_mirror  tall.mp4@2.69 | tall.mp4@1.00  -> cut 0.00s  fx: pulse
+     11.00s   0.50s  triptych_mirror  tall.mp4@2.48 | tall.mp4@3.49  -> wipeleft 0.25s  fx: pulse
+     11.50s   0.50s  triptych_mirror  tall.mp4@0.67 | tall.mp4@0.24  -> squeeze_out 0.25s  fx: pulse
+== Chorus    12.00s -   16.00s  (120.0 BPM, 4/4, 8 beats, 2 bars)
+     12.00s   1.52s  split            tall.mp4@0.00 | tall.mp4@3.21  -> cut 0.00s
+     13.52s   1.50s  split            tall.mp4@2.22 | tall.mp4@1.00  -> cut 0.00s
+     15.02s   0.98s  split            tall.mp4@3.71 | tall.mp4@0.39  

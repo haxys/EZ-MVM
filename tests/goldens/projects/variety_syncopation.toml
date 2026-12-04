@@ -1,0 +1,29 @@
+# [variety] syncopation, seeded per section.
+[audio]
+path = "song.wav"
+[beats]
+every = 4
+min_shot = 0.2
+[transitions]
+pool = ["fade", "cut", "wipeleft", "slideup"]
+[sequencer]
+seed = 11
+[variety]
+syncopation = true
+
+[[clips]]
+path = "a.mp4"
+[[clips]]
+path = "b.mp4"
+[[clips]]
+path = "tall.mp4"
+[[clips]]
+path = "bounce.mp4"
+
+[[sections]]
+name = "Verse"
+start = 0.0
+[[sections]]
+name = "Chorus"
+start = 8.0
+transitions = ["fade", "cut"]

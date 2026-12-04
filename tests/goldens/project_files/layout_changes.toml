@@ -1,0 +1,94 @@
+clips = [
+    { path = "a.mp4", start = 0.0 },
+    { path = "tall.mp4", start = 0.0 },
+    { path = "talk.mp4", start = 0.0 },
+]
+
+[audio]
+path = "song.wav"
+start = 0.0
+fade_out = 2.0
+duck = 0.5
+
+[output]
+path = "output.mp4"
+width = 1920
+height = 1080
+fps = 30
+fit = "crop"
+crf = 20
+preset = "medium"
+
+[beats]
+detector = "spectral"
+every = 4
+offset = 0
+min_shot = 0.25
+time_signature = "4/4"
+subdivision = 1
+
+[transitions]
+pool = [
+    "fade",
+]
+mode = "cycle"
+duration = 0.3
+layout_change_duration = 0.5
+
+[sequencer]
+name = "sequential"
+seed = 3
+
+[variety]
+wild = false
+clips = true
+transitions = false
+lengths = false
+syncopation = false
+swing = false
+swing_amount = 0.62
+layouts = false
+
+[[sections]]
+name = "A"
+start = 0.0
+bpm = 120
+first_beat = 0.0
+layout = "single"
+
+[[sections.shots]]
+beats = 4
+layout = "split"
+slots = [
+    { clip = "a.mp4", start = 0.0 },
+    { clip = "talk.mp4", start = 0.0, audio = true },
+]
+
+[[sections.shots]]
+beats = 4
+layout = "triptych"
+slots = [
+    { start = 0.0, follow = "left" },
+    { start = 0.0 },
+    { start = 0.0, volume = 0.3, follow = "right" },
+]
+
+[[sections.shots]]
+beats = 4
+layout = "single"
+
+[[sections.shots]]
+beats = 4
+layout = "wide_left"
+
+[[sections.shots]]
+beats = 4
+layout = "wide_right"
+
+[[sections.shots]]
+beats = 4
+layout = "split"
+
+[[sections.shots]]
+beats = 4
+layout = "split_mirror"

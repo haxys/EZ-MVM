@@ -1,0 +1,46 @@
+# Layout changes: automatic layout-aware transitions, follows into squeeze_in, wide layouts.
+[audio]
+path = "song.wav"
+duck = 0.5
+[beats]
+min_shot = 0.25
+[transitions]
+pool = ["fade"]
+layout_change_duration = 0.5
+[sequencer]
+seed = 3
+[[clips]]
+path = "a.mp4"
+[[clips]]
+path = "tall.mp4"
+[[clips]]
+path = "talk.mp4"
+
+[[sections]]
+name = "A"
+start = 0.0
+bpm = 120
+first_beat = 0.0
+  [[sections.shots]]
+  beats = 4
+  layout = "split"
+  slots = [{ clip = "a.mp4" }, { clip = "talk.mp4", audio = true }]
+  [[sections.shots]]
+  beats = 4
+  layout = "triptych"
+  slots = [{ follow = "left" }, {}, { follow = "right", volume = 0.3 }]
+  [[sections.shots]]
+  beats = 4
+  layout = "single"
+  [[sections.shots]]
+  beats = 4
+  layout = "wide_left"
+  [[sections.shots]]
+  beats = 4
+  layout = "wide_right"
+  [[sections.shots]]
+  beats = 4
+  layout = "split"
+  [[sections.shots]]
+  beats = 4
+  layout = "split_mirror"

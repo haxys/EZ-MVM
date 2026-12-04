@@ -1,0 +1,66 @@
+$ ffmpeg -display_rotation 0 -i picture.mp4 -i soundtrack.m4a -map 0:v -map 1:a -c copy -movflags +faststart <out>/out.mp4
+
+$ ffmpeg -i shot_0000.mp4 -i shot_0001.mp4 -i shot_0002.mp4 -/filter_complex join_0000.txt -map [v] -an -r 12 -c:v libx264 -preset veryfast -crf 16 -g 12 join_0000.mp4
+[0:v]settb=AVTB,setpts=PTS-STARTPTS[s0];
+[1:v]settb=AVTB,setpts=PTS-STARTPTS[s1];
+[2:v]settb=AVTB,setpts=PTS-STARTPTS[s2];
+[s0]split[x0_a1][x0_a2];[x0_a1]trim=end=2.0000,setpts=PTS-STARTPTS[x0_pre];[x0_a2]trim=start=2.0000:duration=0.5000,setpts=PTS-STARTPTS[x0_ta];[s1]split[x0_b1][x0_b2];[x0_b1]trim=duration=0.5000,setpts=PTS-STARTPTS[x0_tb];[x0_b2]trim=start=0.5000,setpts=PTS-STARTPTS[x0_post];[x0_ta]split=1[x0_mid_a0];[x0_tb]split=2[x0_mid_base][x0_mid_b0];[x0_mid_a0]crop=108:180:106:0[x0_mid_pa0];[x0_mid_b0]crop=108:180:106:0[x0_mid_pb0];[x0_mid_pa0][x0_mid_pb0]xfade=transition=coverdown:duration=0.4167:offset=0[x0_mid_x0];[x0_mid_base][x0_mid_x0]overlay=x=106:y=0:eof_action=pass[x0_mid];[x0_mid]format=yuv420p,settb=AVTB[x0_midf];[x0_pre][x0_midf][x0_post]concat=n=3:v=1:a=0[x0];
+[x0]split[x1_a1][x1_a2];[x1_a1]trim=end=4.0000,setpts=PTS-STARTPTS[x1_pre];[x1_a2]trim=start=4.0000:duration=0.5000,setpts=PTS-STARTPTS[x1_ta];[s2]split[x1_b1][x1_b2];[x1_b1]trim=duration=0.5000,setpts=PTS-STARTPTS[x1_tb];[x1_b2]trim=start=0.5000,setpts=PTS-STARTPTS[x1_post];color=c=white:s=320x180:r=12:d=0.5000[x1_mid_m_0];color=c=black:s=320x180:r=12:d=0.5000[x1_mid_m_r0];[x1_mid_m_0][x1_mid_m_r0]overlay=x='160.0-(54.0+106.0*(clip((t/0.5000-0.4)/0.6,0,1)*clip((t/0.5000-0.4)/0.6,0,1)*(3-2*clip((t/0.5000-0.4)/0.6,0,1))))-320':y='0'[x1_mid_m_1];color=c=black:s=320x180:r=12:d=0.5000[x1_mid_m_r1];[x1_mid_m_1][x1_mid_m_r1]overlay=x='160.0+(54.0+106.0*(clip((t/0.5000-0.4)/0.6,0,1)*clip((t/0.5000-0.4)/0.6,0,1)*(3-2*clip((t/0.5000-0.4)/0.6,0,1))))':y='0'[x1_mid_m_2];color=c=black:s=320x180:r=12:d=0.5000[x1_mid_m_r2];[x1_mid_m_2][x1_mid_m_r2]overlay=x='0':y='90.0-(90.0*(clip((t/0.5000-0)/0.4,0,1)*clip((t/0.5000-0)/0.4,0,1)*(3-2*clip((t/0.5000-0)/0.4,0,1))))-180'[x1_mid_m_3];color=c=black:s=320x180:r=12:d=0.5000[x1_mid_m_r3];[x1_mid_m_3][x1_mid_m_r3]overlay=x='0':y='90.0+(90.0*(clip((t/0.5000-0)/0.4,0,1)*clip((t/0.5000-0)/0.4,0,1)*(3-2*clip((t/0.5000-0)/0.4,0,1))))'[x1_mid_m_4];[x1_mid_m_4]format=gray,lut=c0='if(gt(val,128),255,0)'[x1_mid_m];[x1_tb][x1_mid_m]alphamerge[x1_mid_t];[x1_ta][x1_mid_t]overlay=format=auto[x1_mid];[x1_mid]format=yuv420p,settb=AVTB[x1_midf];[x1_pre][x1_midf][x1_post]concat=n=3:v=1:a=0[x1];
+[x1]tpad=stop_mode=clone:stop_duration=1,trim=start_frame=0:end_frame=72,setpts=N/(12*TB),format=yuv420p[v]
+
+$ ffmpeg -i shot_0002.mp4 -i shot_0003.mp4 -/filter_complex join_0001.txt -map [v] -an -r 12 -c:v libx264 -preset veryfast -crf 16 -g 12 join_0001.mp4
+[0:v]settb=AVTB,setpts=PTS-STARTPTS[s2];
+[1:v]settb=AVTB,setpts=PTS-STARTPTS[s3];
+[s2]split[x2_a1][x2_a2];[x2_a1]trim=end=2.0000,setpts=PTS-STARTPTS[x2_pre];[x2_a2]trim=start=2.0000:duration=0.5000,setpts=PTS-STARTPTS[x2_ta];[s3]split[x2_b1][x2_b2];[x2_b1]trim=duration=0.5000,setpts=PTS-STARTPTS[x2_tb];[x2_b2]trim=start=0.5000,setpts=PTS-STARTPTS[x2_post];[x2_tb]split=2[x2_midb_l0][x2_midb_r0];[x2_midb_l0]crop=214:180:0:0[x2_midb_l];[x2_midb_r0]crop=106:180:214:0[x2_midb_r];[x2_ta][x2_midb_l]overlay=x='-(1-(clip((t/0.5000-0.0)/1.0,0,1)*clip((t/0.5000-0.0)/1.0,0,1)*(3-2*clip((t/0.5000-0.0)/1.0,0,1))))*214':y=0[x2_mid_1];[x2_mid_1][x2_midb_r]overlay=x='214+(1-(clip((t/0.5000-0.0)/1.0,0,1)*clip((t/0.5000-0.0)/1.0,0,1)*(3-2*clip((t/0.5000-0.0)/1.0,0,1))))*106':y=0[x2_mid];[x2_mid]format=yuv420p,settb=AVTB[x2_midf];[x2_pre][x2_midf][x2_post]concat=n=3:v=1:a=0[x2];
+[x2]tpad=stop_mode=clone:stop_duration=1,trim=start_frame=24:end_frame=48,setpts=N/(12*TB),format=yuv420p[v]
+
+$ ffmpeg -f concat -safe 0 -i joined.txt -/filter_complex graph.txt -map [vmain] -an -c:v libx264 -preset ultrafast -crf 20 -pix_fmt yuv420p picture.mp4
+[0:v]settb=AVTB,setpts=N/(12*TB)[main];
+[main]format=yuv420p,setsar=1[vmain]
+
+$ ffmpeg -ss 0.000 -t 3.000 -i <media>/a.mp4 -ss 0.000 -t 3.000 -i <media>/talk.mp4 -/filter_complex shot_0000.txt -map [v] -an -c:v libx264 -preset veryfast -crf 16 -g 12 shot_0000.mp4
+color=c=black:s=320x180:r=12:d=2.500[base];
+[0:v]fps=12,tpad=stop_mode=clone:stop_duration=2.500,trim=duration=2.500,setpts=PTS-STARTPTS[c0_0];
+[c0_0]scale=320:180,setsar=1,crop=160:180:80:0[p0_0];
+[1:v]fps=12,tpad=stop_mode=clone:stop_duration=2.500,trim=duration=2.500,setpts=PTS-STARTPTS[c1_0];
+[c1_0]scale=320:180,setsar=1,crop=160:180:80:0[p1_0];
+[base][p0_0]overlay=x=0:y=0:eof_action=pass[o0];
+[o0][p1_0]overlay=x=160:y=0:eof_action=pass[o1];
+[o1]trim=duration=2.500,setpts=PTS-STARTPTS,format=yuv420p[v]
+
+$ ffmpeg -ss 2.000 -t 3.000 -i <media>/a.mp4 -ss 0.000 -t 3.000 -i <media>/tall.mp4 -ss 2.000 -t 3.000 -i <media>/talk.mp4 -/filter_complex shot_0001.txt -map [v] -an -c:v libx264 -preset veryfast -crf 16 -g 12 shot_0001.mp4
+color=c=black:s=320x180:r=12:d=2.500[base];
+[0:v]fps=12,tpad=stop_mode=clone:stop_duration=2.500,trim=duration=2.500,setpts=PTS-STARTPTS[c0_0];
+[c0_0]scale=320:180,setsar=1,crop=106:180:80:0[p0_0];
+[1:v]fps=12,tpad=stop_mode=clone:stop_duration=2.500,trim=duration=2.500,setpts=PTS-STARTPTS[c1_0];
+[c1_0]scale=108:192,setsar=1,crop=108:180:0:6[p1_0];
+[2:v]fps=12,tpad=stop_mode=clone:stop_duration=2.500,trim=duration=2.500,setpts=PTS-STARTPTS[c2_0];
+[c2_0]scale=320:180,setsar=1,crop=106:180:134:0[p2_0];
+[base][p0_0]overlay=x=0:y=0:eof_action=pass[o0];
+[o0][p1_0]overlay=x=106:y=0:eof_action=pass[o1];
+[o1][p2_0]overlay=x=214:y=0:eof_action=pass[o2];
+[o2]trim=duration=2.500,setpts=PTS-STARTPTS,format=yuv420p[v]
+
+$ ffmpeg -ss 0.000 -t 3.000 -i <media>/a.mp4 -/filter_complex shot_0002.txt -map [v] -an -c:v libx264 -preset veryfast -crf 16 -g 12 shot_0002.mp4
+color=c=black:s=320x180:r=12:d=2.500[base];
+[0:v]fps=12,tpad=stop_mode=clone:stop_duration=2.500,trim=duration=2.500,setpts=PTS-STARTPTS[c0_0];
+[c0_0]scale=320:180,setsar=1,crop=320:180:0:0[p0_0];
+[base][p0_0]overlay=x=0:y=0:eof_action=pass[o0];
+[o0]trim=duration=2.500,setpts=PTS-STARTPTS,format=yuv420p[v]
+
+$ ffmpeg -ss 0.000 -t 2.500 -i <media>/talk.mp4 -ss 2.887 -t 2.500 -i <media>/tall.mp4 -/filter_complex shot_0003.txt -map [v] -an -c:v libx264 -preset veryfast -crf 16 -g 12 shot_0003.mp4
+color=c=black:s=320x180:r=12:d=2.000[base];
+[0:v]fps=12,tpad=stop_mode=clone:stop_duration=2.000,trim=duration=2.000,setpts=PTS-STARTPTS[c0_0];
+[c0_0]scale=320:180,setsar=1,crop=214:180:53:0[p0_0];
+[1:v]fps=12,tpad=stop_mode=clone:stop_duration=2.000,trim=duration=2.000,setpts=PTS-STARTPTS[c1_0];
+[c1_0]scale=106:190,setsar=1,crop=106:180:0:5[p1_0];
+[base][p0_0]overlay=x=0:y=0:eof_action=pass[o0];
+[o0][p1_0]overlay=x=214:y=0:eof_action=pass[o1];
+[o1]trim=duration=2.000,setpts=PTS-STARTPTS,format=yuv420p[v]
+
+$ ffmpeg -ss 0.000 -t 8.000 -i <media>/song.wav -ss 0.000 -t 2.600 -i <media>/talk.mp4 -ss 2.000 -t 2.600 -i <media>/talk.mp4 -/filter_complex audio.txt -map [amain] -c:a aac -b:a 256k soundtrack.m4a
+[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=duration=8.000,asetpts=PTS-STARTPTS,afade=t=out:st=6.000:d=2.000,volume='1-0.5000*min(1,clip(min((t--0.250)/0.250,(4.750-t)/0.250),0,1))':eval=frame[amain_music];
+[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,atrim=duration=2.500,afade=t=in:d=0.015:curve=qsin,afade=t=out:st=2.000:d=0.500:curve=qsin,volume=1.000,adelay=delays=0:all=1[amain_c0];
+[2:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,atrim=duration=2.500,afade=t=in:d=0.500:curve=qsin,afade=t=out:st=2.000:d=0.500:curve=qsin,volume=0.300,adelay=delays=2000:all=1[amain_c1];
+[amain_music][amain_c0][amain_c1]amix=inputs=3:duration=first:dropout_transition=0:normalize=0[amain]
+

@@ -17,11 +17,11 @@ from typing import Sequence
 
 import numpy as np
 
-from .config import (EffectSpec, Pattern, Project, SectionSpec, ShotSpec, SlotSpec, VarietySettings,
+from .config import (EffectSpec, Pattern, Project, SectionSpec, SlotSpec, VarietySettings,
                      effective_variety)
 from .grid import BeatGrid, Meter, section_meter
 from .media import probe
-from .plugins import Layout, Registry, Segment, SourceClip, TimeMap
+from .plugins import Registry, Segment, SourceClip, TimeMap
 from .plugins.base import visible_columns
 
 # Distinct, readable section colors (used when a section doesn't set one).

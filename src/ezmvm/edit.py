@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 
@@ -329,8 +330,7 @@ class History:
 
 def project_path(project: Project, path: str | Path) -> str:
     """How to store a path in the project file: relative to the project folder when inside it."""
-    from pathlib import Path as _P
-    p = _P(path).resolve()
+    p = Path(path).resolve()
     try:
         return p.relative_to(project.base_dir.resolve()).as_posix()
     except ValueError:
