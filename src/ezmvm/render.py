@@ -22,6 +22,8 @@ import numpy as np
 
 from .config import Project, credits_background_image
 from .credits import CreditsPlan, plan_credits
+from . import render_cache
+from .render_cache import RenderCache
 from .media import Cancelled, FFmpegError, count_frames, decode_audio, default_font, filter_script_args, probe, run_ffmpeg
 from .framing import Placement, changed_regions, timeline_placements
 from .effects import audio_segments, frame_filter, make as make_effect, setpts_expr, shot_context
@@ -224,7 +226,8 @@ def preview_mix(project: Project, tl: Timeline, out_path: Path, cancel: threadin
 class Renderer:
     def __init__(self, project: Project, registry: Registry | None = None,
                  on_progress: ProgressFn | None = None, cancel: threading.Event | None = None,
-                 workers: int | None = None, keep_temp: bool = False, animatic: bool = False) -> None:
+                 workers: int | None = None, keep_temp: bool = False, animatic: bool = False,
+                 use_cache: bool = True) -> None:
         self.p = project
         self.reg = registry or default_registry()
         self.on_progress = on_progress or (lambda _p: None)
@@ -238,6 +241,8 @@ class Renderer:
         else:
             self.fmt = Format(o.width, o.height, o.fps, o.fit, o.crf, o.preset)
         self.font: str | None = None  # font file name inside the work dir
+        self.use_cache = use_cache
+        self.cache: RenderCache | None = None
 
     def plan_placements(self, tl: Timeline) -> list[list[Placement | None]]:
         """Where each slot's clip sits on screen; continued clips keep their place (see framing.py)."""
@@ -297,6 +302,7 @@ class Renderer:
         self._check()
 
         work = Path(tempfile.mkdtemp(prefix="ezmvm-"))
+        self.cache = RenderCache(work, enabled=self.use_cache)
         try:
             font = self._font_path()
             if font:
@@ -306,6 +312,10 @@ class Renderer:
             shot_files = self._render_shots(tl, work, places)
             main = self._join_shots(tl, shot_files, work, places)
             self._render_final(tl, main, work, out_path)
+            c = self.cache
+            if c.hits:
+                log.info("Reused %d of %d rendered pieces from the render cache", c.hits, c.hits + c.misses)
+            render_cache.prune()
         finally:
             if self.keep_temp:
                 log.info("Kept temporary files in %s", work)
@@ -440,10 +450,15 @@ class Renderer:
         script.write_text(";\n".join(graph), encoding="utf-8")
         dst = work / f"shot_{i:04d}.mp4"
         crf = "16" if not self.animatic else str(self.fmt.crf)
-        run_ffmpeg([*inputs, *filter_script_args(script.name), "-map", "[v]", "-an",
-                    "-c:v", "libx264", "-preset", "veryfast" if not self.animatic else "ultrafast",
-                    "-crf", crf, "-g", str(f.fps), dst.name],
-                   cwd=work, expected_duration=length, on_progress=prog, cancel=self.cancel)
+        args = [*inputs, *filter_script_args(script.name), "-map", "[v]", "-an",
+                "-c:v", "libx264", "-preset", "veryfast" if not self.animatic else "ultrafast",
+                "-crf", crf, "-g", str(f.fps)]
+        make = lambda: run_ffmpeg([*args, dst.name], cwd=work, expected_duration=length, on_progress=prog,
+                                  cancel=self.cancel)
+        if self.cache is None:
+            make()
+        elif self.cache.run(args, dst, script.name, make):
+            prog(1.0)
         return dst
 
     # ------------------------------------------------------------------ stage 2: join shots
@@ -465,10 +480,27 @@ class Renderer:
                 f.width, f.height, f.fps, shot.layout, after.layout, from_panels, to_panels, changed)
         return trans.filter(left, right, out, shot.end - origin, shot.transition_duration, **kw)
 
-    def segments(self, tl: Timeline) -> list[tuple[int, int]]:
-        """Shot ranges [a, b) joined per FFmpeg run, of at most SEGMENT_SHOTS shots each."""
+    def segments(self, tl: Timeline, keys: Sequence[str] | None = None) -> list[tuple[int, int]]:
+        """Shot ranges [a, b) joined per FFmpeg run.
+
+        Without `keys`: SEGMENT_SHOTS shots each. With the shots' cache keys: a segment ends after a shot
+        whose key picks it (about one in SEGMENT_SHOTS), so boundaries follow the content rather than the
+        count. Adding or removing a shot then only changes the segment around it, and every other segment
+        is found in the render cache. Segments stay between a quarter of and twice SEGMENT_SHOTS shots.
+        """
         n, size = len(tl.shots), max(1, self.SEGMENT_SHOTS)
-        return [(a, min(a + size, n)) for a in range(0, n, size)]
+        if keys is None or size == 1:
+            return [(a, min(a + size, n)) for a in range(0, n, size)]
+        lo, hi = max(1, size // 4), size * 2
+        out, a = [], 0
+        for k in range(n):
+            length = k + 1 - a
+            if length >= hi or (length >= lo and int(keys[k][:8], 16) % size == 0):
+                out.append((a, k + 1))
+                a = k + 1
+        if a < n:
+            out.append((a, n))
+        return out
 
     def _join_shots(self, tl: Timeline, shots: list[Path], work: Path,
                     places: list[list[Placement | None]]) -> Path:
@@ -479,7 +511,8 @@ class Renderer:
         Segments are cut on the output's frame grid, so they add up to the exact length.
         """
         f = self.fmt
-        segs = self.segments(tl)
+        keys = [self.cache.keys.get(p.name) for p in shots] if self.cache is not None else None
+        segs = self.segments(tl, keys if keys and all(keys) else None)
         frame = lambda t: round(t * f.fps)
         bounds = [tl.shots[a].start for a, _ in segs] + [tl.duration]
         weights = [sum(tl.shots[k].length for k in range(a, b)) for a, b in segs]
@@ -509,10 +542,15 @@ class Renderer:
                 done[j] = fr
                 self._report("join", sum(w * d for w, d in zip(weights, done)) / (sum(weights) or 1))
 
-            run_ffmpeg([*inputs, *filter_script_args(script.name), "-map", "[v]", "-an", "-r", str(f.fps),
-                        "-c:v", "libx264", "-preset", "veryfast" if not self.animatic else "ultrafast",
-                        "-crf", "16" if not self.animatic else str(f.crf), "-g", str(f.fps), dst.name],
-                       cwd=work, expected_duration=count / f.fps, on_progress=prog, cancel=self.cancel)
+            args = [*inputs, *filter_script_args(script.name), "-map", "[v]", "-an", "-r", str(f.fps),
+                    "-c:v", "libx264", "-preset", "veryfast" if not self.animatic else "ultrafast",
+                    "-crf", "16" if not self.animatic else str(f.crf), "-g", str(f.fps)]
+            make = lambda args=args, dst=dst, count=count, prog=prog: run_ffmpeg(
+                [*args, dst.name], cwd=work, expected_duration=count / f.fps, on_progress=prog, cancel=self.cancel)
+            if self.cache is None:
+                make()
+            elif self.cache.run(args, dst, script.name, make):
+                prog(1.0)
             self._expect_frames(["-i", dst.name], work, count, f"joined shots {a + 1}-{b}")
         if len(files) == 1:
             return files[0]
@@ -590,21 +628,31 @@ class Renderer:
         # Sound first: it takes seconds, and a problem with the song shows up before the long picture pass.
         (work / "audio.txt").write_text(";\n".join(agraph), encoding="utf-8")
         sound = work / "soundtrack.m4a"
-        run_ffmpeg([*(a for inp in ain for a in inp), *filter_script_args("audio.txt"), "-map", f"[{aout}]",
-                    "-c:a", "aac", "-b:a", "256k" if not self.animatic else "128k", sound.name],
-                   cwd=work, expected_duration=total, cancel=self.cancel)
+        a_args = [*(a for inp in ain for a in inp), *filter_script_args("audio.txt"), "-map", f"[{aout}]",
+                  "-c:a", "aac", "-b:a", "256k" if not self.animatic else "128k"]
+        self._cached(a_args, sound, "audio.txt",
+                     lambda: run_ffmpeg([*a_args, sound.name], cwd=work, expected_duration=total, cancel=self.cancel))
         (work / "graph.txt").write_text(";\n".join(vgraph), encoding="utf-8")
         picture = work / "picture.mp4"
-        run_ffmpeg([*(a for inp in vin for a in inp), *filter_script_args("graph.txt"), "-map", f"[{vout}]", "-an",
-                    "-c:v", "libx264", "-preset", f.preset, "-crf", str(f.crf), "-pix_fmt", "yuv420p", picture.name],
-                   cwd=work, expected_duration=total, on_progress=lambda fr: self._report("final", fr * 0.98),
-                   cancel=self.cancel)
+        v_args = [*(a for inp in vin for a in inp), *filter_script_args("graph.txt"), "-map", f"[{vout}]", "-an",
+                  "-c:v", "libx264", "-preset", f.preset, "-crf", str(f.crf), "-pix_fmt", "yuv420p"]
+        self._cached(v_args, picture, "graph.txt",
+                     lambda: run_ffmpeg([*v_args, picture.name], cwd=work, expected_duration=total,
+                                        on_progress=lambda fr: self._report("final", fr * 0.98), cancel=self.cancel))
         # The guides and credits run on their own clocks; a picture that ended early must not be padded by them.
         self._expect_frames(["-i", picture.name], work, round(total * f.fps) - 1, "the final picture")
-        run_ffmpeg(["-i", picture.name, "-i", sound.name, "-map", "0:v", "-map", "1:a", "-c", "copy",
-                    "-movflags", "+faststart", str(out_path)],
+        # The picture is already upright. Some FFmpeg builds carry a phone clip's rotation tag (display matrix)
+        # through to the encoded picture, and players then turn the whole video on its side: reset it here.
+        run_ffmpeg(["-display_rotation", "0", "-i", picture.name, "-i", sound.name, "-map", "0:v", "-map", "1:a",
+                    "-c", "copy", "-movflags", "+faststart", str(out_path)],
                    cwd=work, expected_duration=total, on_progress=lambda fr: self._report("final", 0.98 + 0.02 * fr),
                    cancel=self.cancel)
+
+    def _cached(self, args: list[str], dst: Path, script: str, make) -> None:
+        if self.cache is None:
+            make()
+        else:
+            self.cache.run(args, dst, script, make)
 
     def _burn_ins(self, tl: Timeline, work: Path, prefix: str = "bi") -> str:
         """Animatic guides: section strip with playhead, section name, beat ticks, transition names."""
