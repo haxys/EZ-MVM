@@ -109,7 +109,9 @@ def test_config_round_trip(media, tmp_path):
 
 
 def test_speed_change_renders_exact_length(media, tmp_path):
-    from ezmvm.render import Renderer
+    import threading
+
+    from ezmvm.render import Executor, Renderer
     from ezmvm.timeline import Slot, TimelineShot
 
     p = Project(base_dir=media)
@@ -117,8 +119,9 @@ def test_speed_change_renders_exact_length(media, tmp_path):
     r = Renderer(p)
     shot = TimelineShot(0.0, 2.0, 0, "single", [Slot(media / "a.mp4", 0.5, "a", "#000", rate=1.08)], None)
     tmp_path.mkdir(exist_ok=True)
-    out = r._compose_shot(0, shot, tmp_path, lambda f: None)
-    assert abs(probe(out).duration - 2.0) < 0.1
+    job = r.shot_job(0, shot)
+    Executor(tmp_path, None, threading.Event()).run(job)
+    assert abs(probe(tmp_path / job.output).duration - 2.0) < 0.1
 
 
 def test_max_shift_keeps_shots_apart():

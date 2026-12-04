@@ -107,13 +107,11 @@ def test_sound_runs_the_whole_length_across_joined_segments(media, tmp_path, mon
 def test_output_never_carries_a_rotation_tag(media, tmp_path, monkeypatch):
     """A rotation tag that reaches the encoded picture (some FFmpeg builds pass a phone clip's display
     matrix through) must not reach the video, or players show it on its side."""
-    import ezmvm.render as r
     from conftest import make
-
-    real = r.run_ffmpeg
+    from ezmvm.media import run_ffmpeg
 
     def tagging(args, **kw):
-        real(args, **kw)
+        run_ffmpeg(args, **kw)
         out = args[-1]
         if out == "picture.mp4":  # stand in for such a build: tag the picture as rotated
             cwd = kw["cwd"]
@@ -121,13 +119,12 @@ def test_output_never_carries_a_rotation_tag(media, tmp_path, monkeypatch):
             (cwd / "tagged.mp4").replace(cwd / out)
             assert probe(cwd / out).rotation in (90, -90, 270)
 
-    monkeypatch.setattr(r, "run_ffmpeg", tagging)
     p = Project(base_dir=media, clips=[Clip("wide_rot.mp4"), Clip("a.mp4")])
     p.audio.path = "song.wav"
     p.output.path = str(tmp_path / "out.mp4")
     p.output.width, p.output.height, p.output.fps = 320, 180, 24
     p.output.preset = "ultrafast"
-    info = probe(render(p))
+    info = probe(render(p, runner=tagging))
     assert info.rotation == 0 and (info.width, info.height) == (320, 180)
 
 
