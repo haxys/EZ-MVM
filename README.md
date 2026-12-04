@@ -161,8 +161,8 @@ to drag freely). In a project file, any shot length can be a fraction: `beats = 
   - **Wild Card** turns all of them on except Swing (that's the song's feel, not a variation), without
     changing their own settings, so turning it off brings back exactly what you had.
   **Patterns** come built in (`src/ezmvm/data/patterns.toml`), from your library (shared by all projects;
-  `ezmvm patterns --where` shows the file) and from the project file's own `[[patterns]]`, in that order
-  of precedence reversed: project first, then library, then built-in. Saving a project in the app copies
+  `ezmvm patterns --where` shows the file) and from the project file's own `[[patterns]]`. On a name
+  clash the project wins, then the library, then the built-ins. Saving a project in the app copies
   in the library patterns it uses, so later library edits don't change it. A pattern:
   ```toml
   [[patterns]]
