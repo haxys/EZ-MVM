@@ -113,6 +113,34 @@ def cmd_split(args) -> int:
     return 1 if failed else 0
 
 
+def cmd_cut(args) -> int:
+    """Cut one clip at chosen times; with --project, its parts replace it in that project's clip list."""
+    from .config import Clip
+    from .edit import project_path
+    from .scenes import cut_clip
+
+    parts = cut_clip(args.clip, args.at, options=accurate_options(args))
+    print("Wrote " + ", ".join(p.name for p in parts))
+    if args.project:
+        project = Project.load(args.project)
+        target = str(Path(args.clip).resolve())
+        i = next((k for k, c in enumerate(project.clips) if str(project.resolve(c.path)) == target), None)
+        clip = project.clips[i] if i is not None else Clip(project_path(project, args.clip))
+        new = clip.parts(args.at, [project_path(project, str(p)) for p in parts])
+        if i is None:
+            project.clips.extend(new)
+        else:
+            project.clips[i:i + 1] = new
+        project.save(args.project)
+        print(f"Replaced it with its parts in {args.project}.")
+    return 0
+
+
+def accurate_options(args):
+    from .scenes import SplitOptions
+    return SplitOptions(accurate=not args.fast)
+
+
 def cmd_clipbeats(args) -> int:
     """Suggest visual beats for clips; with --project, write them into that project's clip list."""
     from .clipsync import analyse_clip, make_detector, merge_beats
@@ -226,6 +254,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--overwrite", action="store_true", help="redo videos that already have clips in OUTPUT")
     p.add_argument("-n", "--dry-run", action="store_true", help="only report the scenes found; write nothing")
     p.set_defaults(func=cmd_split)
+
+    p = sub.add_parser("cut", help="cut one clip into parts at chosen times (e.g. a scene cut split missed)",
+                       description="Cut CLIP at each time AT (seconds) into <clip>_a, <clip>_b, ... next to it. "
+                                   "The clip itself is kept. With --project, the parts replace it in that "
+                                   "project's clip list, taking its marked beats with them.")
+    p.add_argument("clip", help="video clip")
+    p.add_argument("at", nargs="+", type=float, help="where to cut, in seconds into the clip")
+    p.add_argument("--project", help="replace the clip with its parts in this project file")
+    p.add_argument("--fast", action="store_true", help="stream-copy: lossless but cuts snap to keyframes")
+    p.set_defaults(func=cmd_cut)
 
     p = sub.add_parser("clipbeats", help="suggest the visual beats (impacts) in clips",
                        description="Find moments of impact (sudden stops and reversals of movement, flashes) "

@@ -306,10 +306,10 @@ class MainWindow(QMainWindow):
         add.clicked.connect(self._add_clips)
         rm.clicked.connect(lambda: [self.clip_list.takeItem(self.clip_list.row(i))
                                     for i in self.clip_list.selectedItems()])
-        beats = QPushButton("Mark beats…")
+        beats = QPushButton("Mark beats / split…")
         beats.setToolTip("Mark a clip's visual beats (a step, a punch, a slam): the moments that should land "
                          "on the music's beat. The render shifts the clip, and its speed by up to 10%, to line "
-                         "them up.")
+                         "them up. You can also cut a clip in two there, at a scene cut the splitter missed.")
         beats.clicked.connect(lambda: self.open_clip_beats())
         self.clip_list.itemDoubleClicked.connect(lambda it: self.open_clip_beats(self.clip_list.row(it)))
         self.sync_box = QCheckBox("Line up marked beats with the music")
@@ -515,7 +515,7 @@ class MainWindow(QMainWindow):
         from ezmvm.gui.clip_beats import ClipBeatsDialog
         clips = [self.clip_at(i) for i in range(self.clip_list.count())]
         base = Project(base_dir=self.base_dir)
-        dlg = ClipBeatsDialog(self, clips, row, resolve=base.resolve)
+        dlg = ClipBeatsDialog(self, clips, row, resolve=base.resolve, on_split=self._clip_split)
 
         def accepted():
             for i, clip in enumerate(dlg.clips()):
@@ -526,6 +526,14 @@ class MainWindow(QMainWindow):
         dlg.accepted.connect(accepted)
         dlg.open()
         return dlg
+
+    def _clip_split(self, row: int, parts: list[Clip]) -> None:
+        """A clip was cut in two in the beats dialog: its parts take its place in the list."""
+        self.clip_list.takeItem(row)
+        for k, clip in enumerate(parts):
+            self.clip_list.insertItem(row + k, self._clip_item(clip))
+        if self.tabs.currentWidget() is self.timeline:
+            self.timeline.refresh()
 
     def mark_beats_for(self, path: str):
         """Open the dialog on the clip with this (absolute) path, e.g. from the timeline's clip bin."""
