@@ -27,7 +27,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 
 from ezmvm.storage import project_to_dict
 from ezmvm import edit
-from ezmvm.choreography import VARIETY_LABELS, Project, SectionVariety
+from ezmvm.app import VARIETY_LABELS, WILD_CARD_LABEL
+from ezmvm.choreography import Project, SectionVariety
 from ezmvm.grid import SUBDIVISION_NAMES, SUBDIVISIONS, TIME_SIGNATURES, format_beats, parse_meter, tidy
 from ezmvm.gui.effects_editor import EffectsEditor
 from ezmvm.media import cache_dir, file_key, probe, thumbnail
@@ -457,7 +458,7 @@ class Inspector(QStackedWidget):
         # Variety overrides: a partly-checked box follows the project's setting (Settings tab).
         vbox = QVBoxLayout()
         self.s_variety: dict[str, QCheckBox] = {}
-        for name, text, tip in (*VARIETY_LABELS, ("wild", "Wild Card", "Every kind of variety except Swing on in this section.")):
+        for name, text, tip in (*VARIETY_LABELS, WILD_CARD_LABEL):
             box = QCheckBox(text, objectName=f"s_variety_{name}", tristate=True,
                             toolTip=tip + "\nPartly checked: same as the project (Settings tab).")
             box.stateChanged.connect(lambda _s, n=name: self._variety_edited(n))

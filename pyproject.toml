@@ -82,7 +82,7 @@ type = "forbidden"
 source_modules = [
     "ezmvm.choreography", "ezmvm.storage", "ezmvm.config", "ezmvm.edit", "ezmvm.grid", "ezmvm.timeline", "ezmvm.autofill", "ezmvm.framing", "ezmvm.patterns",
     "ezmvm.clipsync", "ezmvm.effects", "ezmvm.credits", "ezmvm.plugins", "ezmvm.builtin",
-    "ezmvm.render", "ezmvm.render_cache", "ezmvm.media", "ezmvm.scenes", "ezmvm.song",
+    "ezmvm.render", "ezmvm.render_cache", "ezmvm.media", "ezmvm.scenes", "ezmvm.song", "ezmvm.app",
 ]
 forbidden_modules = ["PySide6", "ezmvm.gui", "ezmvm.cli"]
 
@@ -94,17 +94,26 @@ source_modules = [
     "ezmvm.framing", "ezmvm.choreography",
 ]
 forbidden_modules = ["ezmvm.media", "ezmvm.scenes", "ezmvm.clip_analysis", "ezmvm.render", "subprocess"]
-# The default adapter for callers that pass no catalog. Remove once the app layer wires adapters (plan PR 6).
+# The default adapter for callers that pass no catalog. Removed when callers pass catalogs explicitly (plan PR 6b).
 ignore_imports = ["ezmvm.wiring -> ezmvm.media"]
 
 [[tool.importlinter.contracts]]
 name = "The choreography model knows nothing about files or TOML"
 type = "forbidden"
 source_modules = ["ezmvm.choreography"]
-forbidden_modules = ["ezmvm.storage", "ezmvm.config", "tomllib", "tomli", "tomli_w"]
+forbidden_modules = ["ezmvm.storage", "ezmvm.config", "ezmvm.app", "tomllib", "tomli", "tomli_w"]
 
 [[tool.importlinter.contracts]]
 name = "Auto-fill is a part the resolver uses, never the other way round"
 type = "forbidden"
 source_modules = ["ezmvm.autofill"]
 forbidden_modules = ["ezmvm.timeline.resolve", "ezmvm.timeline.pipeline", "ezmvm.edit", "ezmvm.render"]
+
+[[tool.importlinter.contracts]]
+name = "The application layer sits on top: the domain never imports it"
+type = "forbidden"
+source_modules = [
+    "ezmvm.choreography", "ezmvm.footage", "ezmvm.timeline", "ezmvm.autofill", "ezmvm.song", "ezmvm.storage",
+    "ezmvm.clipsync", "ezmvm.effects", "ezmvm.edit", "ezmvm.grid", "ezmvm.framing", "ezmvm.patterns", "ezmvm.render",
+]
+forbidden_modules = ["ezmvm.app"]

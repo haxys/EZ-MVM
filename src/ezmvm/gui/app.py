@@ -5,7 +5,6 @@ from __future__ import annotations
 import copy
 import logging
 import random
-import re
 import sys
 import threading
 from pathlib import Path
@@ -20,8 +19,9 @@ try:
 except ImportError as exc:  # pragma: no cover
     raise SystemExit("The GUI needs PySide6. Re-run the install script, or: uv sync --extra gui") from exc
 
-from ezmvm.storage import load_project, project_to_dict, save_project
-from ezmvm.choreography import (VARIETY_LABELS, VARIETY_TOGGLES, AudioSettings, Clip, CreditsSettings, IntroSettings, OverlaySpec, Project,
+from ezmvm.app import (VARIETY_LABELS, ProjectDocument, clip_index, clips_to_remove, collect_media, filter_exts,  # noqa: F401
+                       plan_clip_import)
+from ezmvm.choreography import (VARIETY_TOGGLES, AudioSettings, Clip, CreditsSettings, IntroSettings, OverlaySpec, Project,
                           credits_background_image)
 from ezmvm.credits import plan_credits
 from ezmvm.media import Cancelled
@@ -38,26 +38,6 @@ RESOLUTIONS = {"1080p (1920x1080)": (1920, 1080), "720p (1280x720)": (1280, 720)
                "Square 1080x1080": (1080, 1080)}
 POSITIONS = ["bottom-right", "bottom-left", "top-right", "top-left", "center"]
 DROP_STYLE = "border: 2px dashed palette(highlight);"
-
-
-def filter_exts(file_filter: str) -> set[str]:
-    """The extensions named in a file dialog filter's first group, e.g. {".mp3", ".wav"}."""
-    return {e.lower() for e in re.findall(r"\*(\.\w+)", file_filter.split(";;")[0])}
-
-
-def collect_media(paths: list[str], exts: set[str]) -> tuple[list[str], list[str]]:
-    """Expand dropped paths into files with a wanted extension. Folders are searched (with subfolders, in name
-    order). Returns (accepted, skipped); skipped lists files with another extension."""
-    accepted, skipped = [], []
-    for raw in paths:
-        p = Path(raw)
-        files = sorted((f for f in p.rglob("*") if f.is_file()), key=lambda f: str(f).lower()) if p.is_dir() else [p]
-        for f in files:
-            if f.suffix.lower() in exts:
-                accepted.append(str(f))
-            elif not p.is_dir():  # files that merely sit in a dropped folder aren't worth reporting
-                skipped.append(str(f))
-    return accepted, skipped
 
 
 def _local_paths(mime) -> list[str]:
@@ -207,8 +187,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.resize(1180, 760)
         self.registry = default_registry()
-        self.project_path: Path | None = None
-        self._saved_state: dict | None = None
+        self.document = ProjectDocument()
         self.base_dir = Path.cwd()
         self._thread: QThread | None = None
         self._worker: RenderWorker | None = None
@@ -562,27 +541,12 @@ class MainWindow(QMainWindow):
 
     def drop_clip_paths(self, paths: list[str], row: int | None = None) -> None:
         """Import video files and folders dropped on the clip list, skipping non-videos and clips already in it."""
-        videos, skipped = collect_media(paths, VIDEO_EXTS)
-        base = Project(base_dir=self.base_dir)
-        have = {str(base.resolve(self.clip_at(i).path).resolve()) for i in range(self.clip_list.count())}
-        new, dupes = [], 0
-        for v in videos:
-            key = str(Path(v).resolve())
-            if key in have:
-                dupes += 1
-            else:
-                have.add(key)
-                new.append(v)
-        self.add_clip_paths(new, row)
-        msg = f"Added {len(new)} clip{'s' if len(new) != 1 else ''}."
-        if dupes:
-            msg += f" {dupes} already in the list."
-        if skipped:
-            names = ", ".join(Path(p).name for p in skipped[:3]) + ("…" if len(skipped) > 3 else "")
-            msg += f" Skipped {len(skipped)} non-video file{'s' if len(skipped) != 1 else ''}: {names}"
-        if not new and not dupes and not skipped:
-            msg = "No video files found in what was dropped."
-        self.status.setText(msg)
+        result = plan_clip_import(paths, VIDEO_EXTS, self.clips(), self.base_dir)
+        self.add_clip_paths(result.new, row)
+        self.status.setText(result.message())
+
+    def clips(self) -> list[Clip]:
+        return [self.clip_at(i) for i in range(self.clip_list.count())]
 
     def clip_at(self, row: int) -> Clip:
         return self.clip_list.item(row).data(Qt.UserRole)
@@ -595,9 +559,8 @@ class MainWindow(QMainWindow):
         if row is None:
             row = self.clip_list.currentRow() if self.clip_list.currentRow() >= 0 else 0
         from ezmvm.gui.clip_beats import ClipBeatsDialog
-        clips = [self.clip_at(i) for i in range(self.clip_list.count())]
         base = Project(base_dir=self.base_dir)
-        dlg = ClipBeatsDialog(self, clips, row, resolve=base.resolve, on_split=self._clip_split)
+        dlg = ClipBeatsDialog(self, self.clips(), row, resolve=base.resolve, on_split=self._clip_split)
 
         def accepted():
             for i, clip in enumerate(dlg.clips()):
@@ -619,18 +582,12 @@ class MainWindow(QMainWindow):
 
     def mark_beats_for(self, path: str):
         """Open the dialog on the clip with this (absolute) path, e.g. from the timeline's clip bin."""
-        base = Project(base_dir=self.base_dir)
-        for i in range(self.clip_list.count()):
-            if str(base.resolve(self.clip_at(i).path)) == str(Path(path).resolve()):
-                return self.open_clip_beats(i)
-        return None
+        i = clip_index(self.clips(), path, self.base_dir)
+        return None if i is None else self.open_clip_beats(i)
 
     def remove_clip_paths(self, paths: list[str]) -> None:
-        targets = {str(Path(p).resolve()) for p in paths}
-        for i in reversed(range(self.clip_list.count())):
-            clip = self.clip_at(i)
-            if str(self._loaded.resolve(clip.path)) in targets:
-                self.clip_list.takeItem(i)
+        for i in clips_to_remove(self.clips(), paths, self._loaded.base_dir):
+            self.clip_list.takeItem(i)
 
     def open_scene_split(self):
         from ezmvm.gui.scene_split import SceneSplitDialog
@@ -803,17 +760,20 @@ class MainWindow(QMainWindow):
             combo.setCurrentIndex(idx)
 
     # ------------------------------------------------------------------ actions
+    @property
+    def project_path(self) -> Path | None:
+        return self.document.path
+
     def open_project(self, path: str | None = None) -> None:
         if not path:
             path, _ = QFileDialog.getOpenFileName(self, "Open project", str(self.base_dir), PROJECT_FILTER)
         if not path:
             return
         try:
-            self.load_into_widgets(load_project(path))
+            self.load_into_widgets(self.document.open(path))
         except Exception as exc:
             QMessageBox.critical(self, "Could not open project", str(exc))
             return
-        self.project_path = Path(path)
         self._mark_clean()
 
     def save_project(self) -> bool:
@@ -833,31 +793,32 @@ class MainWindow(QMainWindow):
             if tl is not None and self._loaded is not None:
                 from ezmvm.patterns import embed_used
                 embed_used(self._loaded, tl)  # library patterns it uses travel with the project
-            save_project(self.project_from_widgets(), path)
+            self.document.save(self.project_from_widgets(), path)
         except Exception as exc:
             QMessageBox.critical(self, "Could not save project", str(exc))
             return False
-        self.project_path = path
-        self._mark_clean()
+        self._show_clean()
         self.status.setText(f"Saved {path}")
         return True
 
-    def _current_state(self) -> dict | None:
+    def _widgets_project(self) -> Project | None:
         try:
-            return project_to_dict(self.project_from_widgets())
+            return self.project_from_widgets()
         except Exception:  # a half-edited widget shouldn't break the title bar
             return None
 
     def _mark_clean(self) -> None:
-        self._saved_state = self._current_state()
-        name = self.project_path.name if self.project_path else "Untitled"
-        self.setWindowTitle(f"{name}[*] - EZ Music Video Maker")
+        self.document.mark_clean(self._widgets_project())
+        self._show_clean()
+
+    def _show_clean(self) -> None:
+        self.setWindowTitle(self.document.title)
         self.setWindowModified(False)
 
     def _check_modified(self) -> None:
-        state = self._current_state()
-        if state is not None:
-            self.setWindowModified(state != self._saved_state)
+        modified = self.document.is_modified(self._widgets_project())
+        if modified is not None:
+            self.setWindowModified(modified)
 
     def analyse(self) -> None:
         from ezmvm.song import analyse_song
