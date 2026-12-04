@@ -441,13 +441,21 @@ def _fill_slots(project: Project, drafts: Sequence[_Draft], shots: list[Timeline
         # Match footage to slot shape: vertical clips fill tall slots (triptych columns), widescreen
         # clips fill wide ones. A group with no matching clips falls back to all clips.
         W, H = project.output.width, project.output.height
-        groups: dict[str, list[tuple[int, int]]] = {}
+        per_section = getattr(sequencer, "per_section", False)
+        groups: dict[tuple[int, str], list[tuple[int, int]]] = {}
         for k, j in needs:
             panels = [pn for pn in registry.create("layouts", shots[k].layout).panels(W, H) if pn.slot == j]
             shape = clip_shape(panels[0].w, panels[0].h) if panels else "horizontal"
-            groups.setdefault(shape, []).append((k, j))
-        for shape, group in groups.items():
+            groups.setdefault((shots[k].section if per_section else -1, shape), []).append((k, j))
+        for (sec, shape), group in groups.items():
             pool = [c for c in clips if clip_shape_of(c.path) == shape] or clips
+            if per_section:
+                # Keyed by section name (plus which repeat of that name), not position, so adding or
+                # moving another section leaves this one's footage alone. A string seed hashes the same on
+                # every run and machine; no seed means seed 0.
+                name = sections[sec].name
+                nth = sum(1 for s in sections[:sec] if s.name == name)
+                rng = random.Random(f"{project.sequencer.seed or 0}:{name}:{nth}:{shape}")
             picked = sequencer.plan(pool, [shots[k].length for k, _ in group], rng)
             if len(picked) != len(group):
                 raise RuntimeError(f"Sequencer '{project.sequencer.name}' returned {len(picked)} shots, "

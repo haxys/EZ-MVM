@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import random
 import re
 import sys
 import threading
@@ -373,6 +374,17 @@ class MainWindow(QMainWindow):
         tf.addRow("Order", self.trans_mode)
         tf.addRow("Length", self.trans_dur)
         tf.addRow("Clip order", self.sequencer)
+        # The seed fixes which footage auto-fill picks; Reshuffle rolls a new one. Placed clips never change.
+        self.seq_seed = QSpinBox(minimum=0, maximum=999999, objectName="seq_seed",
+                                 toolTip="Same seed, same auto-filled footage. Clips you placed never change.")
+        self.seq_seed.setKeyboardTracking(False)
+        reshuffle = QPushButton("Reshuffle", objectName="reshuffle",
+                                toolTip="Pick different footage for every auto-filled shot.")
+        reshuffle.clicked.connect(self._reshuffle)
+        seed_row = QHBoxLayout()
+        seed_row.addWidget(self.seq_seed, 1)
+        seed_row.addWidget(reshuffle)
+        tf.addRow("Shuffle seed", seed_row)
         t.addWidget(self.trans_list, 1)
         t.addLayout(tf)
 
@@ -589,6 +601,7 @@ class MainWindow(QMainWindow):
         self.trans_mode.setCurrentText(p.transitions.mode)
         self.trans_dur.setValue(p.transitions.duration)
         self._select(self.sequencer, p.sequencer.name)
+        self.seq_seed.setValue(p.sequencer.seed or 0)
 
         self.intro_box.setChecked(p.intro is not None)
         self.intro_pick.setText(p.intro.path if p.intro else "")
@@ -654,6 +667,7 @@ class MainWindow(QMainWindow):
         p.transitions.mode = self.trans_mode.currentText()
         p.transitions.duration = self.trans_dur.value()
         p.sequencer.name = self.sequencer.currentData()
+        p.sequencer.seed = self.seq_seed.value()
         if self.intro_box.isChecked() and self.intro_pick.text():
             p.intro = IntroSettings(self.intro_pick.text())
         # Keep any non-watermark overlays from the project file (e.g. from third-party plugins).
@@ -700,6 +714,13 @@ class MainWindow(QMainWindow):
         elif plan.block > h:
             text += " The list is taller than the screen: turn on scrolling."
         self.credits_hint.setText(text)
+
+    def _reshuffle(self) -> None:
+        old = self.seq_seed.value()
+        new = old
+        while new == old:
+            new = random.randint(1, self.seq_seed.maximum())
+        self.seq_seed.setValue(new)
 
     @staticmethod
     def _select(combo: QComboBox, value: str) -> None:

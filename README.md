@@ -141,6 +141,12 @@ to drag freely). In a project file, any shot length can be a fraction: `beats = 
   or color yet, and pins every shot, so you can then swap clips one at a time.
 - Footage is matched to slot shape: vertical clips go to tall slots (triptych columns), widescreen clips
   to full-frame shots. If no clip of the right shape exists, any clip is used.
+- Auto-filled footage comes from the **varied** clip order (Settings > Clip order) by default: it never
+  puts two shots from the same source video side by side (scene-split clips like `movie_scene004` count
+  as one source), keeps recent sources apart, and uses every clip before repeating one. Picks are fixed by
+  the **Shuffle seed**; **Reshuffle** rolls new ones. Each section is picked on its own, so editing one
+  section never changes the footage in another, and clips you placed never change. Older projects keep
+  the clip order they saved (`sequential`); switch it to `varied` to try it.
 - Clip details (length, size, rotation) and thumbnails are cached in your user cache folder
   (`~/Library/Caches/ezmvm`, `%LOCALAPPDATA%\ezmvm`, `~/.cache/ezmvm`; or `$EZMVM_CACHE_DIR`), keyed by
   each file's path, size and modification time, and switching back to an unchanged Timeline reuses it

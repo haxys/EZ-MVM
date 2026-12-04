@@ -81,3 +81,15 @@ def test_cancelled_save_as_keeps_current_file(window, dialog, tmp_path):
     window.open_project(str(path))
     assert not window.save_project_as()  # dialog cancelled
     assert window.project_path == path
+
+
+def test_shuffle_seed_round_trip_and_reshuffle(window, tmp_path):
+    path = tmp_path / "seeded.toml"
+    p = Project()
+    p.sequencer.seed = 42
+    p.save(path)
+    window.open_project(str(path))
+    assert window.seq_seed.value() == 42
+    window.findChild(QtWidgets.QPushButton, "reshuffle").click()
+    assert window.seq_seed.value() != 42
+    assert window.project_from_widgets().sequencer.seed == window.seq_seed.value()

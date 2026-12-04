@@ -61,7 +61,7 @@ class TransitionSettings:
 
 @dataclass
 class SequencerSettings:
-    name: str = "sequential"
+    name: str = "varied"
     seed: int | None = None
     options: dict[str, Any] = field(default_factory=dict)
 
@@ -457,7 +457,8 @@ mode = "cycle"                       # or "random"
 duration = 0.3
 
 [sequencer]
-name = "sequential"  # or "random"
+name = "varied"      # or "sequential", "random"
+seed = 0             # change to reshuffle the auto-filled footage
 
 [[clips]]
 path = "clips/clip1.mp4"
