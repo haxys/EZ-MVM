@@ -825,8 +825,9 @@ class ClipBin(QListWidget):
                  shape: str = "all") -> None:
         """Show the clips of one shape ("all", "vertical", "square", "horizontal").
 
-        With `need` (seconds of footage the selected shot or slot needs), clips too short for it are
-        dimmed and listed after the ones that fit; otherwise the order is the project's.
+        Clips placed in the project's shots come first (in bold), then the rest. With `need` (seconds of
+        footage the selected shot or slot needs), clips too short for it are dimmed and listed after the
+        ones that fit. Within each group the order is the project's.
         """
         from pathlib import Path as _P
         selected = {it.data(Qt.UserRole) for it in self.selectedItems()}
@@ -835,10 +836,17 @@ class ClipBin(QListWidget):
         short = {e.path for e in shown if need is not None and e.usable is not None and e.usable < need - 0.01}
         dim = self.palette().text().color()
         dim.setAlpha(110)
-        for e in sorted(shown, key=lambda e: e.path in short):  # stable: fits first, in project order
+        # Stable sort: fits before too short, placed before not, otherwise project order.
+        for e in sorted(shown, key=lambda e: (e.path in short, not e.placed)):
             item = QListWidgetItem(f"{_P(e.path).name}\n{e.info}" + (f" · used {e.used}×" if e.used else ""))
             item.setData(Qt.UserRole, e.path)
-            item.setToolTip(e.path)
+            item.setData(Qt.UserRole + 2, e.placed)
+            placed_note = f"\nPlaced in {e.placed} slot{'s' if e.placed != 1 else ''}" if e.placed else ""
+            item.setToolTip(e.path + placed_note)
+            if e.placed:
+                font = item.font()
+                font.setBold(True)
+                item.setFont(font)
             if e.path in thumbs:
                 item.setIcon(QIcon(thumbs[e.path]))
             if e.path in short:
@@ -846,7 +854,7 @@ class ClipBin(QListWidget):
                 item.setData(Qt.UserRole + 1, True)
                 if e.path in thumbs:  # a faded thumbnail too
                     item.setIcon(QIcon(QIcon(thumbs[e.path]).pixmap(self.iconSize(), QIcon.Disabled)))
-                item.setToolTip(f"{e.path}\nToo short: {e.usable:.1f}s usable, this needs {need:.1f}s")
+                item.setToolTip(f"{e.path}{placed_note}\nToo short: {e.usable:.1f}s usable, this needs {need:.1f}s")
             self.addItem(item)
             item.setSelected(e.path in selected)
 
@@ -855,9 +863,10 @@ class ClipBin(QListWidget):
 class BinEntry:
     path: str            # absolute
     info: str            # second line of the label
-    used: int = 0        # times used on the timeline
+    used: int = 0        # times used on the timeline (including slots the sequencer filled)
     usable: float | None = None  # seconds between the clip's trim points (None: unknown)
     shape: str | None = None     # "vertical" / "square" / "horizontal" as displayed (None: unreadable)
+    placed: int = 0      # slots of the project's own shots that name this clip (the user put it there)
 
 
 SHAPE_FILTERS = [("All clips", "all"), ("Vertical", "vertical"), ("Square", "square"), ("Horizontal", "horizontal")]
@@ -1301,6 +1310,13 @@ class TimelineEditor(QWidget):
             for slot in shot.slots:
                 if slot.clip is not None:
                     used[str(slot.clip)] = used.get(str(slot.clip), 0) + 1
+        placed: dict[str, int] = {}
+        for section in project.sections:
+            for shot_spec in section.shots:
+                for spec in shot_spec.slots:
+                    if spec.clip and not spec.follow:
+                        key = str(project.resolve(spec.clip))
+                        placed[key] = placed.get(key, 0) + 1
         entries = []
         for c in project.clips:
             path = str(project.resolve(c.path))
@@ -1317,7 +1333,7 @@ class TimelineEditor(QWidget):
                 self.loader.request(path)
             except Exception:
                 text = "missing"
-            entries.append(BinEntry(path, text, used.get(path, 0), usable, shape))
+            entries.append(BinEntry(path, text, used.get(path, 0), usable, shape, placed.get(path, 0)))
         self._bin_entries = entries
         self._show_bin()
 
