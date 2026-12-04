@@ -82,7 +82,7 @@ type = "forbidden"
 source_modules = [
     "ezmvm.choreography", "ezmvm.storage", "ezmvm.config", "ezmvm.edit", "ezmvm.grid", "ezmvm.timeline", "ezmvm.autofill", "ezmvm.framing", "ezmvm.patterns",
     "ezmvm.clipsync", "ezmvm.effects", "ezmvm.credits", "ezmvm.plugins", "ezmvm.builtin",
-    "ezmvm.render", "ezmvm.render_cache", "ezmvm.media", "ezmvm.scenes",
+    "ezmvm.render", "ezmvm.render_cache", "ezmvm.media", "ezmvm.scenes", "ezmvm.song",
 ]
 forbidden_modules = ["PySide6", "ezmvm.gui", "ezmvm.cli"]
 

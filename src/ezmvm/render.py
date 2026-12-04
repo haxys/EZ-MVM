@@ -18,21 +18,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
 
-import numpy as np
 
 from .choreography import Project, credits_background_image
 from .credits import CreditsPlan, plan_credits
 from . import render_cache
 from .render_cache import RenderCache
-from .media import Cancelled, FFmpegError, count_frames, decode_audio, default_font, filter_script_args, probe, run_ffmpeg
+from .media import Cancelled, FFmpegError, count_frames, default_font, filter_script_args, probe, run_ffmpeg
 from .framing import Placement, changed_regions, timeline_placements
 from .effects import audio_segments, frame_filter, make as make_effect, setpts_expr, shot_context
-from .plugins import BeatDetector, Layout, OverlayContext, Registry, TimeMap, TransitionContext, default_registry
+from .plugins import Layout, OverlayContext, Registry, TimeMap, TransitionContext, default_registry
+from .song import ANALYSIS_SR, audio_window, detect_beats  # noqa: F401  (re-exported: older callers import them from here)
 from .timeline import Timeline, TimelineShot, build_timeline
 
 log = logging.getLogger(__name__)
 
-ANALYSIS_SR = 22050
 AUDIO_FMT = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
 
 
@@ -43,29 +42,6 @@ class Progress:
 
 
 ProgressFn = Callable[[Progress], None]
-
-
-def audio_window(project: Project) -> tuple[Path, float, float]:
-    path = project.resolve(project.audio.path)
-    info = probe(path)
-    if not info.has_audio or not info.duration:
-        raise ValueError(f"{project.audio.path} has no readable audio")
-    start = max(0.0, project.audio.start)
-    end = min(project.audio.end or info.duration, info.duration)
-    if end - start <= 1.0:
-        raise ValueError("The audio window is shorter than one second")
-    return path, start, end - start
-
-
-def detect_beats(project: Project, registry: Registry | None = None) -> tuple[np.ndarray, float]:
-    """Beat times relative to the audio window's start, and the window's duration."""
-    registry = registry or default_registry()
-    path, start, duration = audio_window(project)
-    samples = decode_audio(path, ANALYSIS_SR, start, duration)
-    detector = registry.create("beat_detectors", project.beats.detector, **project.beats.options)
-    assert isinstance(detector, BeatDetector)
-    beats = np.asarray(detector.detect(samples, ANALYSIS_SR), dtype=float)
-    return np.sort(beats[(beats >= 0) & (beats <= duration)]), duration
 
 
 def fit_filter(w: int, h: int, fit: str) -> str:

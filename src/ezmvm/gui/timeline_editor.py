@@ -30,9 +30,10 @@ from ezmvm import edit
 from ezmvm.choreography import VARIETY_LABELS, Project, SectionVariety
 from ezmvm.grid import SUBDIVISION_NAMES, SUBDIVISIONS, TIME_SIGNATURES, format_beats, parse_meter, tidy
 from ezmvm.gui.effects_editor import EffectsEditor
-from ezmvm.media import cache_dir, decode_audio, file_key, probe, thumbnail
+from ezmvm.media import cache_dir, file_key, probe, thumbnail
 from ezmvm.plugins import Registry
-from ezmvm.render import ANALYSIS_SR, audio_window, clip_sounds, preview_mix
+from ezmvm.render import clip_sounds, preview_mix
+from ezmvm.song import SongAnalysis, analyse_song, song_key
 from ezmvm.timeline import Timeline, build_timeline
 
 log = logging.getLogger(__name__)
@@ -47,15 +48,6 @@ LANE_Y = {"ruler": 0, "sections": RULER, "wave": RULER + SECTIONS, "beats": RULE
           "shots": RULER + SECTIONS + WAVE + BEATS}
 HEIGHT = RULER + SECTIONS + WAVE + BEATS + SHOTS + 8
 HANDLE = 5  # px either side of a section boundary that grabs it
-
-
-@dataclass
-class Analysis:
-    key: tuple
-    beats: np.ndarray
-    duration: float
-    peaks: np.ndarray  # max |amplitude| per 10 ms
-    sr_peaks: int = 100
 
 
 def _fmt_time(t: float) -> str:
@@ -74,7 +66,7 @@ class TimelineCanvas(QWidget):
         super().__init__()
         self.registry = registry
         self.tl: Timeline | None = None
-        self.analysis: Analysis | None = None
+        self.analysis: SongAnalysis | None = None
         self.pps = 40.0  # pixels per second
         self.playhead = 0.0
         self.selected_shot: int | None = None
@@ -99,7 +91,7 @@ class TimelineCanvas(QWidget):
     def t(self, x: float) -> float:
         return max(0.0, (x - 8) / self.pps)
 
-    def set_data(self, tl: Timeline | None, analysis: Analysis | None) -> None:
+    def set_data(self, tl: Timeline | None, analysis: SongAnalysis | None) -> None:
         self.tl, self.analysis = tl, analysis
         duration = tl.duration if tl else 0
         self.setFixedSize(int(self.x(duration) + 40), HEIGHT)
@@ -937,7 +929,7 @@ class TimelineEditor(QWidget):
         self.loader = ThumbLoader()
         self.loader.ready.connect(self._thumb_ready)
         self.history = edit.History()
-        self.analysis: Analysis | None = None
+        self.analysis: SongAnalysis | None = None
         self.tl: Timeline | None = None
         self._taps: list[float] = []
         self._tap_section: int | None = None
@@ -1065,18 +1057,10 @@ class TimelineEditor(QWidget):
         self._mix_dir: tempfile.TemporaryDirectory | None = None
 
     # ------------------------------------------------------------ data
-    def _audio_key(self, p: Project) -> tuple | None:
-        if not p.audio.path:
-            return None
-        path = p.resolve(p.audio.path)
-        if not path.exists():
-            return None
-        return (str(path), p.audio.start, p.audio.end, p.beats.detector, repr(sorted(p.beats.options.items())))
-
     def reload(self, force: bool = False) -> None:
         """Re-analyse the song if it changed, then re-resolve and redraw."""
         p = self.current()
-        key = self._audio_key(p)
+        key = song_key(p)
         if key is None:
             self.analysis, self.tl = None, None
             self.canvas.message = "Choose a song on the first tab to start."
@@ -1089,15 +1073,8 @@ class TimelineEditor(QWidget):
             from PySide6.QtWidgets import QApplication
             QApplication.setOverrideCursor(Qt.WaitCursor)
             try:
-                path, start, duration = audio_window(p)
-                samples = decode_audio(path, ANALYSIS_SR, start, duration)
-                detector = self.registry.create("beat_detectors", p.beats.detector, **p.beats.options)
-                beats = np.asarray(detector.detect(samples, ANALYSIS_SR), dtype=float)
-                beats = np.sort(beats[(beats >= 0) & (beats <= duration)])
-                hop = ANALYSIS_SR // 100
-                n = len(samples) // hop
-                peaks = np.abs(samples[: n * hop]).reshape(n, hop).max(axis=1) if n else np.zeros(1)
-                self.analysis = Analysis(key, beats, duration, peaks)
+                self.analysis = analyse_song(p, self.registry)
+                duration = self.analysis.duration
                 if self.canvas.pps == 40.0 and self.scroll.viewport().width() > 100:
                     self.canvas.pps = max(4.0, (self.scroll.viewport().width() - 60) / duration)
             except Exception as exc:
