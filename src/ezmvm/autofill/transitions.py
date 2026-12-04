@@ -12,32 +12,38 @@ import random
 from typing import Protocol, Sequence
 
 from ..choreography import Project, SectionSpec, VarietySettings
-from ..plugins import Registry
+from ..plugins import LayoutChange, Registry, Transition
 from ..plugins.base import visible_columns
 from .draft import ShotDraft
 from .seeding import section_rng
 from .section_patterns import PATTERN_TRANSITIONS
 
 
-def _columns(layout: str, registry: Registry) -> int:
-    return len(registry.create("layouts", layout).panels(1920, 1080))
+def layout_change(old: str, new: str, registry: Registry, follows: bool = False) -> LayoutChange:
+    panels = lambda name: registry.create("layouts", name).panels(1920, 1080)
+    a, b = len(panels(old)), len(panels(new))
+    same_seam = False
+    if a == b == 2:
+        seam = lambda name: visible_columns(panels(name), 1920)[-1][0]
+        same_seam = seam(old) == seam(new)
+    return LayoutChange(a, b, same_seam, follows)
 
 
 def auto_layout_transition(old: str, new: str, registry: Registry, follows: bool = False) -> str:
-    """A sensible transition for a change of layout.
+    """A sensible transition for a change of layout: the installed transition that claims it most strongly.
 
-    With `follows` (the new shot continues a clip), the new clips drop into the panels that change while
-    the continued clip stays where it is on screen. Moving seams (squeeze_in/out, seam_shift) keep a
-    continued clip still too, so they remain a good explicit choice when it stays on its side of the frame.
+    Each transition says which changes it suits (Transition.suits / auto_priority), so a plugin with new
+    layouts brings its own picks without touching this code. With `follows` (the new shot continues a
+    clip), panel_drop wins: new clips drop into the panels that change while the continued clip stays put.
     """
-    if follows:
-        return "panel_drop"
-    a, b = _columns(old, registry), _columns(new, registry)
-    if a == b == 2:
-        seam = lambda name: visible_columns(registry.create("layouts", name).panels(1920, 1080), 1920)[-1][0]
-        return "split_slide" if seam(old) == seam(new) else "seam_shift"
-    return {(3, 1): "center_expand", (1, 3): "columns_in", (2, 3): "squeeze_in", (3, 2): "squeeze_out",
-            (2, 1): "split_open", (1, 2): "split_close", (2, 2): "split_slide"}.get((a, b), "column_cascade")
+    change = layout_change(old, new, registry, follows)
+    best: tuple[int, str] | None = None
+    for name in registry.names("transitions"):
+        cls = registry.get("transitions", name)
+        assert issubclass(cls, Transition)
+        if cls.suits(change) and (best is None or cls.auto_priority > best[0]):
+            best = (cls.auto_priority, name)
+    return best[1] if best else "cut"
 
 
 class PoolChooser(Protocol):

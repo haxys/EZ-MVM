@@ -48,7 +48,7 @@ builtin = "ezmvm.builtin.visual_beats:register"
 builtin = "ezmvm.builtin.effects:register"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.14", "import-linter>=2.1"]
+dev = ["pytest>=8", "ruff>=0.14", "import-linter>=2.1", "mypy>=1.15"]
 
 [build-system]
 requires = ["hatchling"]
@@ -69,6 +69,18 @@ extend-exclude = ["tests/goldens"]
 # Defaults (pyflakes + the error-level pycodestyle rules). Small lambdas bound to names are house style.
 select = ["E4", "E7", "E9", "F"]
 ignore = ["E731"]
+
+# Type checking, blocking in CI for the domain and application packages. The front ends, the renderer
+# and the FFmpeg layer are not checked yet; widen `files` as they are brought up to the same standard.
+[tool.mypy]
+files = [
+    "src/ezmvm/choreography", "src/ezmvm/footage", "src/ezmvm/timeline", "src/ezmvm/autofill",
+    "src/ezmvm/song", "src/ezmvm/storage", "src/ezmvm/app", "src/ezmvm/plugins",
+]
+python_version = "3.10"
+ignore_missing_imports = true
+follow_imports = "silent"
+warn_unused_ignores = true
 
 # Architecture rules, checked in CI by `lint-imports`. More contracts arrive as the refactor carves out
 # the core packages (see the refactor plan).

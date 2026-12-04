@@ -260,3 +260,29 @@ def test_wide_layouts_get_matching_footage(media, tmp_path):
     from ezmvm.render import render
     info = probe(render(p))
     assert abs(info.duration - 4.0) < 0.1
+
+
+def test_a_plugin_transition_can_claim_a_layout_change():
+    """Open for extension: a new transition says which changes it suits; auto-fill picks it without code changes."""
+    from ezmvm.plugins import LayoutChange, Registry, Transition
+    from ezmvm.builtin import layouts, layout_transitions
+
+    class Grand(Transition):
+        name = "grand_entrance"
+        auto_priority = 50
+
+        @classmethod
+        def suits(cls, change: LayoutChange) -> bool:
+            return (change.panels_before, change.panels_after) == (1, 3)
+
+        def filter(self, left, right, out, offset, duration, **kw):
+            return f"[{left}][{right}]overlay[{out}]"
+
+    reg = Registry()
+    layouts.register(reg)
+    layout_transitions.register(reg)
+    assert auto_layout_transition("single", "triptych", reg) == "columns_in"
+    reg.register(Grand)
+    assert auto_layout_transition("single", "triptych", reg) == "grand_entrance"
+    assert auto_layout_transition("triptych", "single", reg) == "center_expand"  # others keep theirs
+    assert auto_layout_transition("single", "triptych", reg, follows=True) == "panel_drop"

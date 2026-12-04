@@ -140,14 +140,15 @@ class Clip:
         Marked beats move to the part they fall in, shifted to its own clock. A trim point is kept by the part
         it falls in; the other parts are untrimmed.
         """
-        bounds = [0.0, *sorted(cuts), None]
-        if len(paths) != len(bounds) - 1:
-            raise ValueError(f"{len(cuts)} cut(s) make {len(bounds) - 1} parts, not {len(paths)}")
+        starts: list[float] = [0.0, *sorted(cuts)]
+        ends: list[float | None] = [*sorted(cuts), None]  # the last part runs to the end of the file
+        if len(paths) != len(starts):
+            raise ValueError(f"{len(cuts)} cut(s) make {len(starts)} parts, not {len(paths)}")
         out = []
         for k, path in enumerate(paths):
-            lo, hi = bounds[k], bounds[k + 1]
+            lo, hi = starts[k], ends[k]
 
-            def inside(t: float, lo=lo, hi=hi) -> bool:
+            def inside(t: float, lo: float = lo, hi: float | None = hi) -> bool:
                 return t >= lo and (hi is None or t < hi)
             start = round(self.start - lo, 3) if self.start > lo and inside(self.start) else 0.0
             end = round(self.end - lo, 3) if self.end is not None and self.end > lo and inside(self.end) else None

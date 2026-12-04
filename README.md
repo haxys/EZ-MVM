@@ -411,7 +411,9 @@ Plugin types (in `ezmvm.plugins`): `Transition`, `BeatDetector`, `Sequencer`, `O
 `SceneDetector`, `VisualBeatDetector` and `Effect`.
 A plugin is a class with a `name`; it receives its options from the project file as keyword arguments.
 A transition that sets `layout_aware = True` also gets a `ctx` describing the layouts and panel geometry
-on both sides of the cut (see `ezmvm/builtin/layout_transitions.py`). An `Effect` can retime each clip of a
+on both sides of the cut (see `ezmvm/builtin/layout_transitions.py`). To become auto-fill's pick when the
+layout changes, a transition overrides `suits(change)` (a `LayoutChange`: panel counts before and after, whether
+a two-panel seam stays put, whether a clip continues) and sets `auto_priority` above the built-ins' 10. An `Effect` can retime each clip of a
 shot (return a `TimeMap`; the core renders footage and sound from it) and/or filter the composed shot; its
 `params` describe its options so the app builds controls for them (see `ezmvm/builtin/effects.py`).
 Publish it through an entry point and EZ-MVM, including the app's dropdowns, picks it up automatically:

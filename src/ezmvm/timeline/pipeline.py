@@ -7,6 +7,7 @@ matters and is part of the contract: see STAGES.
 
 from __future__ import annotations
 
+import random
 from dataclasses import dataclass, field
 from typing import Callable, Sequence
 
@@ -52,8 +53,15 @@ class Resolution:
     follows: list[tuple[int, int, SlotSpec]] = field(default_factory=list)
     timeline: Timeline | None = None
 
-    def rng(self, section: int, purpose: str) -> np.random.Generator:
+    def rng(self, section: int, purpose: str) -> random.Random:
         return section_rng(self.project, self.keys[section], purpose)
+
+    @property
+    def built(self) -> Timeline:
+        """The timeline, for the stages after `cast`."""
+        if self.timeline is None:
+            raise RuntimeError("The resolver's cast stage has not run yet")
+        return self.timeline
 
 
 Stage = Callable[[Resolution], None]
@@ -102,17 +110,17 @@ def cast(r: Resolution) -> None:
 
 def clip_sync(r: Resolution) -> None:
     """Move in-points so a clip's own visual beats land on the music."""
-    sync_timeline(r.project, r.timeline, catalog=r.catalog)
+    sync_timeline(r.project, r.built, catalog=r.catalog)
 
 
 def time_effects(r: Resolution) -> None:
     """Speed ramps and other retiming effects. After clip sync: a ramp sets its own in-point."""
-    apply_time_effects(r.project, r.timeline, r.registry, r.catalog)
+    apply_time_effects(r.project, r.built, r.registry, r.catalog)
 
 
 def follows(r: Resolution) -> None:
     """Continued clips. Last: a slot continuing a ramped one picks up where the ramp ends."""
-    resolve_follows(r.timeline, r.follows)
+    resolve_follows(r.built, r.follows)
 
 
 STAGES: tuple[tuple[str, Stage], ...] = (

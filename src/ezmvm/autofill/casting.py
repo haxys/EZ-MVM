@@ -65,7 +65,7 @@ def cast_slots(project: Project, drafts: Sequence[ShotDraft], shots: list[Timeli
                 continue
             label = spec.label or (d.label if len(names) == 1 else f"{d.label} · {slot_name}")
             path = project.resolve(spec.clip) if spec.clip else None
-            if path is not None and not catalog.exists(path):
+            if spec.clip and path is not None and not catalog.exists(path):
                 if footage:
                     raise FileNotFoundError(f"Clip not found: {spec.clip}")
                 label, path = spec.label or Path(spec.clip).name, None
@@ -79,7 +79,9 @@ def cast_slots(project: Project, drafts: Sequence[ShotDraft], shots: list[Timeli
     # A slot that later shots continue ("follow") needs a clip that lasts the whole run, not just its shot.
     continued_by: dict[tuple[int, int], tuple[int, int]] = {}
     for k, j, _spec in follows:
-        continued_by[(k - 1, shots[k].slots[j].follows)] = (k, j)
+        followed = shots[k].slots[j].follows
+        assert followed is not None  # only following slots are listed
+        continued_by[(k - 1, followed)] = (k, j)
 
     def hold(k: int, j: int) -> float:
         total, cur = 0.0, (k, j)

@@ -107,7 +107,7 @@ def explicit_shots(i: int, spec: SectionSpec, sec: TimelineSection, min_shot: fl
 
 
 def plan_section(i: int, spec: SectionSpec, sec: TimelineSection, project: Project,
-                 variety: VarietySettings | None = None, rng: random.Random | None = None,
+                 variety: VarietySettings, rng: random.Random,
                  patterns: GapFiller | None = None) -> list[ShotDraft]:
     """Cut one section into shots: explicit shots first, generated shots for whatever is left."""
     every = spec.every or project.beats.every
