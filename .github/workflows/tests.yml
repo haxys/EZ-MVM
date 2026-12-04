@@ -20,6 +20,8 @@ jobs:
         run: uv run ruff check src tests
       - name: Architecture rules
         run: uv run lint-imports
+      - name: Types (domain and application packages)
+        run: uv run mypy
       - name: Tests
         env:
           QT_QPA_PLATFORM: offscreen

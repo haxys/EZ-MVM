@@ -95,6 +95,16 @@ def visible_columns(panels: Sequence["Panel"], width: int) -> list[tuple[int, in
     return spans
 
 
+@dataclass(frozen=True)
+class LayoutChange:
+    """A cut where the layout changes, as auto-fill sees it when picking a transition for it."""
+
+    panels_before: int
+    panels_after: int
+    same_seam: bool = False  # two panels on both sides, split at the same x
+    follows: bool = False    # the new shot continues a clip of the old one
+
+
 class Transition(Plugin):
     """Joins two video streams in an FFmpeg filtergraph.
 
@@ -106,6 +116,14 @@ class Transition(Plugin):
     uses_duration: ClassVar[bool] = True
     #: True if filter() wants a TransitionContext (layouts and panel geometry) as `ctx`.
     layout_aware: ClassVar[bool] = False
+    #: How strongly this transition claims the layout changes `suits` accepts; auto-fill picks the highest
+    #: (ties: by name). Built-ins use 1 (fallback), 10 (a specific change) and 100 (continued clips).
+    auto_priority: ClassVar[int] = 0
+
+    @classmethod
+    def suits(cls, change: LayoutChange) -> bool:
+        """True if auto-fill may pick this transition for `change`. A plugin opts in by overriding this."""
+        return False
 
     @abstractmethod
     def filter(self, left: str, right: str, out: str, offset: float, duration: float, **kw) -> str:

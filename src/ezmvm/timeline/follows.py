@@ -11,6 +11,7 @@ def resolve_follows(tl: Timeline, follows: list[tuple[int, int, SlotSpec]]) -> N
     """Continue followed slots, in shot order so chains of follows work, after beat sync has run."""
     for k, j, spec in follows:
         prev_shot, slot = tl.shots[k - 1], tl.shots[k].slots[j]
+        assert slot.follows is not None  # casting lists only slots that follow one
         prev = prev_shot.slots[slot.follows]
         slot.clip, slot.rate, slot.color = prev.clip, prev.rate, spec.color or prev.color
         slot.label = spec.label or prev.label

@@ -15,9 +15,9 @@ from __future__ import annotations
 import functools
 import logging
 from importlib.metadata import entry_points
-from typing import Any
+from typing import Any, Literal, overload
 
-from .base import (BeatDetector, Effect, EffectContext, Layout, Param, Segment, TimeMap, Overlay, OverlayContext, Panel, Plugin, SceneDetector, Sequencer, Shot,
+from .base import (BeatDetector, Effect, EffectContext, Layout, LayoutChange, Param, Segment, TimeMap, Overlay, OverlayContext, Panel, Plugin, SceneDetector, Sequencer, Shot,
                    SourceClip, Transition, TransitionContext, VisualBeatDetector, pick_peaks)
 
 log = logging.getLogger(__name__)
@@ -72,12 +72,35 @@ class Registry:
     def names(self, group: str) -> list[str]:
         return sorted(self._plugins[group])
 
+    # Typed views of get/create for the groups the core looks up by name, so callers get the right class.
+    @overload
+    def get(self, group: Literal["layouts"], name: str) -> type[Layout]: ...
+    @overload
+    def get(self, group: Literal["transitions"], name: str) -> type[Transition]: ...
+    @overload
+    def get(self, group: Literal["sequencers"], name: str) -> type[Sequencer]: ...
+    @overload
+    def get(self, group: Literal["effects"], name: str) -> type[Effect]: ...
+    @overload
+    def get(self, group: str, name: str) -> type[Plugin]: ...
+
     def get(self, group: str, name: str) -> type[Plugin]:
         try:
             return self._plugins[group][name]
         except KeyError:
             choices = ", ".join(self.names(group)) or "none installed"
             raise PluginError(f"Unknown {group[:-1].replace('_', ' ')} '{name}'. Available: {choices}") from None
+
+    @overload
+    def create(self, group: Literal["layouts"], name: str, **options: Any) -> Layout: ...
+    @overload
+    def create(self, group: Literal["transitions"], name: str, **options: Any) -> Transition: ...
+    @overload
+    def create(self, group: Literal["sequencers"], name: str, **options: Any) -> Sequencer: ...
+    @overload
+    def create(self, group: Literal["effects"], name: str, **options: Any) -> Effect: ...
+    @overload
+    def create(self, group: str, name: str, **options: Any) -> Plugin: ...
 
     def create(self, group: str, name: str, **options: Any) -> Plugin:
         return self.get(group, name)(**options)
@@ -94,5 +117,6 @@ def default_registry() -> Registry:
 
 
 __all__ = ["Registry", "default_registry", "PluginError", "GROUPS", "Plugin", "Transition", "BeatDetector",
-           "Sequencer", "SceneDetector", "Overlay", "OverlayContext", "Shot", "SourceClip", "Layout", "Panel", "TransitionContext",
+           "Sequencer", "SceneDetector", "Overlay", "OverlayContext", "Shot", "SourceClip", "Layout", "LayoutChange", "Panel",
+           "TransitionContext",
            "VisualBeatDetector", "pick_peaks", "Effect", "EffectContext", "Param", "Segment", "TimeMap"]

@@ -56,15 +56,16 @@ def problems(project: Project, animatic: bool = False) -> list[str]:
                 if sl.volume is not None and not 0 <= sl.volume <= 4:
                     out.append(f"Slot volume must be between 0 and 4 (section '{sec.name}').")
     if project.credits:
-        c = project.credits
-        if c.placement not in CREDITS_PLACEMENTS:
+        cr = project.credits
+        if cr.placement not in CREDITS_PLACEMENTS:
             out.append(f"credits.placement must be one of: {', '.join(CREDITS_PLACEMENTS)}.")
-        if c.duration < 0:
+        if cr.duration < 0:
             out.append("credits.duration can't be negative (0 = auto).")
-        if not 0 <= c.dim <= 1:
+        if not 0 <= cr.dim <= 1:
             out.append("credits.dim must be between 0 and 1.")
-        if not animatic and credits_background_image(project) and not credits_background_image(project).exists():
-            out.append(f"Credits background image not found: {c.background}")
+        image = credits_background_image(project)
+        if not animatic and image and not image.exists():
+            out.append(f"Credits background image not found: {cr.background}")
     if not 0 <= project.clip_sync.max_speed <= 0.5:
         out.append("clip_sync.max_speed must be between 0 and 0.5.")
     return out

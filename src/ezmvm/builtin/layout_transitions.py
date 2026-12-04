@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from ezmvm.plugins import Registry, Transition, TransitionContext
+from ezmvm.plugins import LayoutChange, Registry, Transition, TransitionContext
 
 
 def ease(d: float, start: float = 0.0, span: float = 1.0) -> str:
@@ -98,6 +98,11 @@ class ColumnsOut(ColumnTransition):
 
 class ColumnsIn(ColumnTransition):
     name = "columns_in"
+    auto_priority = 10
+
+    @classmethod
+    def suits(cls, change: LayoutChange) -> bool:
+        return (change.panels_before, change.panels_after) == (1, 3)
     description = "New shot slides in as three columns (from left, right and top). Great into a triptych."
 
     def composite(self, a, b, out, d, W, H, S, C, fps, ctx):
@@ -112,6 +117,11 @@ class ColumnsIn(ColumnTransition):
 
 class CenterExpand(ColumnTransition):
     name = "center_expand"
+    auto_priority = 10
+
+    @classmethod
+    def suits(cls, change: LayoutChange) -> bool:
+        return (change.panels_before, change.panels_after) == (3, 1)
     description = "New shot opens in the centre column, then widens to fill the frame. Triptych to single."
 
     def composite(self, a, b, out, d, W, H, S, C, fps, ctx):
@@ -138,6 +148,11 @@ class CenterCollapse(ColumnTransition):
 
 class ColumnCascade(ColumnTransition):
     name = "column_cascade"
+    auto_priority = 1
+
+    @classmethod
+    def suits(cls, change: LayoutChange) -> bool:
+        return True  # any change of layout: the fallback
     description = "Each column wipes down to the new shot in turn, left to right (two or three columns)."
 
     def composite(self, a, b, out, d, W, H, S, C, fps, ctx):
@@ -171,6 +186,11 @@ class SplitTransition(ColumnTransition):
 
 class SplitOpen(SplitTransition):
     name = "split_open"
+    auto_priority = 10
+
+    @classmethod
+    def suits(cls, change: LayoutChange) -> bool:
+        return (change.panels_before, change.panels_after) == (2, 1)
     description = "Old shot parts at the seam; its halves slide off left and right to reveal the new one. Out of a split."
 
     def split(self, a, b, out, d, W, H, M, fps):
@@ -182,6 +202,11 @@ class SplitOpen(SplitTransition):
 
 class SplitClose(SplitTransition):
     name = "split_close"
+    auto_priority = 10
+
+    @classmethod
+    def suits(cls, change: LayoutChange) -> bool:
+        return (change.panels_before, change.panels_after) == (1, 2)
     description = "New shot slides in as two halves, from the left and right, meeting at the seam. Into a split."
 
     def split(self, a, b, out, d, W, H, M, fps):
@@ -193,6 +218,11 @@ class SplitClose(SplitTransition):
 
 class SplitSlide(SplitTransition):
     name = "split_slide"
+    auto_priority = 10
+
+    @classmethod
+    def suits(cls, change: LayoutChange) -> bool:
+        return (change.panels_before, change.panels_after) == (2, 2) and change.same_seam
     description = "Counter-slide: the left half pushes up and the right half pushes down to the new shot. Split to split."
 
     def split(self, a, b, out, d, W, H, M, fps):
@@ -233,12 +263,22 @@ class Squeeze(SplitTransition):
 
 class SqueezeIn(Squeeze):
     name = "squeeze_in"
+    auto_priority = 10
+
+    @classmethod
+    def suits(cls, change: LayoutChange) -> bool:
+        return (change.panels_before, change.panels_after) == (2, 3)
     description = "A third clip squeezes in at the seam, pushing the two halves out into an equal three-way split."
     opening = True
 
 
 class SqueezeOut(Squeeze):
     name = "squeeze_out"
+    auto_priority = 10
+
+    @classmethod
+    def suits(cls, change: LayoutChange) -> bool:
+        return (change.panels_before, change.panels_after) == (3, 2)
     description = "The centre column squeezes shut, and the side columns widen into two halves."
     opening = False
 
@@ -252,6 +292,11 @@ class SeamShift(ColumnTransition):
     """
 
     name = "seam_shift"
+    auto_priority = 10
+
+    @classmethod
+    def suits(cls, change: LayoutChange) -> bool:
+        return (change.panels_before, change.panels_after) == (2, 2) and not change.same_seam
     description = "The seam between two columns slides to its new place, resizing both panels (e.g. halves to 2/3 + 1/3)."
 
     def composite(self, a, b, out, d, W, H, S, C, fps, ctx):
@@ -340,6 +385,21 @@ def register(registry: Registry) -> None:
                 SplitOpen, SplitClose, SplitSlide, SqueezeIn, SqueezeOut, SeamShift):
         registry.register(cls)
     for name, (desc, mode, left, right) in PANEL_MODES.items():
+        if name == PanelDrop.name:
+            continue  # its own class below: it is also auto-fill's pick for continued clips
         registry.register(type(f"Panel_{name}", (PanelTransition,), {
             "name": name, "description": desc, "mode": mode, "left_mode": left, "right_mode": right,
             "__module__": __name__}))
+    registry.register(PanelDrop)
+
+
+class PanelDrop(PanelTransition):
+    """panel_drop is auto-fill's pick whenever the new shot continues a clip: only the changing panels move."""
+
+    name = "panel_drop"
+    description, mode, left_mode, right_mode = PANEL_MODES["panel_drop"]
+    auto_priority = 100
+
+    @classmethod
+    def suits(cls, change: LayoutChange) -> bool:
+        return change.follows
