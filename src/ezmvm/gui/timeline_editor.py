@@ -12,7 +12,6 @@ import logging
 import os
 import tempfile
 import threading
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
@@ -27,7 +26,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 
 from ezmvm.storage import project_to_dict
 from ezmvm import edit
-from ezmvm.app import VARIETY_LABELS, WILD_CARD_LABEL
+from ezmvm.app import SHAPE_FILTERS, VARIETY_LABELS, WILD_CARD_LABEL, BinEntry, bin_entries, bin_rows
 from ezmvm.choreography import Project, SectionVariety
 from ezmvm.grid import SUBDIVISION_NAMES, SUBDIVISIONS, TIME_SIGNATURES, format_beats, parse_meter, tidy
 from ezmvm.gui.effects_editor import EffectsEditor
@@ -868,53 +867,30 @@ class ClipBin(QListWidget):
 
     def populate(self, entries: list[BinEntry], thumbs: dict[str, QPixmap], need: float | None = None,
                  shape: str = "all") -> None:
-        """Show the clips of one shape ("all", "vertical", "square", "horizontal").
-
-        Clips placed in the project's shots come first (in bold), then the rest. With `need` (seconds of
-        footage the selected shot or slot needs), clips too short for it are dimmed and listed after the
-        ones that fit. Within each group the order is the project's.
-        """
-        from pathlib import Path as _P
+        """Show the clips of one shape, in app.bin_rows order: placed clips in bold, too-short ones dimmed."""
         selected = {it.data(Qt.UserRole) for it in self.selectedItems()}
         self.clear()
-        shown = [e for e in entries if shape == "all" or e.shape == shape]
-        short = {e.path for e in shown if need is not None and e.usable is not None and e.usable < need - 0.01}
         dim = self.palette().text().color()
         dim.setAlpha(110)
-        # Stable sort: fits before too short, placed before not, otherwise project order.
-        for e in sorted(shown, key=lambda e: (e.path in short, not e.placed)):
-            item = QListWidgetItem(f"{_P(e.path).name}\n{e.info}" + (f" · used {e.used}×" if e.used else ""))
+        for row in bin_rows(entries, need, shape):
+            e = row.entry
+            item = QListWidgetItem(e.label)
             item.setData(Qt.UserRole, e.path)
             item.setData(Qt.UserRole + 2, e.placed)
-            placed_note = f"\nPlaced in {e.placed} slot{'s' if e.placed != 1 else ''}" if e.placed else ""
-            item.setToolTip(e.path + placed_note)
+            item.setToolTip(row.tooltip(need))
             if e.placed:
                 font = item.font()
                 font.setBold(True)
                 item.setFont(font)
             if e.path in thumbs:
                 item.setIcon(QIcon(thumbs[e.path]))
-            if e.path in short:
+            if row.too_short:
                 item.setForeground(dim)
                 item.setData(Qt.UserRole + 1, True)
                 if e.path in thumbs:  # a faded thumbnail too
                     item.setIcon(QIcon(QIcon(thumbs[e.path]).pixmap(self.iconSize(), QIcon.Disabled)))
-                item.setToolTip(f"{e.path}{placed_note}\nToo short: {e.usable:.1f}s usable, this needs {need:.1f}s")
             self.addItem(item)
             item.setSelected(e.path in selected)
-
-
-@dataclass
-class BinEntry:
-    path: str            # absolute
-    info: str            # second line of the label
-    used: int = 0        # times used on the timeline (including slots the sequencer filled)
-    usable: float | None = None  # seconds between the clip's trim points (None: unknown)
-    shape: str | None = None     # "vertical" / "square" / "horizontal" as displayed (None: unreadable)
-    placed: int = 0      # slots of the project's own shots that name this clip (the user put it there)
-
-
-SHAPE_FILTERS = [("All clips", "all"), ("Vertical", "vertical"), ("Square", "square"), ("Horizontal", "horizontal")]
 
 
 class TimelineEditor(QWidget):
@@ -1336,36 +1312,10 @@ class TimelineEditor(QWidget):
 
     # ------------------------------------------------------------ clips
     def _populate_bin(self, project: Project) -> None:
-        used: dict[str, int] = {}
-        for shot in self.tl.shots:
-            for slot in shot.slots:
-                if slot.clip is not None:
-                    used[str(slot.clip)] = used.get(str(slot.clip), 0) + 1
-        placed: dict[str, int] = {}
-        for section in project.sections:
-            for shot_spec in section.shots:
-                for spec in shot_spec.slots:
-                    if spec.clip and not spec.follow:
-                        key = str(project.resolve(spec.clip))
-                        placed[key] = placed.get(key, 0) + 1
-        entries = []
-        for c in project.clips:
-            path = str(project.resolve(c.path))
-            usable = shape = None
-            try:
-                info = probe(path)
-                text = f"{info.duration or 0:.1f}s · {info.orientation or '?'}"
-                if c.beats:
-                    text += f" · ♪{len(c.beats)}"
-                if info.duration is not None:
-                    end = min(c.end, info.duration) if c.end is not None else info.duration
-                    usable = max(0.0, end - c.start)
-                shape = info.orientation
-                self.loader.request(path)
-            except Exception:
-                text = "missing"
-            entries.append(BinEntry(path, text, used.get(path, 0), usable, shape, placed.get(path, 0)))
-        self._bin_entries = entries
+        self._bin_entries = bin_entries(project, self.tl, ProbeCatalog())
+        for e in self._bin_entries:
+            if e.readable:
+                self.loader.request(e.path)
         self._show_bin()
 
     def _bin_need(self) -> float | None:
