@@ -294,6 +294,32 @@ def test_clip_bin_fit_and_shape_filter(window, media):
     assert names() == ["b.mp4", "a.mp4", "tall.mp4"]
 
 
+def test_clip_bin_lists_placed_clips_first(window, media):
+    from ezmvm import edit
+    ed = window.timeline
+    window.add_clip_paths([str(media / "b.mp4"), str(media / "a.mp4"), str(media / "tall.mp4")])
+    window._loaded.sections[0].every = 8  # 4 s shots: b.mp4 (3 s) is too short
+    ed.refresh()
+
+    def names():
+        return [ed.bin.item(i).data(0x0100).rsplit("/", 1)[-1] for i in range(ed.bin.count())]
+
+    def bold():
+        return [ed.bin.item(i).font().bold() for i in range(ed.bin.count())]
+
+    assert names() == ["b.mp4", "a.mp4", "tall.mp4"] and not any(bold())
+    assert ed.apply(lambda p, tl: edit.assign_clips(p, tl, 1, 0, [str(media / "tall.mp4")]))
+    assert names() == ["tall.mp4", "b.mp4", "a.mp4"] and bold() == [True, False, False]  # updates live
+    assert "Placed in 1 slot" in ed.bin.item(0).toolTip()
+    assert ed.apply(lambda p, tl: edit.assign_clips(p, tl, 0, 0, [str(media / "b.mp4")]))
+    assert names() == ["b.mp4", "tall.mp4", "a.mp4"]  # placed clips keep the project's order
+    ed.select_shot(0)  # 4 s needed: the too-short b.mp4 drops below every clip that fits, placed or not
+    assert names() == ["tall.mp4", "a.mp4", "b.mp4"] and bold() == [True, False, True]
+    ed.undo()  # removing a placement moves the clip back down
+    ed.select_section(0)
+    assert names() == ["tall.mp4", "b.mp4", "a.mp4"]
+
+
 def test_switching_back_to_an_unchanged_timeline_reuses_it(window, media, monkeypatch):
     import ezmvm.gui.timeline_editor as te
     ed = window.timeline
