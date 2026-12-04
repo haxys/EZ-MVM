@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 
 from ezmvm import edit
 from ezmvm.config import Project
+from ezmvm.grid import SUBDIVISION_NAMES, SUBDIVISIONS, TIME_SIGNATURES, format_beats, parse_meter, tidy
 from ezmvm.gui.effects_editor import EffectsEditor
 from ezmvm.media import cache_dir, decode_audio, file_key, probe, thumbnail
 from ezmvm.plugins import Registry
@@ -80,6 +81,7 @@ class TimelineCanvas(QWidget):
         self.selected_section: int | None = None
         self.context_slot: tuple[int, int] | None = None  # (shot, slot) under the last right-click
         self.message = "Choose a song on the first tab to start."
+        self.subdivision = 1  # grid lines drawn between beats (1 = none, 2 = halves, 4 = quarters)
         self._drag: int | None = None
         self.thumbs: dict[str, QPixmap] = {}   # clip path -> thumbnail, filled by the editor
         self.drop_target: tuple[int, int] | None = None
@@ -162,7 +164,7 @@ class TimelineCanvas(QWidget):
                 p.drawRect(r.adjusted(1, 1, -1, -1))
             p.setPen(Qt.white)
             bpm = f"  {sec.bpm:.0f} BPM" if sec.bpm else ""
-            p.drawText(r.adjusted(6, 0, -4, 0), Qt.AlignVCenter | Qt.AlignLeft, f"{sec.name}{bpm}")
+            p.drawText(r.adjusted(6, 0, -4, 0), Qt.AlignVCenter | Qt.AlignLeft, f"{sec.name}{bpm}  {sec.meter}")
             if i > 0:  # drag handle
                 p.fillRect(QRectF(r.left() - 2, y, 4, SECTIONS), QColor("white"))
 
@@ -189,10 +191,31 @@ class TimelineCanvas(QWidget):
     def _paint_beats(self, p: QPainter) -> None:
         y0 = LANE_Y["beats"]
         color = self.palette().text().color()
-        p.setPen(QPen(color, 1))
-        for b in self.tl.beats:
-            x = self.x(float(b))
-            p.drawLine(QPointF(x, y0 + 3), QPointF(x, y0 + BEATS - 3))
+        faint = QColor(color)
+        faint.setAlpha(90)
+        for sec in self.tl.sections:
+            # Subdivisions: short faint ticks, only when zoomed in far enough to tell them apart.
+            beats = np.asarray(sec.beats, dtype=float)
+            if self.subdivision > 1 and len(beats) > 1 and np.median(np.diff(beats)) * self.pps / self.subdivision >= 5:
+                p.setPen(QPen(faint, 1))
+                for t in sec.grid.ticks(self.subdivision):
+                    x = self.x(float(t))
+                    p.drawLine(QPointF(x, y0 + BEATS / 2), QPointF(x, y0 + BEATS - 3))
+            p.setPen(QPen(color, 1))
+            for b in beats:
+                x = self.x(float(b))
+                p.drawLine(QPointF(x, y0 + 5), QPointF(x, y0 + BEATS - 3))
+            # Downbeats (the first beat of each bar): full height, thicker, numbered when there's room.
+            downs = np.asarray(sec.downbeats, dtype=float)
+            numbered = len(downs) > 1 and np.median(np.diff(downs)) * self.pps >= 28
+            p.setFont(QFont(self.font().family(), 7))
+            for n, b in enumerate(downs, start=1):
+                x = self.x(float(b))
+                p.setPen(QPen(color, 2))
+                p.drawLine(QPointF(x, y0 + 1), QPointF(x, y0 + BEATS - 1))
+                if numbered:
+                    p.setPen(color)
+                    p.drawText(QPointF(x + 3, y0 + 8), str(n))
         cuts = {round(s.start, 3) for s in self.tl.shots}
         p.setPen(QPen(QColor("#e5a400"), 2))
         for c in cuts:
@@ -386,6 +409,7 @@ class Inspector(QStackedWidget):
         self._shot: int | None = None
         self._section_spec: int | None = None
         self._section_color = "#888888"
+        self._meter_shown: str | None = None
         self.setMinimumWidth(280)
         empty = QLabel("Click a section or a shot to edit it.\n\nRight-click the section lane to add "
                        "or remove sections. Drag the white handles to move them.")
@@ -402,6 +426,13 @@ class Inspector(QStackedWidget):
         self.s_name = QLineEdit()
         self.s_bpm = QDoubleSpinBox(minimum=0, maximum=400, decimals=2, singleStep=0.5)
         self.s_bpm.setSpecialValueText("detect")
+        self.s_meter = QComboBox(editable=True)
+        self.s_meter.addItem("", None)  # placeholder text shows the project's
+        for ts in TIME_SIGNATURES:
+            self.s_meter.addItem(ts, ts)
+        self.s_meter.setToolTip("Beats per bar for this section (bars count from its first beat). Leave empty "
+                                "for the project's time signature (Beats & transitions tab). 6/8, 9/8 and 12/8 count dotted-"
+                                "quarter beats, so 6/8 has two beats a bar, each split in three.")
         self.s_every = QSpinBox(minimum=0, maximum=64)
         self.s_every.setSpecialValueText("default")
         self.s_layout = QComboBox()
@@ -425,6 +456,7 @@ class Inspector(QStackedWidget):
         self.s_info.setWordWrap(True)
         f.addRow("Name", self.s_name)
         f.addRow("Tempo (BPM)", self.s_bpm)
+        f.addRow("Time signature", self.s_meter)
         f.addRow("Cut every N beats", self.s_every)
         f.addRow("Layout", self.s_layout)
         f.addRow("Pattern", self.s_pattern)
@@ -441,6 +473,8 @@ class Inspector(QStackedWidget):
         self.s_name.editingFinished.connect(setter("name", lambda: self.s_name.text().strip() or "Section"))
         self.s_bpm.valueChanged.connect(setter("bpm", lambda: self.s_bpm.value() or None))
         self.s_every.valueChanged.connect(setter("every", lambda: self.s_every.value() or None))
+        self.s_meter.lineEdit().editingFinished.connect(self._meter_edited)
+        self.s_meter.activated.connect(lambda _i: self._meter_edited())
         self.s_layout.currentTextChanged.connect(setter("layout", self.s_layout.currentText))
         self.s_pattern.currentIndexChanged.connect(setter("pattern", self.s_pattern.currentData))
         self.s_trans.itemChanged.connect(setter("transitions", lambda: [
@@ -449,6 +483,18 @@ class Inspector(QStackedWidget):
         self.s_color.clicked.connect(self._pick_color)
         self.s_effects.edited.connect(setter("effects", lambda: self.s_effects.specs() or None))
         return w
+
+    def _meter_edited(self) -> None:
+        text = self.s_meter.currentText().strip()
+        try:
+            value = str(parse_meter(text)) if text else None
+        except ValueError:
+            self.s_meter.setStyleSheet("color: #d32f2f")
+            return
+        self.s_meter.setStyleSheet("")
+        if value != self._meter_shown:
+            self._meter_shown = value
+            self._emit_section(lambda spec: setattr(spec, "time_signature", value))
 
     def _pick_color(self) -> None:
         c = QColorDialog.getColor(QColor(self._section_color), self, "Section color")
@@ -468,6 +514,10 @@ class Inspector(QStackedWidget):
         self._loading = True
         self.s_name.setText(spec.name)
         self.s_bpm.setValue(spec.bpm or 0)
+        self._meter_shown = spec.time_signature
+        self.s_meter.setCurrentText(spec.time_signature or "")
+        self.s_meter.lineEdit().setPlaceholderText(f"project ({project.beats.time_signature})")
+        self.s_meter.setStyleSheet("")
         self.s_every.setValue(spec.every or 0)
         self.s_layout.setCurrentText(spec.layout)
         self.s_pattern.setCurrentIndex(max(0, self.s_pattern.findData(spec.pattern)) if spec.pattern else 0)
@@ -478,8 +528,8 @@ class Inspector(QStackedWidget):
         self.s_effects.set_specs(spec.effects or [])
         pinned = len(spec.shots)
         detected = f"{sec.bpm:.1f} BPM" if sec.bpm else "no beat found"
-        self.s_info.setText(f"{_fmt_time(sec.start)} to {_fmt_time(sec.end)}, {len(sec.beats)} beats "
-                            f"({detected}). {pinned} pinned shot(s).")
+        self.s_info.setText(f"{_fmt_time(sec.start)} to {_fmt_time(sec.end)}, {len(sec.beats)} beats in "
+                            f"{len(sec.downbeats)} bars of {sec.meter} ({detected}). {pinned} pinned shot(s).")
         self._loading = False
         self.setCurrentIndex(1)
 
@@ -490,7 +540,9 @@ class Inspector(QStackedWidget):
         f = QFormLayout()
         self.h_info = QLabel()
         self.h_info.setWordWrap(True)
-        self.h_beats = QSpinBox(minimum=1, maximum=256)
+        self.h_beats = QDoubleSpinBox(minimum=0.25, maximum=256, decimals=2, singleStep=1)
+        self.h_beats.setToolTip("Fractions cut between beats: 2.5 ends on the half beat after the 2nd beat. "
+                                "The arrows step by the timeline grid (toolbar).")
         self.h_layout = QComboBox()
         self.h_layout.addItems(self.registry.names("layouts"))
         self.h_trans = QComboBox()
@@ -522,7 +574,7 @@ class Inspector(QStackedWidget):
         lay.addWidget(self.h_unpin)
         lay.addStretch(1)
 
-        self.h_beats.valueChanged.connect(lambda v: self._emit_shot(lambda s: setattr(s, "beats", v)))
+        self.h_beats.valueChanged.connect(lambda v: self._emit_shot(lambda s: setattr(s, "beats", tidy(v))))
         self.h_layout.currentTextChanged.connect(lambda v: self._emit_shot(lambda s: setattr(s, "layout", v)))
         self.h_trans.currentIndexChanged.connect(
             lambda _: self._emit_shot(lambda s: setattr(s, "transition", self.h_trans.currentData())))
@@ -564,8 +616,12 @@ class Inspector(QStackedWidget):
         state = "pinned" if shot.spec_index is not None else "generated (editing pins it)"
         trans = f", then {shot.transition} ({shot.transition_duration:.2f}s)" if shot.transition else ""
         self.h_info.setText(f"{tl.sections[shot.section].name}: {_fmt_time(shot.start)} to "
-                            f"{_fmt_time(shot.end)} ({shot.end - shot.start:.2f}s){trans}. {state}.")
-        self.h_beats.setValue(max(1, beats))
+                            f"{_fmt_time(shot.end)} ({shot.end - shot.start:.2f}s, {format_beats(beats)} beats)"
+                            f"{trans}. {state}.")
+        sub = max(1, project.beats.subdivision)
+        self.h_beats.setSingleStep(1 / sub)
+        self.h_beats.setMinimum(round(1 / sub, 2) if sub > 1 else 1)
+        self.h_beats.setValue(max(self.h_beats.minimum(), beats))
         self.h_layout.setCurrentText(shot.layout)
         spec_shot = None
         if shot.spec_index is not None:
@@ -846,8 +902,14 @@ class TimelineEditor(QWidget):
         zoom_in, zoom_out = QToolButton(text="Zoom +"), QToolButton(text="Zoom −")
         undo, redo = QToolButton(text="Undo"), QToolButton(text="Redo")
         refresh = QToolButton(text="Re-detect beats")
+        self.grid_box = QComboBox()
+        for n in SUBDIVISIONS:
+            self.grid_box.addItem(f"Grid: {SUBDIVISION_NAMES[n]}", n)
+        self.grid_box.setToolTip("Divide each beat into halves, thirds or quarters: the grid lines in the beat "
+                                 "lane, where right-click splits land, the step of a shot's length, and where "
+                                 "dragged section boundaries snap (hold Alt to drag freely).")
         self.status = QLabel()
-        for wdg in (self.play_btn, add_btn, self.tap_btn, zoom_in, zoom_out, undo, redo, refresh):
+        for wdg in (self.play_btn, add_btn, self.tap_btn, zoom_in, zoom_out, undo, redo, refresh, self.grid_box):
             bar.addWidget(wdg)
         bar.addStretch(1)
         bar.addWidget(self.status)
@@ -918,6 +980,7 @@ class TimelineEditor(QWidget):
         undo.clicked.connect(self.undo)
         redo.clicked.connect(self.redo)
         refresh.clicked.connect(lambda: self.reload(force=True))
+        self.grid_box.currentIndexChanged.connect(self._grid_changed)
         for key, fn in (("Space", self.toggle_play), ("T", self.tap), ("S", lambda: self.add_section(self.canvas.playhead)),
                         (QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
                         (QKeySequence.Delete, lambda: self.remove_shot())):
@@ -1011,6 +1074,10 @@ class TimelineEditor(QWidget):
         self.footage_box.blockSignals(True)
         self.footage_box.setChecked(current.animatic.use_clips)
         self.footage_box.blockSignals(False)
+        self.grid_box.blockSignals(True)
+        self.grid_box.setCurrentIndex(max(0, self.grid_box.findData(current.beats.subdivision)))
+        self.grid_box.blockSignals(False)
+        self.canvas.subdivision = current.beats.subdivision
         try:
             self.tl = build_timeline(current, self.analysis.beats, self.analysis.duration,
                                      self.registry, footage=current.animatic.use_clips)
@@ -1083,10 +1150,28 @@ class TimelineEditor(QWidget):
         if not getattr(self, "_dragging", False):
             self.history.record(project)
             self._dragging = True
+        from PySide6.QtWidgets import QApplication
+        if not QApplication.keyboardModifiers() & Qt.AltModifier:
+            t = self.snap(t)
         edit.move_section_start(project, spec_i, t, self.tl.duration)
         self.refresh()
         if finished:
             self._dragging = False
+
+    def _grid_changed(self, _i: int) -> None:
+        self.base().beats.subdivision = int(self.grid_box.currentData())
+        self.refresh()
+
+    def snap(self, t: float) -> float:
+        """t moved to the nearest grid point (per the toolbar grid) if one is within 10 px."""
+        if self.tl is None:
+            return t
+        sub = self.base().beats.subdivision
+        ticks = np.concatenate([sec.grid.ticks(sub) for sec in self.tl.sections] or [np.array([])])
+        if not len(ticks):
+            return t
+        near = float(ticks[np.argmin(np.abs(ticks - t))])
+        return near if abs(near - t) * self.canvas.pps <= 10 else t
 
     def _apply_inspector(self, fn, _needs_pin) -> None:
         self.apply(fn)
@@ -1109,6 +1194,7 @@ class TimelineEditor(QWidget):
         elif lane == "shots":
             k = edit.shot_at(self.tl, t)
             shot = self.tl.shots[k]
+            at = None
             try:
                 at, kind = edit.split_point(self.base(), self.tl, k, t)
                 split = menu.addAction(f"Split shot at {'downbeat' if kind == 'downbeat' else 'beat'} "
@@ -1116,6 +1202,14 @@ class TimelineEditor(QWidget):
             except ValueError:
                 split = menu.addAction("Split shot (no beat inside it)")
                 split.setEnabled(False)
+            sub = self.base().beats.subdivision
+            try:  # also offer the nearest point of the grid when it isn't the same place
+                g_at, g_kind = edit.split_point(self.base(), self.tl, k, t, snap=sub)
+                if at is None or abs(g_at - at) > 1e-3:
+                    menu.addAction(f"Split shot at nearest {g_kind} {_fmt_time(g_at)}",
+                                   lambda: self.split_shot(k, t, snap=sub))
+            except ValueError:
+                pass
             in_section = sum(1 for x in self.tl.shots if x.section == shot.section)
             first = k == 0 or self.tl.shots[k - 1].section != shot.section
             rm = menu.addAction("Remove shot (the next one takes its time)" if first else
@@ -1132,13 +1226,15 @@ class TimelineEditor(QWidget):
                     lambda p, tl: edit.unpin_shots_from(p, si, shot.spec_index)))
         return menu
 
-    def split_shot(self, k: int, at: float) -> None:
-        """Split shot k at the downbeat nearest `at` (the nearest beat if it holds no downbeat)."""
+    def split_shot(self, k: int, at: float, snap: int | None = None) -> None:
+        """Split shot k at the downbeat nearest `at` (the nearest beat if it holds no downbeat), or with
+        `snap`, at the nearest point of that grid (1 = beat, 2 = half beat, 4 = quarter beat)."""
         result: list = []
-        if self.apply(lambda p, tl: result.append(edit.split_shot(p, tl, k, at))):
+        if self.apply(lambda p, tl: result.append(edit.split_shot(p, tl, k, at, snap))):
             t, kind = result[0]
             self.select_shot(edit.shot_at(self.tl, t))
-            note = "" if kind == "downbeat" else " (no downbeat inside the shot, so on the nearest beat)"
+            note = (f" (on the {kind} grid)" if snap else
+                    "" if kind == "downbeat" else " (no downbeat inside the shot, so on the nearest beat)")
             self.status.setText(f"Split at {_fmt_time(t)}{note}")
 
     def remove_shot(self, k: int | None = None) -> None:

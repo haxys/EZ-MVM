@@ -154,9 +154,8 @@ def sync_timeline(project: Project, tl, settings: ClipSyncSettings | None = None
         incoming = tl.shots[k - 1].transition_duration if k > 0 else 0.0
         music = np.asarray(tl.sections[shot.section].beats, dtype=float)
         rel = music - shot.start
-        # Major beats: the first beat of each bar, counting bars from the section's first beat.
-        bpb = settings.beats_per_bar
-        strong = music[::bpb] - shot.start if bpb and bpb > 0 else np.array([])
+        # Major beats: the first beat of each bar (per the time signature), counting from the section's first beat.
+        strong = np.asarray(tl.sections[shot.section].downbeats, dtype=float) - shot.start
         # A major beat hidden under the incoming transition (e.g. the cut itself, mid-fade) doesn't count.
         strong = strong[strong >= incoming - settings.tolerance] if incoming > 0 else strong
         for slot in shot.slots:

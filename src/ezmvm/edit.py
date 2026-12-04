@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .config import Project, SectionSpec, ShotSpec, SlotSpec
+from .grid import SUBDIVISION_NAMES, tidy
 from .timeline import Timeline
 
 MIN_SECTION = 0.5  # seconds
@@ -62,7 +63,8 @@ def add_section(project: Project, tl: Timeline, at: float, name: str | None = No
     if at - sec.start < MIN_SECTION or sec.end - at < MIN_SECTION:
         raise ValueError(f"Sections must be at least {MIN_SECTION}s long")
     new = SectionSpec(name=name or _unique_name(project, "Section"), start=round(at, 3), bpm=parent.bpm,
-                      first_beat=parent.first_beat, every=parent.every, layout=parent.layout,
+                      first_beat=parent.first_beat, time_signature=parent.time_signature,
+                      every=parent.every, layout=parent.layout,
                       transitions=list(parent.transitions) if parent.transitions else None)
     project.sections.insert(parent_i + 1, new)
     if parent.end is not None and parent.end > at:
@@ -92,10 +94,10 @@ def move_section_start(project: Project, index: int, t: float, duration: float) 
     return t
 
 
-def _beats_in(tl: Timeline, shot_index: int) -> int:
+def _beats_in(tl: Timeline, shot_index: int) -> float:
+    """Length of a shot in beats, as its section's grid counts it (fractions for half/quarter-beat cuts)."""
     shot = tl.shots[shot_index]
-    beats = tl.sections[shot.section].beats
-    return int(np.sum((beats > shot.start + 0.05) & (beats <= shot.end + 0.05)))
+    return tl.sections[shot.section].grid.count(shot.start, shot.end)
 
 
 def pin_shot(project: Project, tl: Timeline, shot_index: int) -> tuple[int, int]:
@@ -124,7 +126,7 @@ def pin_shot(project: Project, tl: Timeline, shot_index: int) -> tuple[int, int]
             slots = [SlotSpec(follow=sl.follow) if sl.follow else SlotSpec() for sl in s.slots]
             if not any(sl.follow for sl in slots):
                 slots = []
-            spec.shots.append(ShotSpec(beats=count, layout=layout, slots=slots))  # transition stays automatic
+            spec.shots.append(ShotSpec(beats=tidy(count), layout=layout, slots=slots))  # transition stays automatic
         if k == shot_index:
             break
     return sec_i, in_section.index(shot_index)
@@ -195,7 +197,7 @@ def remove_shot(project: Project, tl: Timeline, shot_index: int) -> int:
     shots = project.sections[sec_i].shots
     keep_i, gone_i = (last_i, last_i - 1) if first else (last_i - 1, last_i)
     kept, removed = shots[keep_i], shots[gone_i]
-    kept.beats = beats
+    kept.beats = tidy(beats)
     if not first:
         kept.transition, kept.transition_duration = removed.transition, removed.transition_duration
     del shots[gone_i]
@@ -216,38 +218,48 @@ def remove_shot(project: Project, tl: Timeline, shot_index: int) -> int:
     return a
 
 
-def split_point(project: Project, tl: Timeline, shot_index: int, at: float) -> tuple[float, str]:
-    """Where a split of shot `shot_index` near time `at` lands: (time, "downbeat" or "beat").
+def split_point(project: Project, tl: Timeline, shot_index: int, at: float,
+                snap: int | None = None) -> tuple[float, str]:
+    """Where a split of shot `shot_index` near time `at` lands: (time, kind).
 
-    The nearest downbeat (first beat of a bar, counting bars from the section's first beat with
-    clip_sync.beats_per_bar) strictly inside the shot; if the shot holds none, the nearest beat.
+    By default the nearest downbeat (first beat of a bar, per the section's time signature, counting bars
+    from its first beat) strictly inside the shot; if the shot holds none, the nearest beat ("downbeat" or
+    "beat"). With `snap` = 1, 2, 3 or 4: the nearest point of that grid (beat, half, third or quarter beat)
+    inside the shot, and the kind names it ("beat", "½ beat"...).
     """
     shot = tl.shots[shot_index]
-    beats = np.asarray(tl.sections[shot.section].beats, dtype=float)
-    bpb = project.clip_sync.beats_per_bar
+    sec = tl.sections[shot.section]
+    gap = 0.02 if snap and snap > 1 else 0.05
 
     def inside(arr: np.ndarray) -> np.ndarray:
-        return arr[(arr > shot.start + 0.05) & (arr < shot.end - 0.05)]
+        arr = np.asarray(arr, dtype=float)
+        return arr[(arr > shot.start + gap) & (arr < shot.end - gap)]
 
-    for kind, cands in (("downbeat", inside(beats[::bpb] if bpb and bpb > 0 else beats)), ("beat", inside(beats))):
+    if snap:
+        options = [(SUBDIVISION_NAMES.get(snap, "beat"), inside(sec.grid.ticks(snap)))]
+    else:
+        options = [("downbeat", inside(sec.downbeats)), ("beat", inside(sec.beats))]
+    for kind, cands in options:
         if len(cands):
             return float(cands[np.argmin(np.abs(cands - at))]), kind
-    raise ValueError("This shot has no beat inside it to split at")
+    what = "beat" if not snap or snap == 1 else SUBDIVISION_NAMES.get(snap, "beat")
+    raise ValueError(f"This shot has no {what} inside it to split at")
 
 
-def split_shot(project: Project, tl: Timeline, shot_index: int, at: float) -> tuple[float, str]:
-    """Cut shot `shot_index` in two at the downbeat nearest `at` (see split_point).
+def split_shot(project: Project, tl: Timeline, shot_index: int, at: float,
+               snap: int | None = None) -> tuple[float, str]:
+    """Cut shot `shot_index` in two at the downbeat (or, with `snap`, the grid point) nearest `at`
+    (see split_point).
 
     Like a razor cut: the second half keeps playing the first half's clips from where they are (its slots
     follow), joined by a plain cut, and takes over the shot's outgoing transition. Assign new clips to
-    either half afterwards. Returns (split time, "downbeat" or "beat").
+    either half afterwards. Returns (split time, kind).
     """
-    t, kind = split_point(project, tl, shot_index, at)
+    t, kind = split_point(project, tl, shot_index, at, snap)
     shot = tl.shots[shot_index]
     sec = tl.sections[shot.section]
-    beats = np.asarray(sec.beats, dtype=float)
-    first_beats = int(np.sum((beats > shot.start + 0.05) & (beats <= t + 0.05)))
-    rest = int(np.sum((beats > t + 0.05) & (beats <= shot.end + 0.05)))
+    first_beats = sec.grid.count(shot.start, t)
+    rest = sec.grid.count(t, shot.end)
     if abs(shot.end - sec.end) < 1e-6:
         rest += 1  # "to the end of the section", as pin_shot does
     sec_i, shot_i = pin_shot(project, tl, shot_index)
@@ -255,7 +267,7 @@ def split_shot(project: Project, tl: Timeline, shot_index: int, at: float) -> tu
     spec = shots[shot_i]
     total = spec.beats or (project.sections[sec_i].every or project.beats.every)
     second = copy.deepcopy(spec)
-    second.beats = max(total - first_beats, rest, 1)
+    second.beats = tidy(max(total - first_beats, rest, 1 / 12))
     second.label = None
     second.slots = [SlotSpec(follow=sl.name) for sl in shot.slots]
     spec.beats = first_beats
