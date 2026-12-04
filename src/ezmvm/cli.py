@@ -143,7 +143,8 @@ def accurate_options(args):
 
 def cmd_clipbeats(args) -> int:
     """Suggest visual beats for clips; with --project, write them into that project's clip list."""
-    from .clipsync import analyse_clip, make_detector, merge_beats
+    from .clip_analysis import analyse_clip, make_detector
+    from .clipsync import merge_beats
     from .config import Clip
     from .edit import project_path
 

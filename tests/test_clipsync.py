@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
 
-from ezmvm.clipsync import align, analyse_clip, merge_beats
+from ezmvm.clip_analysis import analyse_clip
+from ezmvm.clipsync import align, merge_beats
 from ezmvm.config import Clip, ClipSyncSettings, Project, SectionSpec, ShotSpec, SlotSpec
 from ezmvm.media import probe
 from ezmvm.plugins import default_registry, pick_peaks

@@ -17,6 +17,8 @@ from typing import Callable, Sequence
 
 import numpy as np
 
+from .footage import ClipFacts, shape_of_size
+
 log = logging.getLogger(__name__)
 
 # Hide the console window that would otherwise flash up for every FFmpeg call from the GUI on Windows.
@@ -74,8 +76,7 @@ class MediaInfo:
         size = self.display_size
         if size is None:
             return None
-        ratio = size[0] / size[1]
-        return "square" if 0.95 <= ratio <= 1.05 else ("vertical" if ratio < 1 else "horizontal")
+        return shape_of_size(*size)
 
 
 _DURATION_RE = re.compile(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)")
@@ -194,6 +195,17 @@ def probe(path: str | Path) -> MediaInfo:
 
 probe.cache_clear = _probe_cache.clear  # type: ignore[attr-defined]  (as functools caches have)
 probe.save_cache = _probe_cache.save  # type: ignore[attr-defined]
+
+
+class ProbeCatalog:
+    """FootageCatalog backed by the files on disk: FFmpeg probes, cached per file (see `probe`)."""
+
+    def exists(self, path: Path) -> bool:
+        return Path(path).exists()
+
+    def facts(self, path: Path) -> ClipFacts:
+        info = probe(path)
+        return ClipFacts(info.duration, info.has_video, info.orientation or "horizontal")
 
 
 def _probe(path: Path) -> MediaInfo:

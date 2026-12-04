@@ -85,3 +85,14 @@ source_modules = [
     "ezmvm.render", "ezmvm.render_cache", "ezmvm.media", "ezmvm.scenes",
 ]
 forbidden_modules = ["PySide6", "ezmvm.gui", "ezmvm.cli"]
+
+[[tool.importlinter.contracts]]
+name = "Timeline resolution reads clip files only through a FootageCatalog"
+type = "forbidden"
+source_modules = [
+    "ezmvm.footage", "ezmvm.timeline", "ezmvm.clipsync", "ezmvm.effects", "ezmvm.edit", "ezmvm.grid",
+    "ezmvm.framing", "ezmvm.config",
+]
+forbidden_modules = ["ezmvm.media", "ezmvm.scenes", "ezmvm.clip_analysis", "ezmvm.render", "subprocess"]
+# The default adapter for callers that pass no catalog. Remove once the app layer wires adapters (plan PR 6).
+ignore_imports = ["ezmvm.wiring -> ezmvm.media"]

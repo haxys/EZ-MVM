@@ -19,8 +19,9 @@ import numpy as np
 
 from .config import (EffectSpec, Pattern, Project, SectionSpec, SlotSpec, VarietySettings,
                      effective_variety)
+from .footage import FootageCatalog, shape_of_size
 from .grid import BeatGrid, Meter, section_meter
-from .media import probe
+from .wiring import default_catalog
 from .plugins import Registry, Segment, SourceClip, TimeMap
 from .plugins.base import visible_columns
 
@@ -155,13 +156,14 @@ def choose_cuts(beats: np.ndarray, start: float, end: float, every: int, offset:
     return cuts
 
 
-def source_clips(project: Project) -> list[SourceClip]:
+def source_clips(project: Project, catalog: FootageCatalog | None = None) -> list[SourceClip]:
+    catalog = catalog or default_catalog()
     out = []
     for c in project.clips:
         path = project.resolve(c.path)
-        if not path.exists():
+        if not catalog.exists(path):
             continue  # animatics run without footage
-        info = probe(path)
+        info = catalog.facts(path)
         if not info.has_video:
             raise ValueError(f"{c.path} has no video stream")
         end = c.end if c.end is not None else (info.duration or 0.0)
@@ -356,15 +358,16 @@ class PatternFill:
 
     AVOID_REPEAT = True
 
-    def __init__(self, project: Project, registry: Registry):
+    def __init__(self, project: Project, registry: Registry, catalog: FootageCatalog | None = None):
         from . import patterns as pt
+        catalog = catalog or default_catalog()
         self.registry = registry
         self.project = project
         self.all = pt.available(project)
         W, H = project.output.width, project.output.height
         self.W, self.H = W, H
-        clips = source_clips(project)
-        self.clips = [(c.length, clip_shape_of(c.path)) for c in clips]
+        clips = source_clips(project, catalog)
+        self.clips = [(c.length, catalog.facts(c.path).shape) for c in clips]
         self._problems = {name: pt.check(a.pattern, registry) for name, a in self.all.items()}
 
     def candidates(self, var: VarietySettings) -> list[Pattern]:
@@ -516,11 +519,13 @@ def _apply_patterns(drafts: list[_Draft], specs: Sequence[SectionSpec], registry
 
 
 def build_timeline(project: Project, detected: np.ndarray, duration: float, registry: Registry,
-                   footage: bool = True) -> Timeline:
+                   footage: bool = True, catalog: FootageCatalog | None = None) -> Timeline:
     """Resolve the project into a Timeline.
 
     `footage=False` (animatics) keeps every slot a placeholder unless it names an existing clip.
+    `catalog` answers what the timeline needs to know about clip files (default: probe the files on disk).
     """
+    catalog = catalog or default_catalog()
     specs = section_specs(project, duration)
     kept_specs: list[SectionSpec] = []
     sections: list[TimelineSection] = []
@@ -550,7 +555,7 @@ def build_timeline(project: Project, detected: np.ndarray, duration: float, regi
     fill: PatternFill | None = None
     for i, (spec, sec) in enumerate(zip(kept_specs, sections)):
         if varieties[i].layouts and fill is None:
-            fill = PatternFill(project, registry)  # loads patterns and probes clips once
+            fill = PatternFill(project, registry, catalog)  # loads patterns and probes clips once
         drafts += _plan_section(i, spec, sec, project, varieties[i], section_rng(project, keys[i], "cuts"), fill)
     _apply_patterns(drafts, kept_specs, registry)
 
@@ -609,12 +614,12 @@ def build_timeline(project: Project, detected: np.ndarray, duration: float, regi
         shots.append(TimelineShot(d.start, d.end, d.section, d.layout, [], name, dur, d.label, d.spec_index,
                                   list(d.effects), d.pattern))
 
-    follows = _fill_slots(project, drafts, shots, sections, registry, footage, varieties, keys)
+    follows = _fill_slots(project, drafts, shots, sections, registry, footage, varieties, keys, catalog)
     tl = Timeline(duration, sections, shots)
     from .clipsync import sync_timeline
-    sync_timeline(project, tl)
+    sync_timeline(project, tl, catalog=catalog)
     from .effects import apply_time_effects
-    apply_time_effects(project, tl, registry)  # after sync: a speed ramp sets its own in-point
+    apply_time_effects(project, tl, registry, catalog)  # after sync: a speed ramp sets its own in-point
     _resolve_follows(tl, follows)  # last: a slot continuing a ramped one picks up where the ramp ends
     return tl
 
@@ -641,13 +646,14 @@ def _resolve_follows(tl: Timeline, follows: list[tuple[int, int, SlotSpec]]) -> 
 
 def _fill_slots(project: Project, drafts: Sequence[_Draft], shots: list[TimelineShot],
                 sections: list[TimelineSection], registry: Registry, footage: bool,
-                varieties: Sequence[VarietySettings], keys: Sequence[str]) -> list[tuple[int, int, SlotSpec]]:
+                varieties: Sequence[VarietySettings], keys: Sequence[str],
+                catalog: FootageCatalog) -> list[tuple[int, int, SlotSpec]]:
     """Give every slot either explicit content, sequencer-picked footage, or a placeholder.
 
     Returns the slots that follow a slot of the previous shot, as (shot index, slot index, spec); they
     are filled in by _resolve_follows once the slots they follow are final.
     """
-    clips = source_clips(project) if footage else []
+    clips = source_clips(project, catalog) if footage else []
     needs: list[tuple[int, int]] = []  # (shot index, slot index) to fill from the sequencer
     follows: list[tuple[int, int, SlotSpec]] = []
     for k, (d, shot) in enumerate(zip(drafts, shots)):
@@ -668,7 +674,7 @@ def _fill_slots(project: Project, drafts: Sequence[_Draft], shots: list[Timeline
                 continue
             label = spec.label or (d.label if len(names) == 1 else f"{d.label} · {slot_name}")
             path = project.resolve(spec.clip) if spec.clip else None
-            if path is not None and not path.exists():
+            if path is not None and not catalog.exists(path):
                 if footage:
                     raise FileNotFoundError(f"Clip not found: {spec.clip}")
                 label, path = spec.label or Path(spec.clip).name, None
@@ -712,7 +718,7 @@ def _fill_slots(project: Project, drafts: Sequence[_Draft], shots: list[Timeline
             groups.setdefault((sec if getattr(sequencer_for(sec), "per_section", False) else -1, shape),
                               []).append((k, j))
         for (sec, shape), group in groups.items():
-            pool = [c for c in clips if clip_shape_of(c.path) == shape] or clips
+            pool = [c for c in clips if catalog.facts(c.path).shape == shape] or clips
             sequencer = sequencer_for(sec) if sec >= 0 else fallback
             if sec >= 0:  # planned on its own: edits elsewhere never re-roll this section's footage
                 rng = section_rng(project, keys[sec], f"clips:{shape}")
@@ -726,13 +732,11 @@ def _fill_slots(project: Project, drafts: Sequence[_Draft], shots: list[Timeline
     return follows
 
 
-def clip_shape(w: float, h: float) -> str:
-    ratio = w / h
-    return "square" if 0.95 <= ratio <= 1.05 else ("vertical" if ratio < 1 else "horizontal")
+clip_shape = shape_of_size  # older name, kept for plugins and scripts
 
 
-def clip_shape_of(path: Path) -> str:
-    return probe(path).orientation or "horizontal"
+def clip_shape_of(path: Path, catalog: FootageCatalog | None = None) -> str:
+    return (catalog or default_catalog()).facts(path).shape
 
 
 def _slot_text(s: Slot) -> str:
