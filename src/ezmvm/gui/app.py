@@ -860,21 +860,19 @@ class MainWindow(QMainWindow):
             self.setWindowModified(state != self._saved_state)
 
     def analyse(self) -> None:
-        from ezmvm.render import detect_beats
+        from ezmvm.song import analyse_song
         p = self.project_from_widgets()
         try:
             QApplication.setOverrideCursor(Qt.WaitCursor)
-            beats, duration = detect_beats(p, self.registry)
+            song = analyse_song(p, self.registry)
         except Exception as exc:
             QMessageBox.warning(self, "Beat detection failed", str(exc))
             return
         finally:
             QApplication.restoreOverrideCursor()
-        if len(beats) > 1:
-            import numpy as np
-            bpm = 60 / float(np.median(np.diff(beats)))
-            cuts = max(1, len(beats) // p.beats.every)
-            self.bpm_label.setText(f"~{bpm:.1f} BPM, {len(beats)} beats, about {cuts} cuts")
+        if song.bpm is not None:
+            cuts = max(1, len(song.beats) // p.beats.every)
+            self.bpm_label.setText(f"~{song.bpm:.1f} BPM, {len(song.beats)} beats, about {cuts} cuts")
         else:
             self.bpm_label.setText("No clear beat found. Try the 'fixed' detector.")
 

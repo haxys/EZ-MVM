@@ -397,6 +397,7 @@ song ──> beat detector ──> sections + beat grids ──> shots (explicit
 | `ezmvm/effects.py` | Shot effects: resolves them on the timeline, turns time maps into filters |
 | `ezmvm/clipsync.py` | Visual beats: lines clips' marked beats up with the music (in-point and speed) |
 | `ezmvm/edit.py` | Editing operations on the choreography (sections, pinning, tap tempo, undo), Qt-free |
+| `ezmvm/song/` | Song analysis (beats, tempo, loudness envelope) shared by the renderer, CLI and GUI |
 | `ezmvm/render.py` | Render pipeline; reports progress through one callback |
 | `ezmvm/cli.py`, `ezmvm/gui/` | Thin front ends over the same core (`gui/timeline_editor.py` is the Timeline tab) |
 

@@ -62,14 +62,14 @@ def cmd_timeline(args) -> int:
 
 
 def cmd_beats(args) -> int:
-    from .render import detect_beats
+    from .song import analyse_song
 
     project = Project(audio=AudioSettings(path=str(Path(args.audio).resolve())))
     project.beats.detector = args.detector
-    beats, duration = detect_beats(project)
-    if len(beats) > 1:
-        import numpy as np
-        print(f"{len(beats)} beats in {duration:.1f}s, ~{60 / np.median(np.diff(beats)):.1f} BPM")
+    song = analyse_song(project)
+    beats, duration = song.beats, song.duration
+    if song.bpm is not None:
+        print(f"{len(beats)} beats in {duration:.1f}s, ~{song.bpm:.1f} BPM")
     else:
         print(f"{len(beats)} beats found in {duration:.1f}s")
     if args.list:
