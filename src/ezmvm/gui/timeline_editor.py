@@ -31,6 +31,7 @@ from ezmvm.app import VARIETY_LABELS, WILD_CARD_LABEL
 from ezmvm.choreography import Project, SectionVariety
 from ezmvm.grid import SUBDIVISION_NAMES, SUBDIVISIONS, TIME_SIGNATURES, format_beats, parse_meter, tidy
 from ezmvm.gui.effects_editor import EffectsEditor
+from ezmvm.gui.widgets import VIDEO_FILTER, FilePicker
 from ezmvm.media import ProbeCatalog, cache_dir, file_key, probe, thumbnail
 from ezmvm.plugins import Registry
 from ezmvm.render import clip_sounds, preview_mix
@@ -62,6 +63,7 @@ class TimelineCanvas(QWidget):
     boundary_dragged = Signal(int, float, bool)  # timeline section index, time, finished
     context_requested = Signal(str, float, object)  # lane, time, global QPoint
     clips_dropped = Signal(int, int, list)  # shot index, slot index, file paths
+    wheeled = Signal(object)  # the QWheelEvent: the editor zooms or scrolls the view
 
     def __init__(self, registry: Registry) -> None:
         super().__init__()
@@ -390,6 +392,9 @@ class TimelineCanvas(QWidget):
         if self.tl and self.lane_at(e.position().y()) == "sections":
             self.context_requested.emit("rename", self.t(e.position().x()), None)
 
+    def wheelEvent(self, e) -> None:
+        self.wheeled.emit(e)
+
 
 class Inspector(QStackedWidget):
     """Property panel for the selected section or shot. Emits edits as functions on the project."""
@@ -648,7 +653,6 @@ class Inspector(QStackedWidget):
         self.changed.emit(apply, False)
 
     def show_shot(self, project: Project, tl: Timeline, index: int) -> None:
-        from ezmvm.gui.app import FilePicker, VIDEO_FILTER  # local import avoids a cycle
         shot = tl.shots[index]
         self._shot = index
         refocus = self._focused_slot_field()
@@ -934,12 +938,13 @@ class TimelineEditor(QWidget):
         self.tl: Timeline | None = None
         self._taps: list[float] = []
         self._tap_section: int | None = None
+        self._dragging = False  # a section boundary drag is in progress (one undo step for all of it)
 
         self.canvas = TimelineCanvas(registry)
-        self.scroll = QScrollArea()
-        self.scroll.setWidget(self.canvas)
-        self.scroll.setWidgetResizable(False)
-        self.scroll.setFixedHeight(HEIGHT + 24)
+        self.scroll_area = QScrollArea()
+        self.scroll_area.setWidget(self.canvas)
+        self.scroll_area.setWidgetResizable(False)
+        self.scroll_area.setFixedHeight(HEIGHT + 24)
         self.inspector = Inspector(registry)
 
         bar = QHBoxLayout()
@@ -968,7 +973,7 @@ class TimelineEditor(QWidget):
         top = QWidget()
         tl_lay = QVBoxLayout(top)
         tl_lay.setContentsMargins(0, 0, 0, 0)
-        tl_lay.addWidget(self.scroll)
+        tl_lay.addWidget(self.scroll_area)
         legend = QLabel("Dashed shots are generated from the section's rules; solid ones are pinned. "
                         "Orange ticks are cuts, diamonds are transitions. Ctrl+wheel zooms.")
         legend.setWordWrap(True)
@@ -1037,7 +1042,7 @@ class TimelineEditor(QWidget):
             sc = QShortcut(QKeySequence(key), self)
             sc.setContext(Qt.WidgetWithChildrenShortcut)
             sc.activated.connect(fn)
-        self.canvas.wheelEvent = self._wheel
+        self.canvas.wheeled.connect(self._wheel)
 
         self.player = None
         if QMediaPlayer is not None:
@@ -1076,8 +1081,8 @@ class TimelineEditor(QWidget):
             try:
                 self.analysis = analyse_song(p, self.registry)
                 duration = self.analysis.duration
-                if self.canvas.pps == 40.0 and self.scroll.viewport().width() > 100:
-                    self.canvas.pps = max(4.0, (self.scroll.viewport().width() - 60) / duration)
+                if self.canvas.pps == 40.0 and self.scroll_area.viewport().width() > 100:
+                    self.canvas.pps = max(4.0, (self.scroll_area.viewport().width() - 60) / duration)
             except Exception as exc:
                 self.analysis, self.tl = None, None
                 self.canvas.message = f"Could not analyse the song: {exc}"
@@ -1182,7 +1187,7 @@ class TimelineEditor(QWidget):
     def _drag_boundary(self, i: int, t: float, finished: bool) -> None:
         spec_i = self.tl.sections[i].spec_index
         project = self.base()
-        if not getattr(self, "_dragging", False):
+        if not self._dragging:
             self.history.record(project)
             self._dragging = True
         from PySide6.QtWidgets import QApplication
@@ -1323,10 +1328,10 @@ class TimelineEditor(QWidget):
         if e.modifiers() & Qt.ControlModifier:
             t = self.canvas.t(e.position().x())
             self.canvas.set_zoom(self.canvas.pps * (1.25 if e.angleDelta().y() > 0 else 0.8))
-            self.scroll.horizontalScrollBar().setValue(int(self.canvas.x(t) - e.position().x()
-                                                           + self.scroll.horizontalScrollBar().value()))
+            self.scroll_area.horizontalScrollBar().setValue(int(self.canvas.x(t) - e.position().x()
+                                                           + self.scroll_area.horizontalScrollBar().value()))
         else:
-            bar = self.scroll.horizontalScrollBar()
+            bar = self.scroll_area.horizontalScrollBar()
             bar.setValue(bar.value() - e.angleDelta().y())
 
     # ------------------------------------------------------------ clips
@@ -1384,7 +1389,6 @@ class TimelineEditor(QWidget):
 
     def _browse_clips(self) -> None:
         from PySide6.QtWidgets import QFileDialog
-        from ezmvm.gui.app import VIDEO_FILTER
         paths, _ = QFileDialog.getOpenFileNames(self, "Add clips", str(self.base().base_dir), VIDEO_FILTER)
         if paths:
             self.add_clips_cb(paths)
@@ -1504,8 +1508,8 @@ class TimelineEditor(QWidget):
         self.canvas.playhead = max(0.0, t)
         self.canvas.update()
         x = self.canvas.x(self.canvas.playhead)
-        bar = self.scroll.horizontalScrollBar()
-        view = self.scroll.viewport().width()
+        bar = self.scroll_area.horizontalScrollBar()
+        view = self.scroll_area.viewport().width()
         if not bar.value() + 40 < x < bar.value() + view - 40:
             bar.setValue(int(x - 80))
 
