@@ -4,6 +4,7 @@ import subprocess
 
 import numpy as np
 
+from ezmvm.media import ProbeCatalog
 from ezmvm.config import Project, SectionSpec, ShotSpec, SlotSpec
 from ezmvm.framing import Placement, carry, changed_regions, cover, plan_placements
 from ezmvm.media import ffmpeg_exe
@@ -94,7 +95,7 @@ def test_continuing_across_a_layout_change_picks_panel_drop(media):
         ShotSpec(beats=2, layout="wide_left", slots=[SlotSpec(follow="main"), SlotSpec(clip="tall.mp4")]),
         ShotSpec(beats=2, layout="single", slots=[SlotSpec(clip="b.mp4")]),
     ])]
-    tl = build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG)
+    tl = build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG, catalog=ProbeCatalog())
     assert tl.shots[0].transition == "panel_drop"
     assert tl.shots[1].transition == "split_open"  # no continuation: the usual layout move
 

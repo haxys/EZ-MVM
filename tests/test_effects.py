@@ -5,6 +5,7 @@ import subprocess
 import numpy as np
 import pytest
 
+from ezmvm.media import ProbeCatalog
 from ezmvm.storage import project_from_dict, project_to_dict
 from ezmvm.config import Clip, EffectSpec, Project, SectionSpec, ShotSpec, SlotSpec
 from ezmvm.effects import atempo_chain, make, setpts_expr
@@ -38,7 +39,7 @@ def _project(media, shots, section_effects=None, **clip_kw):
 
 
 def _timeline(p):
-    return build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG)
+    return build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG, catalog=ProbeCatalog())
 
 
 def _luma(path, t):

@@ -31,7 +31,7 @@ from ezmvm.app import VARIETY_LABELS, WILD_CARD_LABEL
 from ezmvm.choreography import Project, SectionVariety
 from ezmvm.grid import SUBDIVISION_NAMES, SUBDIVISIONS, TIME_SIGNATURES, format_beats, parse_meter, tidy
 from ezmvm.gui.effects_editor import EffectsEditor
-from ezmvm.media import cache_dir, file_key, probe, thumbnail
+from ezmvm.media import ProbeCatalog, cache_dir, file_key, probe, thumbnail
 from ezmvm.plugins import Registry
 from ezmvm.render import clip_sounds, preview_mix
 from ezmvm.song import SongAnalysis, analyse_song, song_key
@@ -1115,7 +1115,7 @@ class TimelineEditor(QWidget):
         self.canvas.subdivision = current.beats.subdivision
         try:
             self.tl = build_timeline(current, self.analysis.beats, self.analysis.duration,
-                                     self.registry, footage=current.animatic.use_clips)
+                                     self.registry, footage=current.animatic.use_clips, catalog=ProbeCatalog())
         except Exception as exc:
             self.status.setText(f"⚠ {exc}")
             return
@@ -1412,7 +1412,7 @@ class TimelineEditor(QWidget):
             return
         try:
             footage_tl = build_timeline(current, self.analysis.beats, self.analysis.duration, self.registry,
-                                        footage=True)
+                                        footage=True, catalog=ProbeCatalog())
         except Exception as exc:
             self.status.setText(f"⚠ {exc}")
             return
@@ -1447,7 +1447,7 @@ class TimelineEditor(QWidget):
         try:
             tl = self.tl
             if not p.animatic.use_clips:  # generated slots only get footage (and its sound) when resolved with it
-                tl = build_timeline(p, self.analysis.beats, self.analysis.duration, self.registry, footage=True)
+                tl = build_timeline(p, self.analysis.beats, self.analysis.duration, self.registry, footage=True, catalog=ProbeCatalog())
             sounds = clip_sounds(tl)
             if not sounds:
                 return song, max(0.0, p.audio.start)

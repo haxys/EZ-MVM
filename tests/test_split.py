@@ -5,6 +5,7 @@ import subprocess
 import numpy as np
 import pytest
 
+from ezmvm.media import ProbeCatalog
 from ezmvm.storage import project_from_dict, project_to_dict
 from ezmvm.config import Project, SectionSpec, ShotSpec, SlotSpec
 from ezmvm.media import ffmpeg_exe, probe
@@ -104,7 +105,7 @@ def test_followed_slots_carry_on_where_they_left_off(media):
     p = _follow_project(media)
     q = project_from_dict(project_to_dict(p), base_dir=media)
     assert q.sections[0].shots[1].slots[0].follow == "left"
-    tl = build_timeline(q, np.arange(0, 8, 0.5), 8.0, REG)
+    tl = build_timeline(q, np.arange(0, 8, 0.5), 8.0, REG, catalog=ProbeCatalog())
     s0, s1, s2 = tl.shots[:3]
     assert s0.transition == "squeeze_in" and s1.layout == "triptych"
     left, centre, right = s1.slots
@@ -119,7 +120,7 @@ def test_followed_slots_carry_on_where_they_left_off(media):
 
 
 def test_followed_sound_plays_on_instead_of_crossfading_with_itself(media):
-    tl = build_timeline(_follow_project(media), np.arange(0, 8, 0.5), 8.0, REG)
+    tl = build_timeline(_follow_project(media), np.arange(0, 8, 0.5), 8.0, REG, catalog=ProbeCatalog())
     sounds = clip_sounds(tl)  # a.mp4 has no sound; talk.mp4 plays through shots 1-2, then at 50% in shot 3
     assert len(sounds) == 2
     first, second = sounds
@@ -128,7 +129,7 @@ def test_followed_sound_plays_on_instead_of_crossfading_with_itself(media):
 
 
 def test_animatic_follow_keeps_the_placeholder(media):
-    tl = build_timeline(_follow_project(media), np.arange(0, 8, 0.5), 8.0, REG, footage=False)
+    tl = build_timeline(_follow_project(media), np.arange(0, 8, 0.5), 8.0, REG, footage=False, catalog=ProbeCatalog())
     a, b = tl.shots[0].slots[1], tl.shots[1].slots[2]
     assert b.clip.name == "talk.mp4" and b.color == a.color
 
@@ -137,10 +138,10 @@ def test_follow_errors_name_the_problem(media):
     p = _follow_project(media)
     p.sections[0].shots[1].slots[0].follow = "center"
     with pytest.raises(ValueError, match="slots left, right"):
-        build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG)
+        build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG, catalog=ProbeCatalog())
     p.sections[0].shots[0].slots[0].follow = "left"
     with pytest.raises(ValueError, match="first shot"):
-        build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG)
+        build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG, catalog=ProbeCatalog())
 
 
 def test_split_layouts_render(media, tmp_path):
@@ -244,7 +245,7 @@ def test_wide_layouts_get_matching_footage(media, tmp_path):
     p.beats.min_shot = 0.25
     p.sections = [SectionSpec("A", 0.0, bpm=120, first_beat=0.0, shots=[
         ShotSpec(beats=4, layout="wide_left"), ShotSpec(beats=4, layout="wide_right")])]
-    tl = build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG)
+    tl = build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG, catalog=ProbeCatalog())
     left, right = tl.shots[0], tl.shots[1]
     assert [s.clip.name for s in left.slots] == ["a.mp4", "tall.mp4"]   # wide panel, narrow panel
     assert [s.clip.name for s in right.slots] == ["tall.mp4", "a.mp4"]

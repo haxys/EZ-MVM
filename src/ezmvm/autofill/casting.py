@@ -13,13 +13,11 @@ from ..footage import FootageCatalog, shape_of_size
 from ..plugins import Registry, SourceClip
 from ..timeline.colors import shade
 from ..timeline.model import Slot, TimelineSection, TimelineShot
-from ..wiring import default_catalog
 from .draft import ShotDraft
 from .seeding import section_rng
 
 
-def source_clips(project: Project, catalog: FootageCatalog | None = None) -> list[SourceClip]:
-    catalog = catalog or default_catalog()
+def source_clips(project: Project, catalog: FootageCatalog) -> list[SourceClip]:
     out = []
     for c in project.clips:
         path = project.resolve(c.path)
@@ -125,5 +123,5 @@ def cast_slots(project: Project, drafts: Sequence[ShotDraft], shots: list[Timeli
     return follows
 
 
-def clip_shape_of(path: Path, catalog: FootageCatalog | None = None) -> str:
-    return (catalog or default_catalog()).facts(path).shape
+def clip_shape_of(path: Path, catalog: FootageCatalog) -> str:
+    return catalog.facts(path).shape

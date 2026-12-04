@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from ezmvm.media import ProbeCatalog
 from ezmvm.storage import load_project, save_project
 from ezmvm.config import Project, SectionSpec, SectionVariety, VarietySettings, effective_variety
 from ezmvm.plugins import default_registry
@@ -12,7 +13,7 @@ BEATS = np.arange(0.0, 32.0, 0.5)  # 120 BPM, 64 beats = 16 bars of 4/4
 
 
 def cuts(p, duration=32.0):
-    return [round(s.start, 3) for s in build_timeline(p, BEATS, duration, REG, footage=False).shots][1:]
+    return [round(s.start, 3) for s in build_timeline(p, BEATS, duration, REG, footage=False, catalog=ProbeCatalog()).shots][1:]
 
 
 def project(**variety):
@@ -87,7 +88,7 @@ def test_section_overrides_and_section_wild():
 def test_variety_transitions_pick_from_the_pool_only():
     p = project(transitions=True)
     p.transitions.pool = ["fade", "slideleft"]
-    names = {s.transition for s in build_timeline(p, BEATS, 32.0, REG, footage=False).shots[:-1]}
+    names = {s.transition for s in build_timeline(p, BEATS, 32.0, REG, footage=False, catalog=ProbeCatalog()).shots[:-1]}
     assert names == {"fade", "slideleft"}
 
 

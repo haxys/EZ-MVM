@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from ezmvm.media import ProbeCatalog
 from ezmvm.storage import load_project, project_to_dict, save_project
 from ezmvm.clip_analysis import analyse_clip
 from ezmvm.clipsync import align, merge_beats
@@ -72,25 +73,25 @@ def _project(media, sync=None):
 
 
 def test_timeline_syncs_marked_clips(media):
-    tl = build_timeline(_project(media), np.array([]), 8.0, REG, footage=True)
+    tl = build_timeline(_project(media), np.array([]), 8.0, REG, footage=True, catalog=ProbeCatalog())
     slot = tl.shots[0].slots[0]
     assert slot.beat_hits == 1
     out_time = tl.shots[0].start + (1.3 - slot.start) / slot.rate
     assert min(abs(out_time - b) for b in tl.beats) < 0.06
 
-    off = build_timeline(_project(media, sync=False), np.array([]), 8.0, REG, footage=True)
+    off = build_timeline(_project(media, sync=False), np.array([]), 8.0, REG, footage=True, catalog=ProbeCatalog())
     assert off.shots[0].slots[0].start == 0.0 and off.shots[0].slots[0].beat_hits == 0
 
     p = _project(media)
     p.clip_sync.enabled = False
-    assert build_timeline(p, np.array([]), 8.0, REG, footage=True).shots[0].slots[0].start == 0.0
+    assert build_timeline(p, np.array([]), 8.0, REG, footage=True, catalog=ProbeCatalog()).shots[0].slots[0].start == 0.0
 
 
 def test_generated_slots_are_synced_too(media):
     p = Project(base_dir=media, clips=[Clip("a.mp4", beats=[0.7, 2.2, 3.7])])
     p.beats.min_shot = 0.25
     p.sections = [SectionSpec("Verse", 0.0, bpm=120, first_beat=0.0, every=4)]
-    tl = build_timeline(p, np.array([]), 6.0, REG, footage=True)
+    tl = build_timeline(p, np.array([]), 6.0, REG, footage=True, catalog=ProbeCatalog())
     assert all(s.slots[0].beat_hits >= 1 for s in tl.shots[:-1])
 
 
@@ -158,7 +159,7 @@ def test_timeline_lands_single_beats_on_bar_starts(media):
     p.transitions.pool = ["cut"]
     p.sections = [SectionSpec("Verse", 0.0, bpm=120, first_beat=0.0, shots=[
         ShotSpec(beats=8, slots=[SlotSpec(clip="a.mp4", start=0.0)])])]  # one 4 s shot = two bars
-    tl = build_timeline(p, np.array([]), 8.0, REG, footage=True)
+    tl = build_timeline(p, np.array([]), 8.0, REG, footage=True, catalog=ProbeCatalog())
     slot = tl.shots[0].slots[0]
     landed = tl.shots[0].start + (2.3 - slot.start)
     assert slot.rate == 1.0 and min(abs(landed - b) for b in (0.0, 2.0)) < 1e-6

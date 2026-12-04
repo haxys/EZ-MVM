@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from ezmvm.media import ProbeCatalog
 from ezmvm.storage import project_from_dict, project_to_dict
 from ezmvm.config import Clip, Project, SectionSpec, ShotSpec, SlotSpec
 from ezmvm.media import decode_audio, probe
@@ -27,7 +28,7 @@ def _project(media, slots_per_shot, transition="fade", duck=1.0):
 
 
 def _timeline(p):
-    return build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG)
+    return build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG, catalog=ProbeCatalog())
 
 
 def _tone(samples, t0, t1, freq=1000.0):

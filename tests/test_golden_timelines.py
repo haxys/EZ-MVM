@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from ezmvm.media import ProbeCatalog
 from ezmvm.storage import load_project
 from ezmvm.config import Project
 from ezmvm.plugins import default_registry
@@ -34,7 +35,7 @@ def _no_user_patterns(monkeypatch, tmp_path):
 @pytest.mark.parametrize("path", TIMELINE_PROJECTS, ids=lambda p: p.stem)
 @pytest.mark.parametrize("footage", [True, False], ids=["footage", "animatic"])
 def test_timeline_matches_golden(path, footage, media, golden):
-    tl = build_timeline(load(path, media), BEATS, DURATION, default_registry(), footage=footage)
+    tl = build_timeline(load(path, media), BEATS, DURATION, default_registry(), footage=footage, catalog=ProbeCatalog())
     name = f"{path.stem}.{'footage' if footage else 'animatic'}"
     golden("timelines", f"{name}.txt", describe(tl).replace(str(media), "<media>") + "\n")
     golden("timelines", f"{name}.json", timeline_json(tl))

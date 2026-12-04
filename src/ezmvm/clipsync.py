@@ -18,7 +18,6 @@ import numpy as np
 
 from .choreography import ClipSyncSettings, Project
 from .footage import FootageCatalog
-from .wiring import default_catalog
 
 
 @dataclass(frozen=True)
@@ -138,10 +137,10 @@ def clip_beats(project: Project) -> dict[str, tuple[list[float], float, float | 
 
 
 def sync_timeline(project: Project, tl, settings: ClipSyncSettings | None = None,
-                  catalog: FootageCatalog | None = None) -> int:
+                  *, catalog: FootageCatalog) -> int:
     """Move in-points (and speeds) of every slot whose clip has visual beats. Returns slots changed.
 
-    `catalog` gives an untrimmed clip's length (default: probe the file)."""
+    `catalog` gives an untrimmed clip's length."""
     settings = settings or project.clip_sync
     if not settings.enabled:
         return 0
@@ -167,7 +166,7 @@ def sync_timeline(project: Project, tl, settings: ClipSyncSettings | None = None
             beats, lo, hi = entry
             if hi is None:
                 try:
-                    hi = (catalog or default_catalog()).facts(slot.clip).duration
+                    hi = catalog.facts(slot.clip).duration
                 except Exception:
                     hi = None
             hi = hi if hi is not None else max(beats) + shot.length

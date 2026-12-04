@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from ezmvm.media import ProbeCatalog
 from ezmvm import edit
 from ezmvm.config import Project, SectionSpec
 from ezmvm.plugins import default_registry
@@ -11,7 +12,7 @@ DUR = 16.0
 
 
 def resolve(p):
-    return build_timeline(p, np.array([]), DUR, REG, footage=False)
+    return build_timeline(p, np.array([]), DUR, REG, footage=False, catalog=ProbeCatalog())
 
 
 @pytest.fixture

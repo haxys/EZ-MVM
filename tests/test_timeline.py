@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from ezmvm.media import ProbeCatalog
 from ezmvm.config import Clip, Project, SectionSpec, ShotSpec, SlotSpec
 from ezmvm.plugins import default_registry
 from ezmvm.timeline import build_timeline, choose_cuts, section_grid
@@ -18,7 +19,7 @@ def test_auto_mode_transitions_cover_overlap(media):
     p = Project(base_dir=media, clips=[Clip("a.mp4"), Clip("b.mp4")])
     p.transitions.pool = ["fade", "cut"]
     p.transitions.duration = 0.4
-    tl = build_timeline(p, np.arange(0.5, 8, 0.5), 8.0, REG)
+    tl = build_timeline(p, np.arange(0.5, 8, 0.5), 8.0, REG, catalog=ProbeCatalog())
     assert tl.shots[0].start == 0 and tl.shots[-1].end == 8.0
     for s in tl.shots[:-1]:
         assert s.transition_duration == (0.0 if s.transition == "cut" else 0.4)
@@ -43,7 +44,7 @@ def test_sections_explicit_shots_then_generated(tmp_path):
         ]),
         SectionSpec("Chorus", 8.0, bpm=240, first_beat=8.0, every=2, layout="triptych_mirror"),
     ]
-    tl = build_timeline(p, np.array([]), 12.0, REG, footage=False)
+    tl = build_timeline(p, np.array([]), 12.0, REG, footage=False, catalog=ProbeCatalog())
     verse = [s for s in tl.shots if s.section == 0]
     chorus = [s for s in tl.shots if s.section == 1]
     assert [(s.start, s.end) for s in verse[:2]] == [(0.0, 2.0), (2.0, 3.0)]
@@ -58,7 +59,7 @@ def test_sections_explicit_shots_then_generated(tmp_path):
 def test_unknown_layout_fails_early(tmp_path):
     p = Project(base_dir=tmp_path, sections=[SectionSpec("A", 0.0, bpm=120, layout="hexagon")])
     with pytest.raises(LookupError, match="hexagon"):
-        build_timeline(p, np.array([]), 4.0, REG, footage=False)
+        build_timeline(p, np.array([]), 4.0, REG, footage=False, catalog=ProbeCatalog())
 
 
 def test_layout_changes_get_layout_transitions(tmp_path):
@@ -71,7 +72,7 @@ def test_layout_changes_get_layout_transitions(tmp_path):
             ShotSpec(beats=4, layout="single"), ShotSpec(beats=4, layout="triptych"),
             ShotSpec(beats=4, layout="triptych"), ShotSpec(beats=4, layout="single"),
             ShotSpec(beats=4, layout="split")])]
-        return build_timeline(p, np.array([]), 10.0, REG, footage=False)
+        return build_timeline(p, np.array([]), 10.0, REG, footage=False, catalog=ProbeCatalog())
 
     names = [s.transition for s in project().shots[:-1]]
     assert names == ["columns_in", "fade", "center_expand", "split_close"]
