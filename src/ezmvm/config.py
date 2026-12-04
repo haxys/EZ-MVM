@@ -60,6 +60,31 @@ class TransitionSettings:
 
 
 @dataclass
+class PatternStep:
+    """One shot of a pattern: how long it lasts, its layout, and which clip role plays in each slot.
+
+    `roles` names a clip per slot, in the layout's slot order. A role that was on screen in the step
+    before carries over (the same clip keeps playing, even if it moves to another panel); a new role is a
+    new clip. Leave roles out (or use "") for new clips everywhere.
+    """
+
+    layout: str
+    bars: float = 1.0                       # in bars of the section's time signature; 0.5 = half a bar
+    roles: list[str] = field(default_factory=list)
+    transition: str | None = None           # into the next step (default: chosen as for any shot)
+
+
+@dataclass
+class Pattern:
+    """A reusable little edit, 1-4 bars long, that auto-fill can drop into a gap (see ezmvm/patterns.py)."""
+
+    name: str
+    steps: list[PatternStep]
+    description: str = ""
+    weight: float = 1.0                     # how often auto-fill picks it, relative to other patterns
+
+
+@dataclass
 class VarietySettings:
     """Ways auto-fill can vary what it generates. Clips you place and shots you pin never change.
 
@@ -76,10 +101,12 @@ class VarietySettings:
     syncopation: bool = False   # now and then cut half a beat early, or play a 3+3+2 rhythm across a bar
     swing: bool = False         # push cuts on the off-beat later, like swung eighths
     swing_amount: float = 0.62  # where a swung off-beat cut lands in its beat (0.5 straight, 0.67 triplet)
+    layouts: bool = False       # fill gaps with patterns: layouts and carried-over clips, not one layout
+    patterns: list[str] | None = None  # patterns auto-fill may use (default: all of them)
 
 
 # What Wild Card turns on. Not swing: that is the song's (or section's) feel, not a creative variation.
-VARIETY_TOGGLES = ("clips", "transitions", "lengths", "syncopation")
+VARIETY_TOGGLES = ("clips", "transitions", "lengths", "syncopation", "layouts")
 
 # (setting, checkbox text, tooltip) for each [variety] toggle; for the GUI's Settings tab and section panel.
 VARIETY_LABELS = (
@@ -90,6 +117,8 @@ VARIETY_LABELS = (
                                       "line still cuts; Shortest shot still applies."),
     ("syncopation", "Syncopation", "Now and then cut half a beat before the bar line, or play a 3+3+2 rhythm "
                                    "across a bar. Phrase lines (every 4th) stay on the beat."),
+    ("layouts", "Varied layouts", "Fill gaps with patterns: changing layouts, clips that carry over between "
+                                  "shots (a vertical clip holding the centre while others drop in at the sides)."),
     ("swing", "Swing", "Off-beat cuts land late, like swung eighths. Needs off-beat cuts (Syncopation) to show."),
 )
 
@@ -105,6 +134,8 @@ class SectionVariety:
     syncopation: bool | None = None
     swing: bool | None = None
     swing_amount: float | None = None
+    layouts: bool | None = None
+    patterns: list[str] | None = None
 
 
 @dataclass
@@ -288,6 +319,7 @@ class Project:
     transitions: TransitionSettings = field(default_factory=TransitionSettings)
     sequencer: SequencerSettings = field(default_factory=SequencerSettings)
     variety: VarietySettings = field(default_factory=VarietySettings)
+    patterns: list[Pattern] = field(default_factory=list)  # this project's own (and copied-in) patterns
     intro: IntroSettings | None = None
     overlays: list[OverlaySpec] = field(default_factory=list)
     credits: CreditsSettings | None = None
@@ -335,6 +367,11 @@ class Project:
             return build(SectionSpec, {**raw, "shots": shots, "effects": build_effects(raw.pop("effects", None)),
                                        "variety": variety})
 
+        def build_pattern(raw):
+            raw = dict(raw)
+            steps = [build(PatternStep, st) for st in raw.pop("steps", [])]
+            return build(Pattern, {**raw, "steps": steps})
+
         data = dict(data)
         sync_raw = dict(data.get("clip_sync", {}))
         if "beats_per_bar" in sync_raw:  # older files: bar length lived here; it is now beats.time_signature
@@ -348,7 +385,7 @@ class Project:
         for raw in data.get("overlays", []):
             raw = dict(raw)
             overlays.append(OverlaySpec(type=raw.pop("type"), options=raw))
-        unknown = set(data) - {"audio", "clips", "output", "beats", "transitions", "sequencer", "variety", "intro",
+        unknown = set(data) - {"audio", "clips", "output", "beats", "transitions", "sequencer", "variety", "patterns", "intro",
                                "overlays", "credits", "sections", "animatic", "clip_sync"}
         if unknown:
             raise ValueError(f"Unknown section(s): {', '.join(sorted(unknown))}")
@@ -360,6 +397,7 @@ class Project:
             transitions=build(TransitionSettings, data.get("transitions", {})),
             sequencer=build(SequencerSettings, data.get("sequencer", {})),
             variety=build(VarietySettings, data.get("variety", {})),
+            patterns=[build_pattern(pt) for pt in data.get("patterns", [])],
             intro=build(IntroSettings, data["intro"]) if data.get("intro") else None,
             overlays=overlays,
             credits=build(CreditsSettings, data["credits"]) if data.get("credits") else None,
@@ -403,6 +441,8 @@ class Project:
             "sequencer": clean(self.sequencer),
             "variety": clean(self.variety),
         }
+        if self.patterns:
+            out["patterns"] = [clean(pt) for pt in self.patterns]
         if self.intro:
             out["intro"] = clean(self.intro)
         if self.credits:
@@ -535,6 +575,7 @@ clips = true         # spread shots across source videos
 transitions = false  # random transitions from the pool instead of cycling
 lengths = false      # mix shot lengths inside each phrase (2+1+1, 4, 2+2...)
 syncopation = false  # occasional cuts half a beat early; 3+3+2 rhythms
+layouts = false      # fill gaps with patterns (layouts + carried-over clips); `ezmvm patterns` lists them
 swing = false        # swung off-beat cuts (swing_amount = 0.62)
 wild = false         # Wild Card: everything above but swing on, whatever it says
 

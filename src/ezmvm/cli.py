@@ -177,6 +177,25 @@ def cmd_plugins(args) -> int:
     return 0
 
 
+def cmd_patterns(args) -> int:
+    from . import patterns as pt
+    from .config import Project
+
+    if args.where:
+        print(pt.library_path())
+        return 0
+    project = Project.load(args.project) if args.project else Project()
+    reg = default_registry()
+    for name, a in pt.available(project).items():
+        steps = " > ".join(f"{st.layout} {st.bars:g}" for st in a.pattern.steps)
+        print(f"{name:<32} [{a.source}] x{a.pattern.weight:g}  {steps}")
+        if a.pattern.description:
+            print(f"{'':<34}{a.pattern.description}")
+        for problem in pt.check(a.pattern, reg):
+            print(f"  warning: {problem}", file=sys.stderr)
+    return 0
+
+
 def cmd_init(args) -> int:
     path = Path(args.project)
     if path.exists() and not args.force:
@@ -284,6 +303,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_init)
 
     sub.add_parser("plugins", help="list installed plugins").set_defaults(func=cmd_plugins)
+    p = sub.add_parser("patterns", help="list the patterns auto-fill can use ([variety] layouts)")
+    p.add_argument("project", nargs="?", help="include this project's own patterns")
+    p.add_argument("--where", action="store_true", help="print where your patterns library file lives")
+    p.set_defaults(func=cmd_patterns)
     sub.add_parser("doctor", help="check the installation").set_defaults(func=cmd_doctor)
 
     p = sub.add_parser("gui", help="open the graphical editor")

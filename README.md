@@ -152,8 +152,27 @@ to drag freely). In a project file, any shot length can be a fraction: `beats = 
   - **Syncopation**: now and then a cut half a beat before the bar line, or a 3+3+2 rhythm across a
     4-beat bar. Every 4th bar line (the phrase) stays on the beat.
   - **Swing**: off-beat cuts land late (**Swing amount**: 0.50 straight, 0.67 triplet).
+  - **Varied layouts**: gaps fill with *patterns*, little 1-4 bar edits that change layout and carry
+    clips over between shots (a vertical clip holding the centre while new ones drop in at the sides).
+    Auto-fill only picks patterns that fit the time left and that your clips can play: each carried-over
+    clip must be long enough for its whole run and the right shape for its panel. Picks lean toward your
+    footage mix (lots of vertical clips, more triptychs). `ezmvm patterns` lists them; limit the choice
+    with `[variety] patterns = ["Triptych", ...]` (or per section).
   - **Wild Card** turns all of them on except Swing (that's the song's feel, not a variation), without
     changing their own settings, so turning it off brings back exactly what you had.
+  **Patterns** come built in (`src/ezmvm/data/patterns.toml`), from your library (shared by all projects;
+  `ezmvm patterns --where` shows the file) and from the project file's own `[[patterns]]`. On a name
+  clash the project wins, then the library, then the built-ins. Saving a project in the app copies
+  in the library patterns it uses, so later library edits don't change it. A pattern:
+  ```toml
+  [[patterns]]
+  name = "Centre holds, sides alternate"
+  weight = 1.5          # how often it's picked
+  steps = [             # bars in the section's time signature; roles name a clip per slot
+    { layout = "triptych", bars = 1, roles = ["A", "B", "C"], transition = "panel_drop" },
+    { layout = "triptych", bars = 1, roles = ["D", "B", "C"] },   # B and C carry over, D is new
+  ]
+  ```
   Every pick comes from the **Shuffle seed**, per section: same seed, same video; **Reshuffle** rolls a
   new one, and editing one section never changes another.
 - Clip details (length, size, rotation) and thumbnails are cached in your user cache folder

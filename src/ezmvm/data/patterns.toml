@@ -1,0 +1,94 @@
+# Built-in patterns for auto-fill's "Varied layouts". Each is a little edit that drops into a gap.
+# `bars` count in the section's time signature. `roles` name a clip per slot (in the layout's slot
+# order); a role that was on screen in the step before carries over, a new one is a new clip.
+# Your own patterns live in your patterns library (`ezmvm patterns --where`) or in a project file.
+
+[[patterns]]
+name = "Full frame"
+description = "One clip fills the frame for a bar."
+weight = 3
+steps = [{ layout = "single", bars = 1 }]
+
+[[patterns]]
+name = "Full frame hold"
+description = "One clip, two bars: room to breathe."
+weight = 1
+steps = [{ layout = "single", bars = 2 }]
+
+[[patterns]]
+name = "Quick cuts"
+description = "Four clips, half a bar each."
+weight = 1
+steps = [
+  { layout = "single", bars = 0.5 },
+  { layout = "single", bars = 0.5 },
+  { layout = "single", bars = 0.5 },
+  { layout = "single", bars = 0.5 },
+]
+
+[[patterns]]
+name = "Triptych"
+description = "Three clips side by side for a bar."
+weight = 1.5
+steps = [{ layout = "triptych", bars = 1 }]
+
+[[patterns]]
+name = "Centre holds, sides alternate"
+description = "The centre clip plays on while the left and right take turns dropping in new clips."
+weight = 1.5
+steps = [
+  { layout = "triptych", bars = 1, roles = ["A", "B", "C"], transition = "panel_drop" },
+  { layout = "triptych", bars = 1, roles = ["D", "B", "C"], transition = "panel_drop" },
+  { layout = "triptych", bars = 1, roles = ["D", "B", "E"], transition = "panel_drop" },
+  { layout = "triptych", bars = 1, roles = ["F", "B", "E"] },
+]
+
+[[patterns]]
+name = "Build up"
+description = "One clip, then a second joins it, then a third: single, split, triptych."
+weight = 1
+steps = [
+  { layout = "single", bars = 1, roles = ["A"] },
+  { layout = "split", bars = 1, roles = ["A", "B"] },
+  { layout = "triptych", bars = 2, roles = ["A", "B", "C"] },
+]
+
+[[patterns]]
+name = "Collapse"
+description = "Three clips narrow down to the centre one, which takes the frame."
+weight = 1
+steps = [
+  { layout = "triptych", bars = 1, roles = ["A", "B", "C"] },
+  { layout = "single", bars = 1, roles = ["B"] },
+]
+
+[[patterns]]
+name = "Split pair"
+description = "Two clips side by side for two bars."
+weight = 1
+steps = [{ layout = "split", bars = 2 }]
+
+[[patterns]]
+name = "Split swap"
+description = "Two halves; one side swaps to a new clip each bar while the other plays on."
+weight = 1
+steps = [
+  { layout = "split", bars = 1, roles = ["A", "B"], transition = "panel_drop" },
+  { layout = "split", bars = 1, roles = ["C", "B"], transition = "panel_drop" },
+  { layout = "split", bars = 1, roles = ["C", "D"] },
+]
+
+[[patterns]]
+name = "Mirror"
+description = "A clip in the centre with another mirrored on both sides."
+weight = 0.75
+steps = [{ layout = "triptych_mirror", bars = 1 }]
+
+[[patterns]]
+name = "Wide and tall"
+description = "A widescreen clip in a 2/3 panel with a vertical one beside it; the vertical one swaps."
+weight = 1
+steps = [
+  { layout = "wide_left", bars = 1, roles = ["A", "B"], transition = "panel_drop" },
+  { layout = "wide_left", bars = 1, roles = ["A", "C"] },
+]

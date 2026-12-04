@@ -800,6 +800,10 @@ class MainWindow(QMainWindow):
 
     def _write_project(self, path: Path) -> bool:
         try:
+            tl = getattr(self.timeline, "tl", None) if hasattr(self, "timeline") else None
+            if tl is not None and self._loaded is not None:
+                from ezmvm.patterns import embed_used
+                embed_used(self._loaded, tl)  # library patterns it uses travel with the project
             self.project_from_widgets().save(path)
         except Exception as exc:
             QMessageBox.critical(self, "Could not save project", str(exc))

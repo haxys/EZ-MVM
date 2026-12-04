@@ -126,7 +126,10 @@ def pin_shot(project: Project, tl: Timeline, shot_index: int) -> tuple[int, int]
             slots = [SlotSpec(follow=sl.follow) if sl.follow else SlotSpec() for sl in s.slots]
             if not any(sl.follow for sl in slots):
                 slots = []
-            spec.shots.append(ShotSpec(beats=tidy(count), layout=layout, slots=slots))  # transition stays automatic
+            # Transitions stay automatic, except a pattern's own (e.g. panel_drop between its swaps).
+            trans = s.transition if s.pattern and s.transition and k + 1 < len(tl.shots) \
+                and tl.shots[k + 1].pattern == s.pattern else None
+            spec.shots.append(ShotSpec(beats=tidy(count), layout=layout, slots=slots, transition=trans))
         if k == shot_index:
             break
     return sec_i, in_section.index(shot_index)
