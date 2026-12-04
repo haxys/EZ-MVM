@@ -60,8 +60,54 @@ class TransitionSettings:
 
 
 @dataclass
+class VarietySettings:
+    """Ways auto-fill can vary what it generates. Clips you place and shots you pin never change.
+
+    Each toggle works on its own; `wild` turns every one of them on without changing their saved values,
+    so switching Wild Card off brings back exactly the toggles you had. All picks come from
+    `sequencer.seed` and are made per section, so the same seed gives the same video.
+    """
+
+    wild: bool = False
+    clips: bool = True          # spread shots across source videos (the "varied" clip order)
+    transitions: bool = False   # pick transitions from the pool at random instead of cycling through it
+    lengths: bool = False       # mix shot lengths inside each phrase (e.g. 2+1+1, 4, 2+2 beats)
+    syncopation: bool = False   # now and then cut half a beat early, or play a 3+3+2 rhythm across a bar
+    swing: bool = False         # push cuts on the off-beat later, like swung eighths
+    swing_amount: float = 0.62  # where a swung off-beat cut lands in its beat (0.5 straight, 0.67 triplet)
+
+
+VARIETY_TOGGLES = ("clips", "transitions", "lengths", "syncopation", "swing")
+
+# (setting, checkbox text, tooltip) for each [variety] toggle; for the GUI's Settings tab and section panel.
+VARIETY_LABELS = (
+    ("clips", "Varied clips", "Spread shots across source videos: never the same video twice in a row, every "
+                              "clip used before one repeats."),
+    ("transitions", "Mix transitions", "Pick each transition at random from the ticked ones instead of cycling."),
+    ("lengths", "Mixed shot lengths", "Split bars into shots of different lengths (2+1+1, 4, 2+2...). Every bar "
+                                      "line still cuts; Shortest shot still applies."),
+    ("syncopation", "Syncopation", "Now and then cut half a beat before the bar line, or play a 3+3+2 rhythm "
+                                   "across a bar. Phrase lines (every 4th) stay on the beat."),
+    ("swing", "Swing", "Off-beat cuts land late, like swung eighths. Needs off-beat cuts (Syncopation) to show."),
+)
+
+
+@dataclass
+class SectionVariety:
+    """A section's own variety settings; anything left unset follows the project's [variety]."""
+
+    wild: bool | None = None
+    clips: bool | None = None
+    transitions: bool | None = None
+    lengths: bool | None = None
+    syncopation: bool | None = None
+    swing: bool | None = None
+    swing_amount: float | None = None
+
+
+@dataclass
 class SequencerSettings:
-    name: str = "varied"
+    name: str = "sequential"   # clip order used when [variety] clips is off
     seed: int | None = None
     options: dict[str, Any] = field(default_factory=dict)
 
@@ -172,6 +218,23 @@ class SectionSpec:
     pattern: str | None = None
     shots: list[ShotSpec] = field(default_factory=list)  # explicit shots; the rest are generated
     effects: list[EffectSpec] | None = None  # effects for every shot that doesn't set its own
+    variety: SectionVariety | None = None    # overrides of the project's [variety] for this section
+
+
+def effective_variety(project: "Project", spec: SectionSpec | None = None) -> VarietySettings:
+    """The variety settings in force for a section: its own overrides over the project's, with Wild Card
+    turning every toggle on (without touching the saved values)."""
+    v = VarietySettings(**asdict(project.variety))
+    own = spec.variety if spec is not None else None
+    if own is not None:
+        for f in fields(own):
+            val = getattr(own, f.name)
+            if val is not None:
+                setattr(v, f.name, val)
+    if v.wild:
+        for name in VARIETY_TOGGLES:
+            setattr(v, name, True)
+    return v
 
 
 @dataclass
@@ -222,6 +285,7 @@ class Project:
     beats: BeatSettings = field(default_factory=BeatSettings)
     transitions: TransitionSettings = field(default_factory=TransitionSettings)
     sequencer: SequencerSettings = field(default_factory=SequencerSettings)
+    variety: VarietySettings = field(default_factory=VarietySettings)
     intro: IntroSettings | None = None
     overlays: list[OverlaySpec] = field(default_factory=list)
     credits: CreditsSettings | None = None
@@ -265,7 +329,9 @@ class Project:
         def build_section(raw):
             raw = dict(raw)
             shots = [build_shot(sh) for sh in raw.pop("shots", [])]
-            return build(SectionSpec, {**raw, "shots": shots, "effects": build_effects(raw.pop("effects", None))})
+            variety = build(SectionVariety, raw.pop("variety")) if raw.get("variety") is not None else None
+            return build(SectionSpec, {**raw, "shots": shots, "effects": build_effects(raw.pop("effects", None)),
+                                       "variety": variety})
 
         data = dict(data)
         sync_raw = dict(data.get("clip_sync", {}))
@@ -280,7 +346,7 @@ class Project:
         for raw in data.get("overlays", []):
             raw = dict(raw)
             overlays.append(OverlaySpec(type=raw.pop("type"), options=raw))
-        unknown = set(data) - {"audio", "clips", "output", "beats", "transitions", "sequencer", "intro",
+        unknown = set(data) - {"audio", "clips", "output", "beats", "transitions", "sequencer", "variety", "intro",
                                "overlays", "credits", "sections", "animatic", "clip_sync"}
         if unknown:
             raise ValueError(f"Unknown section(s): {', '.join(sorted(unknown))}")
@@ -291,6 +357,7 @@ class Project:
             beats=build(BeatSettings, data.get("beats", {})),
             transitions=build(TransitionSettings, data.get("transitions", {})),
             sequencer=build(SequencerSettings, data.get("sequencer", {})),
+            variety=build(VarietySettings, data.get("variety", {})),
             intro=build(IntroSettings, data["intro"]) if data.get("intro") else None,
             overlays=overlays,
             credits=build(CreditsSettings, data["credits"]) if data.get("credits") else None,
@@ -332,6 +399,7 @@ class Project:
             "beats": clean(self.beats),
             "transitions": clean(self.transitions),
             "sequencer": clean(self.sequencer),
+            "variety": clean(self.variety),
         }
         if self.intro:
             out["intro"] = clean(self.intro)
@@ -457,8 +525,16 @@ mode = "cycle"                       # or "random"
 duration = 0.3
 
 [sequencer]
-name = "varied"      # or "sequential", "random"
-seed = 0             # change to reshuffle the auto-filled footage
+name = "sequential"  # clip order when [variety] clips is off; or "random"
+seed = 0             # change to reshuffle everything [variety] picks
+
+[variety]
+clips = true         # spread shots across source videos
+transitions = false  # random transitions from the pool instead of cycling
+lengths = false      # mix shot lengths inside each phrase (2+1+1, 4, 2+2...)
+syncopation = false  # occasional cuts half a beat early; 3+3+2 rhythms
+swing = false        # swung off-beat cuts (swing_amount = 0.62)
+wild = false         # Wild Card: everything above on, whatever it says
 
 [[clips]]
 path = "clips/clip1.mp4"

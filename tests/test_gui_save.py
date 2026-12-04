@@ -93,3 +93,17 @@ def test_shuffle_seed_round_trip_and_reshuffle(window, tmp_path):
     window.findChild(QtWidgets.QPushButton, "reshuffle").click()
     assert window.seq_seed.value() != 42
     assert window.project_from_widgets().sequencer.seed == window.seq_seed.value()
+
+
+def test_wild_card_keeps_toggle_values(window, tmp_path):
+    path = tmp_path / "wild.toml"
+    p = Project()
+    p.variety.lengths = True
+    p.save(path)
+    window.open_project(str(path))
+    boxes = window.variety_boxes
+    assert boxes["lengths"].isChecked() and not boxes["swing"].isChecked()
+    window.wild_box.setChecked(True)
+    assert not boxes["swing"].isEnabled() and not window.sequencer.isEnabled()
+    out = window.project_from_widgets().variety
+    assert out.wild and out.lengths and not out.swing  # saved toggles unchanged

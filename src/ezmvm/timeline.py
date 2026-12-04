@@ -9,6 +9,7 @@ the rest of each section. A project with no sections behaves as one section cove
 from __future__ import annotations
 
 import colorsys
+import math
 import random
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,7 +17,7 @@ from typing import Sequence
 
 import numpy as np
 
-from .config import EffectSpec, Project, SectionSpec, ShotSpec, SlotSpec
+from .config import EffectSpec, Project, SectionSpec, ShotSpec, SlotSpec, VarietySettings, effective_variety
 from .grid import BeatGrid, Meter, section_meter
 from .media import probe
 from .plugins import Layout, Registry, Segment, SourceClip, TimeMap
@@ -211,7 +212,8 @@ def _beats_after(beats: np.ndarray, t: float) -> np.ndarray:
     return beats[beats > t + 0.05]
 
 
-def _plan_section(i: int, spec: SectionSpec, sec: TimelineSection, project: Project) -> list[_Draft]:
+def _plan_section(i: int, spec: SectionSpec, sec: TimelineSection, project: Project,
+                  variety: VarietySettings | None = None, rng: random.Random | None = None) -> list[_Draft]:
     """Cut one section into shots: explicit shots first, generated shots for whatever is left.
 
     A shot that is N beats long ends on the Nth beat after it starts, so a section that begins on a
@@ -244,11 +246,99 @@ def _plan_section(i: int, spec: SectionSpec, sec: TimelineSection, project: Proj
     if pos < sec.end - 1e-6:
         ahead = _beats_after(sec.beats, pos)
         offset = project.beats.offset if not drafts and i == 0 else 0
-        cuts = choose_cuts(ahead[every - 1:], pos, sec.end, every, offset, min_shot)
+        if variety is not None and (variety.lengths or variety.syncopation or variety.swing):
+            cuts = variety_cuts(sec, pos, len(sec.beats) - len(ahead), every, offset, min_shot, variety, rng)
+        else:
+            cuts = choose_cuts(ahead[every - 1:], pos, sec.end, every, offset, min_shot)
         for a, b in zip(cuts, cuts[1:]):
             drafts.append(_Draft(a, b, i, spec.layout, [], None, None, f"{spec.name} {len(drafts) + 1}",
                                  None, list(spec.effects or [])))
     return drafts
+
+
+def section_rng(project: Project, key: str, purpose: str) -> random.Random:
+    """A seeded rng for one section and one kind of pick. Keyed by section name (see section_keys), not
+    position, so adding or moving another section leaves this one alone. A string seed hashes the same on
+    every run and machine; no seed means seed 0."""
+    return random.Random(f"{project.sequencer.seed or 0}:{purpose}:{key}")
+
+
+def section_keys(names: Sequence[str]) -> list[str]:
+    """'Chorus', 'Chorus#2', ...: a section's name plus which repeat of that name it is."""
+    seen: dict[str, int] = {}
+    out = []
+    for n in names:
+        seen[n] = seen.get(n, 0) + 1
+        out.append(n if seen[n] == 1 else f"{n}#{seen[n]}")
+    return out
+
+
+SPLIT_CHANCE = (0.5, 0.3)  # chance a stretch of beats is split, by depth: longer shots stay more common
+
+
+def _split(n: int, rng: random.Random, depth: int = 0) -> list[int]:
+    """Break n beats into shot lengths that add up to n, e.g. 4 -> [4], [2, 2], [2, 1, 1], [1, 1, 2]."""
+    if n < 2 or depth >= len(SPLIT_CHANCE) or rng.random() >= SPLIT_CHANCE[depth]:
+        return [n]
+    a = n // 2 if n % 2 == 0 else rng.choice((n // 2, n - n // 2))  # 5 -> 2+3 or 3+2
+    return _split(a, rng, depth + 1) + _split(n - a, rng, depth + 1)
+
+
+SYNCOPATE_CHANCE = 0.3  # per unit: anticipate its closing cut, or (4-beat units) play 3+3+2
+PHRASE_UNITS = 4        # every 4th unit boundary is a phrase boundary and always cuts on the beat
+
+
+def variety_cuts(sec: TimelineSection, pos: float, first: int, every: int, offset: int, min_shot: float,
+                 var: VarietySettings, rng: random.Random) -> list[float]:
+    """Cut times from `pos` to the section end when shot lengths, syncopation or swing are on.
+
+    The plain grid cuts every `every` beats (a "unit", usually a bar); unit boundaries stay put, so the
+    edit still lands on the phrase. Inside a unit, `lengths` splits it into shorter shots (2+1+1, 2+2...).
+    `syncopation` sometimes moves a unit's closing cut half a beat early (a push into the next bar; a third
+    of a beat in 6/8) or, for a 4-beat unit, cuts it 1½+1½+1 (the 3+3+2 rhythm). Every fourth boundary
+    (a phrase) is never moved. `swing` moves cuts that fall on the off-beat to `swing_amount` of the beat.
+    Cuts closer than `min_shot` seconds are dropped, like the plain grid. `first` is the index of the first
+    beat after `pos`.
+    """
+    grid = sec.grid
+    last = len(sec.beats) - 1
+    division = sec.meter.division if sec.meter else 2
+    step = 1 / division
+    marks: list[float] = []  # beat positions to cut at
+    a = grid.position(pos)
+    m = 1
+    while True:
+        b = first - 1 + offset + every * m
+        if b > last + 1e-6:
+            break
+        unit = b - a
+        whole = round(unit)
+        parts: list[float]
+        if var.syncopation and division == 2 and abs(unit - 4) < 1e-6 and rng.random() < SYNCOPATE_CHANCE / 2:
+            parts = [1.5, 1.5, 1.0]
+        elif var.lengths and abs(unit - whole) < 1e-6:
+            parts = list(_split(whole, rng))
+        else:
+            parts = [unit]
+        t = a
+        for p in parts[:-1]:
+            t += p
+            marks.append(t)
+        end = float(b)
+        if var.syncopation and m % PHRASE_UNITS and rng.random() < SYNCOPATE_CHANCE and parts[-1] > step:
+            end -= step  # push: cut just ahead of the bar line
+        marks.append(end)
+        a = float(b)
+        m += 1
+    if var.swing and division == 2:
+        marks = [math.floor(x) + var.swing_amount if abs(x - math.floor(x) - 0.5) < 1e-6 else x for x in marks]
+    cuts = [pos]
+    for x in marks:
+        t = grid.time_at(x)
+        if t - cuts[-1] >= min_shot - 0.03 and sec.end - t >= min_shot - 0.03:
+            cuts.append(t)
+    cuts.append(sec.end)
+    return cuts
 
 
 PATTERNS = ("alternate",)
@@ -310,13 +400,16 @@ def build_timeline(project: Project, detected: np.ndarray, duration: float, regi
         sec.beats = section_grid(spec, sec.start, sec.end, detected)
         sec.bpm = spec.bpm or (float(60 / np.median(np.diff(sec.beats))) if len(sec.beats) > 2 else None)
 
+    keys = section_keys([sec.name for sec in sections])
+    varieties = [effective_variety(project, spec if project.sections else None) for spec in kept_specs]
     drafts: list[_Draft] = []
     for i, (spec, sec) in enumerate(zip(kept_specs, sections)):
-        drafts += _plan_section(i, spec, sec, project)
+        drafts += _plan_section(i, spec, sec, project, varieties[i], section_rng(project, keys[i], "cuts"))
     _apply_patterns(drafts, kept_specs, registry)
 
     # Transitions: explicit per shot, else from the section's pool (or the global one).
     rng = random.Random(project.transitions.seed)
+    trans_rngs: dict[int, random.Random] = {}  # Variety "transitions": one seeded rng per section
     names: list[str | None] = []
     lc_count = 0
     layout_change_at: set[int] = set()
@@ -337,7 +430,11 @@ def build_timeline(project: Project, detected: np.ndarray, duration: float, regi
         spec = kept_specs[d.section]
         swap = spec.pattern and nxt.section == d.section and nxt.spec_index is None
         pool = spec.transitions or (PATTERN_TRANSITIONS if swap else None) or project.transitions.pool or ["cut"]
-        if project.transitions.mode == "random":
+        if varieties[d.section].transitions:
+            if d.section not in trans_rngs:
+                trans_rngs[d.section] = section_rng(project, keys[d.section], "transitions")
+            names.append(trans_rngs[d.section].choice(pool))
+        elif project.transitions.mode == "random":
             names.append(rng.choice(pool))
         elif project.transitions.mode == "cycle":
             # Cycle by position in the section, so pinning earlier shots doesn't reshuffle later ones.
@@ -365,7 +462,7 @@ def build_timeline(project: Project, detected: np.ndarray, duration: float, regi
         shots.append(TimelineShot(d.start, d.end, d.section, d.layout, [], name, dur, d.label, d.spec_index,
                                   list(d.effects)))
 
-    follows = _fill_slots(project, drafts, shots, sections, registry, footage)
+    follows = _fill_slots(project, drafts, shots, sections, registry, footage, varieties, keys)
     tl = Timeline(duration, sections, shots)
     from .clipsync import sync_timeline
     sync_timeline(project, tl)
@@ -396,8 +493,8 @@ def _resolve_follows(tl: Timeline, follows: list[tuple[int, int, SlotSpec]]) -> 
 
 
 def _fill_slots(project: Project, drafts: Sequence[_Draft], shots: list[TimelineShot],
-                sections: list[TimelineSection], registry: Registry,
-                footage: bool) -> list[tuple[int, int, SlotSpec]]:
+                sections: list[TimelineSection], registry: Registry, footage: bool,
+                varieties: Sequence[VarietySettings], keys: Sequence[str]) -> list[tuple[int, int, SlotSpec]]:
     """Give every slot either explicit content, sequencer-picked footage, or a placeholder.
 
     Returns the slots that follow a slot of the previous shot, as (shot index, slot index, spec); they
@@ -436,29 +533,31 @@ def _fill_slots(project: Project, drafts: Sequence[_Draft], shots: list[Timeline
                 needs.append((k, j))
 
     if needs:
-        sequencer = registry.create("sequencers", project.sequencer.name, **project.sequencer.options)
+        fallback = registry.create("sequencers", project.sequencer.name, **project.sequencer.options)
+        varied = registry.create("sequencers", "varied")
         rng = random.Random(project.sequencer.seed)
+
+        def sequencer_for(sec: int):
+            return varied if varieties[sec].clips else fallback
+
         # Match footage to slot shape: vertical clips fill tall slots (triptych columns), widescreen
         # clips fill wide ones. A group with no matching clips falls back to all clips.
         W, H = project.output.width, project.output.height
-        per_section = getattr(sequencer, "per_section", False)
         groups: dict[tuple[int, str], list[tuple[int, int]]] = {}
         for k, j in needs:
             panels = [pn for pn in registry.create("layouts", shots[k].layout).panels(W, H) if pn.slot == j]
             shape = clip_shape(panels[0].w, panels[0].h) if panels else "horizontal"
-            groups.setdefault((shots[k].section if per_section else -1, shape), []).append((k, j))
+            sec = shots[k].section
+            groups.setdefault((sec if getattr(sequencer_for(sec), "per_section", False) else -1, shape),
+                              []).append((k, j))
         for (sec, shape), group in groups.items():
             pool = [c for c in clips if clip_shape_of(c.path) == shape] or clips
-            if per_section:
-                # Keyed by section name (plus which repeat of that name), not position, so adding or
-                # moving another section leaves this one's footage alone. A string seed hashes the same on
-                # every run and machine; no seed means seed 0.
-                name = sections[sec].name
-                nth = sum(1 for s in sections[:sec] if s.name == name)
-                rng = random.Random(f"{project.sequencer.seed or 0}:{name}:{nth}:{shape}")
+            sequencer = sequencer_for(sec) if sec >= 0 else fallback
+            if sec >= 0:  # planned on its own: edits elsewhere never re-roll this section's footage
+                rng = section_rng(project, keys[sec], f"clips:{shape}")
             picked = sequencer.plan(pool, [shots[k].length for k, _ in group], rng)
             if len(picked) != len(group):
-                raise RuntimeError(f"Sequencer '{project.sequencer.name}' returned {len(picked)} shots, "
+                raise RuntimeError(f"Sequencer '{sequencer.name}' returned {len(picked)} shots, "
                                    f"expected {len(group)}")
             for (k, j), pick in zip(group, picked):
                 slot = shots[k].slots[j]

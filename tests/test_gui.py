@@ -475,3 +475,16 @@ def test_split_a_clip_by_hand_in_the_beats_dialog(window, media, tmp_path):
     dlg.reject()  # Cancel keeps the cut
     assert window.clip_list.count() == row + 3
     assert any(c.path.endswith("long_b_b.mp4") for c in window.project_from_widgets().clips)
+
+
+def test_section_variety_override(window):
+    from PySide6.QtCore import Qt
+
+    ed = window.timeline
+    ed.select_section(0)
+    box = ed.inspector.s_variety["lengths"]
+    assert box.checkState() == Qt.PartiallyChecked  # follows the project
+    box.setCheckState(Qt.Checked)
+    assert window._loaded.sections[0].variety.lengths is True
+    box.setCheckState(Qt.PartiallyChecked)
+    assert window._loaded.sections[0].variety is None

@@ -14,18 +14,19 @@ try:
     from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal
     from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
     from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox,
-                                   QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
+                                   QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
                                    QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit,
                                    QProgressBar, QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 except ImportError as exc:  # pragma: no cover
     raise SystemExit("The GUI needs PySide6. Re-run the install script, or: uv sync --extra gui") from exc
 
-from ezmvm.config import (AudioSettings, Clip, CreditsSettings, IntroSettings, OverlaySpec, Project,
+from ezmvm.config import (VARIETY_LABELS, AudioSettings, Clip, CreditsSettings, IntroSettings, OverlaySpec, Project,
                           credits_background_image)
 from ezmvm.credits import plan_credits
 from ezmvm.media import Cancelled
 from ezmvm.plugins import default_registry
 from ezmvm.scenes import VIDEO_EXTS
+
 
 VIDEO_FILTER = "Video (*.mp4 *.mkv *.mov *.webm *.avi *.m4v);;All files (*)"
 AUDIO_FILTER = "Audio (*.mp3 *.wav *.flac *.ogg *.m4a *.aac *.opus);;All files (*)"
@@ -374,6 +375,7 @@ class MainWindow(QMainWindow):
         tf.addRow("Order", self.trans_mode)
         tf.addRow("Length", self.trans_dur)
         tf.addRow("Clip order", self.sequencer)
+        self.sequencer.setToolTip("Used when Varied clips (below) is off.")
         # The seed fixes which footage auto-fill picks; Reshuffle rolls a new one. Placed clips never change.
         self.seq_seed = QSpinBox(minimum=0, maximum=999999, objectName="seq_seed",
                                  toolTip="Same seed, same auto-filled footage. Clips you placed never change.")
@@ -388,10 +390,42 @@ class MainWindow(QMainWindow):
         t.addWidget(self.trans_list, 1)
         t.addLayout(tf)
 
+        variety = QGroupBox("Auto-fill variety (placed clips and pinned shots never change)")
+        vf = QVBoxLayout(variety)
+        grid = QGridLayout()
+        self.variety_boxes: dict[str, QCheckBox] = {}
+        for n, (name, text, tip) in enumerate(VARIETY_LABELS):
+            box = QCheckBox(text, objectName=f"variety_{name}", toolTip=tip)
+            box.toggled.connect(self._variety_toggled)
+            self.variety_boxes[name] = box
+            grid.addWidget(box, n // 3, n % 3)
+        vf.addLayout(grid)
+        self.swing_amount = QDoubleSpinBox(minimum=0.5, maximum=0.75, singleStep=0.01, decimals=2,
+                                           toolTip="Where a swung off-beat cut lands in its beat: 0.50 is straight, "
+                                                   "0.67 is a triplet feel.")
+        sw = QHBoxLayout()
+        sw.addWidget(QLabel("Swing amount"))
+        sw.addWidget(self.swing_amount)
+        sw.addStretch(1)
+        vf.addLayout(sw)
+        self.wild_box = QCheckBox("Wild Card: everything above on, whatever it's set to", objectName="variety_wild",
+                                  toolTip="Turns on every kind of variety without changing the toggles above, "
+                                          "so turning it off brings back your own settings. Sections can override.")
+        self.wild_box.toggled.connect(self._variety_toggled)
+        vf.addWidget(self.wild_box)
+
         lay = QVBoxLayout(w)
         lay.addWidget(beats)
         lay.addWidget(trans, 1)
+        lay.addWidget(variety)
         return w
+
+    def _variety_toggled(self, *_):
+        """Wild Card greys out the individual toggles (they keep their values); varied clips the clip order."""
+        wild = self.wild_box.isChecked()
+        for box in self.variety_boxes.values():
+            box.setEnabled(not wild)
+        self.sequencer.setEnabled(not (wild or self.variety_boxes["clips"].isChecked()))
 
     def _build_extras_tab(self) -> QWidget:
         w = QWidget()
@@ -602,6 +636,11 @@ class MainWindow(QMainWindow):
         self.trans_dur.setValue(p.transitions.duration)
         self._select(self.sequencer, p.sequencer.name)
         self.seq_seed.setValue(p.sequencer.seed or 0)
+        for name, box in self.variety_boxes.items():
+            box.setChecked(getattr(p.variety, name))
+        self.swing_amount.setValue(p.variety.swing_amount)
+        self.wild_box.setChecked(p.variety.wild)
+        self._variety_toggled()
 
         self.intro_box.setChecked(p.intro is not None)
         self.intro_pick.setText(p.intro.path if p.intro else "")
@@ -668,6 +707,10 @@ class MainWindow(QMainWindow):
         p.transitions.duration = self.trans_dur.value()
         p.sequencer.name = self.sequencer.currentData()
         p.sequencer.seed = self.seq_seed.value()
+        for name, box in self.variety_boxes.items():
+            setattr(p.variety, name, box.isChecked())
+        p.variety.swing_amount = round(self.swing_amount.value(), 2)
+        p.variety.wild = self.wild_box.isChecked()
         if self.intro_box.isChecked() and self.intro_pick.text():
             p.intro = IntroSettings(self.intro_pick.text())
         # Keep any non-watermark overlays from the project file (e.g. from third-party plugins).

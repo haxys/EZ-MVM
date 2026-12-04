@@ -141,12 +141,21 @@ to drag freely). In a project file, any shot length can be a fraction: `beats = 
   or color yet, and pins every shot, so you can then swap clips one at a time.
 - Footage is matched to slot shape: vertical clips go to tall slots (triptych columns), widescreen clips
   to full-frame shots. If no clip of the right shape exists, any clip is used.
-- Auto-filled footage comes from the **varied** clip order (Settings > Clip order) by default: it never
-  puts two shots from the same source video side by side (scene-split clips like `movie_scene004` count
-  as one source), keeps recent sources apart, and uses every clip before repeating one. Picks are fixed by
-  the **Shuffle seed**; **Reshuffle** rolls new ones. Each section is picked on its own, so editing one
-  section never changes the footage in another, and clips you placed never change. Older projects keep
-  the clip order they saved (`sequential`); switch it to `varied` to try it.
+- **Auto-fill variety** (Beats & transitions tab; each section can override it in the timeline panel,
+  where a partly-checked box means "same as the project"). Clips you place and shots you pin never change.
+  - **Varied clips** (on by default): no two shots in a row from the same source video (scene-split clips
+    like `movie_scene004` count as one source), recent sources kept apart, every clip used before one
+    repeats. Off: the **Clip order** setting is used instead.
+  - **Mix transitions**: random picks from the ticked transitions instead of cycling through them.
+  - **Mixed shot lengths**: bars split into shots of different lengths (2+1+1, 4, 2+2...). Bar lines
+    still cut, and **Shortest shot** still applies.
+  - **Syncopation**: now and then a cut half a beat before the bar line, or a 3+3+2 rhythm across a
+    4-beat bar. Every 4th bar line (the phrase) stays on the beat.
+  - **Swing**: off-beat cuts land late (**Swing amount**: 0.50 straight, 0.67 triplet).
+  - **Wild Card** turns all of them on without changing their own settings, so turning it off brings
+    back exactly what you had.
+  Every pick comes from the **Shuffle seed**, per section: same seed, same video; **Reshuffle** rolls a
+  new one, and editing one section never changes another.
 - Clip details (length, size, rotation) and thumbnails are cached in your user cache folder
   (`~/Library/Caches/ezmvm`, `%LOCALAPPDATA%\ezmvm`, `~/.cache/ezmvm`; or `$EZMVM_CACHE_DIR`), keyed by
   each file's path, size and modification time, and switching back to an unchanged Timeline reuses it
