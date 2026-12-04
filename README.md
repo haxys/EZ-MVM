@@ -156,8 +156,11 @@ to drag freely). In a project file, any shot length can be a fraction: `beats = 
     clips over between shots (a vertical clip holding the centre while new ones drop in at the sides).
     Auto-fill only picks patterns that fit the time left and that your clips can play: each carried-over
     clip must be long enough for its whole run and the right shape for its panel. Picks lean toward your
-    footage mix (lots of vertical clips, more triptychs). `ezmvm patterns` lists them; limit the choice
-    with `[variety] patterns = ["Triptych", ...]` (or per section).
+    footage mix (lots of vertical clips, more triptychs). **Patterns…** (next to the toggles) opens the patterns
+    editor: tick the ones this project may use, duplicate a built-in to make your own, edit steps (layout,
+    bars, clip roles, transition) with a live preview, and save to your library (all projects) or this
+    project only. Each section can narrow the choice in the timeline's section panel. `ezmvm patterns`
+    lists them from the command line.
   - **Wild Card** turns all of them on except Swing (that's the song's feel, not a variation), without
     changing their own settings, so turning it off brings back exactly what you had.
   **Patterns** come built in (`src/ezmvm/data/patterns.toml`), from your library (shared by all projects;

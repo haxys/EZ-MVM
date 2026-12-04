@@ -471,6 +471,11 @@ class Inspector(QStackedWidget):
             self.s_variety[name] = box
             vbox.addWidget(box)
         f.addRow("Variety", vbox)
+        self.s_patterns = QListWidget(objectName="s_patterns")
+        self.s_patterns.setMaximumHeight(140)
+        self.s_patterns.setToolTip("Patterns this section's Varied layouts may use. None ticked: the project's "
+                                   "choice (Beats & transitions > Patterns…).")
+        f.addRow("Patterns\n(none = project)", self.s_patterns)
         f.addRow("", self.s_color)
         self.s_effects = EffectsEditor(self.registry)
         f.addRow("Effects\n(every shot)", self.s_effects)
@@ -490,9 +495,20 @@ class Inspector(QStackedWidget):
         self.s_trans.itemChanged.connect(setter("transitions", lambda: [
             self.s_trans.item(i).text() for i in range(self.s_trans.count())
             if self.s_trans.item(i).checkState() == Qt.Checked] or None))
+        self.s_patterns.itemChanged.connect(lambda _i: self._patterns_edited())
         self.s_color.clicked.connect(self._pick_color)
         self.s_effects.edited.connect(setter("effects", lambda: self.s_effects.specs() or None))
         return w
+
+    def _patterns_edited(self) -> None:
+        ticked = [self.s_patterns.item(i).text() for i in range(self.s_patterns.count())
+                  if self.s_patterns.item(i).checkState() == Qt.Checked] or None
+
+        def apply(spec):
+            v = spec.variety or SectionVariety()
+            v.patterns = ticked
+            spec.variety = None if all(getattr(v, f) is None for f in vars(v)) else v
+        self._emit_section(apply)
 
     def _variety_edited(self, name: str) -> None:
         state = self.s_variety[name].checkState()
@@ -546,6 +562,14 @@ class Inspector(QStackedWidget):
             it = self.s_trans.item(i)
             it.setCheckState(Qt.Checked if it.text() in pool else Qt.Unchecked)
         self.s_effects.set_specs(spec.effects or [])
+        from ezmvm.patterns import available
+        own = set(spec.variety.patterns or []) if spec.variety else set()
+        self.s_patterns.clear()
+        for name in available(project):
+            it = QListWidgetItem(name)
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked if name in own else Qt.Unchecked)
+            self.s_patterns.addItem(it)
         for name, box in self.s_variety.items():
             own = getattr(spec.variety, name, None) if spec.variety else None
             box.setCheckState(Qt.PartiallyChecked if own is None else Qt.Checked if own else Qt.Unchecked)

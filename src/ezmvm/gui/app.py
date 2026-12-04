@@ -413,12 +413,40 @@ class MainWindow(QMainWindow):
                                           "so turning it off brings back your own settings. Sections can override.")
         self.wild_box.toggled.connect(self._variety_toggled)
         vf.addWidget(self.wild_box)
+        pat_btn = QPushButton("Patterns…", objectName="patterns_btn",
+                              toolTip="Edit the patterns Varied layouts uses, save your own, and pick which this "
+                                      "project may use.")
+        pat_btn.clicked.connect(self.edit_patterns)
+        prow = QHBoxLayout()
+        prow.addWidget(pat_btn)
+        prow.addStretch(1)
+        vf.addLayout(prow)
 
         lay = QVBoxLayout(w)
         lay.addWidget(beats)
         lay.addWidget(trans, 1)
         lay.addWidget(variety)
         return w
+
+    def edit_patterns(self, *_, dialog=None) -> bool:
+        from ezmvm.gui.pattern_editor import PatternsDialog
+
+        dlg = dialog or PatternsDialog(self._loaded, self.registry, self)
+        if dialog is None and dlg.exec() != PatternsDialog.Accepted:
+            return False
+        try:
+            dlg.save_library()
+        except OSError as exc:
+            QMessageBox.critical(self, "Could not save your patterns library", str(exc))
+            return False
+        self._loaded.patterns = dlg.project_patterns
+        self._loaded.variety.patterns = dlg.pool
+        problems = dlg.problems_found()
+        self.status.setText("Patterns saved." + (f" Not usable until fixed: {problems[0]}" if problems else ""))
+        self._check_modified()
+        if self.tabs.currentWidget() is self.timeline:
+            self.timeline.reload()
+        return True
 
     def _variety_toggled(self, *_):
         """Wild Card greys out the individual toggles (they keep their values); varied clips the clip order."""
