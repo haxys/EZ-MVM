@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from ezmvm.storage import load_project
 from ezmvm.config import Project
 from ezmvm.plugins import default_registry
 from ezmvm.timeline import build_timeline, describe
@@ -20,7 +21,7 @@ BEATS = np.arange(0.02, DURATION, 0.5)  # 120 BPM, slightly off zero like a real
 
 
 def load(path: Path, media: Path) -> Project:
-    p = Project.load(path)
+    p = load_project(path)
     p.base_dir = media  # clip paths in the fixtures name the generated test media
     return p
 

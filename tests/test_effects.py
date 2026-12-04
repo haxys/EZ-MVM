@@ -5,6 +5,7 @@ import subprocess
 import numpy as np
 import pytest
 
+from ezmvm.storage import project_from_dict, project_to_dict
 from ezmvm.config import Clip, EffectSpec, Project, SectionSpec, ShotSpec, SlotSpec
 from ezmvm.effects import atempo_chain, make, setpts_expr
 from ezmvm.media import ffmpeg_exe, probe
@@ -50,13 +51,13 @@ def _luma(path, t):
 def test_effects_round_trip_and_inherit(media, clock):
     p = _project(media, [ShotSpec(beats=4, effects=[RAMP]), ShotSpec(beats=4, effects=[]), ShotSpec(beats=4)],
                  section_effects=[EffectSpec("pulse", {"on": "major"})])
-    d = p.to_dict()
+    d = project_to_dict(p)
     sec = d["sections"][0]
     assert sec["effects"] == [{"type": "pulse", "on": "major"}]
     assert sec["shots"][0]["effects"] == [{"type": "speed_ramp", "fast": 2.0, "slow": 0.5}]
     assert sec["shots"][1]["effects"] == []          # explicit "none" survives
     assert "effects" not in sec["shots"][2]          # inherits
-    q = Project.from_dict(d, base_dir=media)
+    q = project_from_dict(d, base_dir=media)
     assert q.sections == p.sections
     tl = _timeline(q)
     assert [[e.type for e in s.effects] for s in tl.shots] == [["speed_ramp"], [], ["pulse"], ["pulse"]]

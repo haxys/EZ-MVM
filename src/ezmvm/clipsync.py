@@ -16,7 +16,7 @@ from typing import Sequence
 
 import numpy as np
 
-from .config import ClipSyncSettings, Project
+from .choreography import ClipSyncSettings, Project
 from .footage import FootageCatalog
 from .wiring import default_catalog
 

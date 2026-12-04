@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from ezmvm.storage import project_from_dict, project_to_dict
 from ezmvm.config import Clip, Project, SectionSpec, ShotSpec, SlotSpec
 from ezmvm.media import decode_audio, probe
 from ezmvm.plugins import default_registry
@@ -38,7 +39,7 @@ def _tone(samples, t0, t1, freq=1000.0):
 
 def test_slot_audio_round_trips_and_defaults_off(media):
     p = _project(media, [[SlotSpec(clip="talk.mp4", audio=True, volume=0.5)], [SlotSpec(clip="talk.mp4")]])
-    q = Project.from_dict(p.to_dict(), base_dir=media)
+    q = project_from_dict(project_to_dict(p), base_dir=media)
     a, b = q.sections[0].shots[0].slots[0], q.sections[0].shots[1].slots[0]
     assert (a.audio, a.volume) == (True, 0.5)
     assert (b.audio, b.volume) == (None, None)

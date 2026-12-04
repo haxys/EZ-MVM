@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .config import CreditsSettings
+from .choreography import CreditsSettings
 
 READ_SECONDS = 7.0      # at the auto speed a line takes this long to cross the screen
 MIN_READ_SECONDS = 3.5  # faster than this and most people can't read a line before it's gone

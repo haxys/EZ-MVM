@@ -80,7 +80,7 @@ include_external_packages = true
 name = "The core never depends on Qt, the GUI or the CLI"
 type = "forbidden"
 source_modules = [
-    "ezmvm.config", "ezmvm.edit", "ezmvm.grid", "ezmvm.timeline", "ezmvm.framing", "ezmvm.patterns",
+    "ezmvm.choreography", "ezmvm.storage", "ezmvm.config", "ezmvm.edit", "ezmvm.grid", "ezmvm.timeline", "ezmvm.framing", "ezmvm.patterns",
     "ezmvm.clipsync", "ezmvm.effects", "ezmvm.credits", "ezmvm.plugins", "ezmvm.builtin",
     "ezmvm.render", "ezmvm.render_cache", "ezmvm.media", "ezmvm.scenes",
 ]
@@ -91,8 +91,14 @@ name = "Timeline resolution reads clip files only through a FootageCatalog"
 type = "forbidden"
 source_modules = [
     "ezmvm.footage", "ezmvm.timeline", "ezmvm.clipsync", "ezmvm.effects", "ezmvm.edit", "ezmvm.grid",
-    "ezmvm.framing", "ezmvm.config",
+    "ezmvm.framing", "ezmvm.choreography",
 ]
 forbidden_modules = ["ezmvm.media", "ezmvm.scenes", "ezmvm.clip_analysis", "ezmvm.render", "subprocess"]
 # The default adapter for callers that pass no catalog. Remove once the app layer wires adapters (plan PR 6).
 ignore_imports = ["ezmvm.wiring -> ezmvm.media"]
+
+[[tool.importlinter.contracts]]
+name = "The choreography model knows nothing about files or TOML"
+type = "forbidden"
+source_modules = ["ezmvm.choreography"]
+forbidden_modules = ["ezmvm.storage", "ezmvm.config", "tomllib", "tomli", "tomli_w"]

@@ -20,7 +20,8 @@ try:
 except ImportError as exc:  # pragma: no cover
     raise SystemExit("The GUI needs PySide6. Re-run the install script, or: uv sync --extra gui") from exc
 
-from ezmvm.config import (VARIETY_LABELS, VARIETY_TOGGLES, AudioSettings, Clip, CreditsSettings, IntroSettings, OverlaySpec, Project,
+from ezmvm.storage import load_project, project_to_dict, save_project
+from ezmvm.choreography import (VARIETY_LABELS, VARIETY_TOGGLES, AudioSettings, Clip, CreditsSettings, IntroSettings, OverlaySpec, Project,
                           credits_background_image)
 from ezmvm.credits import plan_credits
 from ezmvm.media import Cancelled
@@ -808,7 +809,7 @@ class MainWindow(QMainWindow):
         if not path:
             return
         try:
-            self.load_into_widgets(Project.load(path))
+            self.load_into_widgets(load_project(path))
         except Exception as exc:
             QMessageBox.critical(self, "Could not open project", str(exc))
             return
@@ -832,7 +833,7 @@ class MainWindow(QMainWindow):
             if tl is not None and self._loaded is not None:
                 from ezmvm.patterns import embed_used
                 embed_used(self._loaded, tl)  # library patterns it uses travel with the project
-            self.project_from_widgets().save(path)
+            save_project(self.project_from_widgets(), path)
         except Exception as exc:
             QMessageBox.critical(self, "Could not save project", str(exc))
             return False
@@ -843,7 +844,7 @@ class MainWindow(QMainWindow):
 
     def _current_state(self) -> dict | None:
         try:
-            return self.project_from_widgets().to_dict()
+            return project_to_dict(self.project_from_widgets())
         except Exception:  # a half-edited widget shouldn't break the title bar
             return None
 

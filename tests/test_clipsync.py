@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from ezmvm.storage import load_project, project_to_dict, save_project
 from ezmvm.clip_analysis import analyse_clip
 from ezmvm.clipsync import align, merge_beats
 from ezmvm.config import Clip, ClipSyncSettings, Project, SectionSpec, ShotSpec, SlotSpec
@@ -96,14 +97,14 @@ def test_generated_slots_are_synced_too(media):
 def test_config_round_trip(media, tmp_path):
     p = _project(media, sync=False)
     p.clip_sync = ClipSyncSettings(max_speed=0.05)
-    p.save(tmp_path / "p.toml")
+    save_project(p, tmp_path / "p.toml")
     text = (tmp_path / "p.toml").read_text()
     assert "beats = [" in text and "sync = false" in text
-    back = Project.load(tmp_path / "p.toml")
+    back = load_project(tmp_path / "p.toml")
     assert back.clips[0].beats == [1.3]
     assert back.clip_sync.max_speed == 0.05
     assert back.sections[0].shots[0].slots[0].sync is False
-    assert "clip_sync" not in Project().to_dict() and "sync" not in str(_project(media).to_dict()["sections"])
+    assert "clip_sync" not in project_to_dict(Project()) and "sync" not in str(project_to_dict(_project(media))["sections"])
 
 
 def test_speed_change_renders_exact_length(media, tmp_path):

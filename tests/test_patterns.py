@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from conftest import make
+from ezmvm.storage import load_project, save_project
 from ezmvm import edit
 from ezmvm import patterns as pt
 from ezmvm.config import Clip, Pattern, PatternStep, Project, SectionSpec, effective_variety
@@ -147,6 +148,6 @@ def test_round_trip(tmp_path):
     p = Project()
     p.variety.patterns = ["Triptych"]
     p.patterns = [Pattern("X", [PatternStep("single", 0.5, ["A"], "fade")], weight=2)]
-    p.save(tmp_path / "p.toml")
-    q = Project.load(tmp_path / "p.toml")
+    save_project(p, tmp_path / "p.toml")
+    q = load_project(tmp_path / "p.toml")
     assert q.patterns == p.patterns and q.variety.patterns == ["Triptych"]

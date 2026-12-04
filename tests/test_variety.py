@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from ezmvm.storage import load_project, save_project
 from ezmvm.config import Project, SectionSpec, SectionVariety, VarietySettings, effective_variety
 from ezmvm.plugins import default_registry
 from ezmvm.timeline import build_timeline
@@ -93,7 +94,7 @@ def test_variety_transitions_pick_from_the_pool_only():
 def test_variety_round_trips_through_toml(tmp_path):
     p = project(lengths=True, wild=True)
     p.sections = [SectionSpec("Bridge", 0.0, variety=SectionVariety(swing=False))]
-    p.save(tmp_path / "v.toml")
-    q = Project.load(tmp_path / "v.toml")
+    save_project(p, tmp_path / "v.toml")
+    q = load_project(tmp_path / "v.toml")
     assert q.variety == VarietySettings(lengths=True, wild=True)
     assert q.sections[0].variety == SectionVariety(swing=False)

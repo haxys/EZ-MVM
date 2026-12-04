@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from ezmvm.storage import load_project, project_from_dict, save_project
 from ezmvm import edit
 from ezmvm.config import Project, SectionSpec, ShotSpec
 from ezmvm.grid import BeatGrid, Meter, format_beats, parse_meter, tidy
@@ -105,14 +106,14 @@ def test_split_on_the_grid(project):
 
 
 def test_old_beats_per_bar_setting_migrates(tmp_path):
-    p = Project.from_dict({"clip_sync": {"beats_per_bar": 3}}, tmp_path)
+    p = project_from_dict({"clip_sync": {"beats_per_bar": 3}}, tmp_path)
     assert p.beats.time_signature == "3/4"
-    assert Project.from_dict({"clip_sync": {"beats_per_bar": 0}}, tmp_path).beats.time_signature == "1/4"
+    assert project_from_dict({"clip_sync": {"beats_per_bar": 0}}, tmp_path).beats.time_signature == "1/4"
     p.sections = [SectionSpec("A", 0.0, time_signature="6/8")]
     p.sections[0].shots = [ShotSpec(beats=2.5)]
     p.beats.subdivision = 4
-    p.save(tmp_path / "p.toml")
-    back = Project.load(tmp_path / "p.toml")
+    save_project(p, tmp_path / "p.toml")
+    back = load_project(tmp_path / "p.toml")
     assert (back.beats.time_signature, back.beats.subdivision) == ("3/4", 4)
     assert back.sections[0].time_signature == "6/8" and back.sections[0].shots[0].beats == 2.5
 

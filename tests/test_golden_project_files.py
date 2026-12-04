@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 import tomli_w
 
-from ezmvm.config import TEMPLATE, Project, tomllib
+from ezmvm.storage import load_project, project_from_dict, project_to_dict
+from ezmvm.config import TEMPLATE, tomllib
 
 HERE = Path(__file__).parent
 FILES = sorted((HERE / "goldens" / "projects").glob("*.toml")) + [HERE.parent / "examples" / "choreography.toml"]
@@ -14,10 +15,10 @@ FILES = sorted((HERE / "goldens" / "projects").glob("*.toml")) + [HERE.parent / 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
 def test_round_trip_matches_golden(path, golden):
-    saved = tomli_w.dumps(Project.load(path).to_dict())
+    saved = tomli_w.dumps(project_to_dict(load_project(path)))
     golden("project_files", f"{path.stem}.toml", saved)
-    assert Project.from_dict(tomllib.loads(saved)).to_dict() == Project.load(path).to_dict()
+    assert project_to_dict(project_from_dict(tomllib.loads(saved))) == project_to_dict(load_project(path))
 
 
 def test_template_matches_golden(golden):
-    golden("project_files", "TEMPLATE.toml", tomli_w.dumps(Project.from_dict(tomllib.loads(TEMPLATE)).to_dict()))
+    golden("project_files", "TEMPLATE.toml", tomli_w.dumps(project_to_dict(project_from_dict(tomllib.loads(TEMPLATE)))))

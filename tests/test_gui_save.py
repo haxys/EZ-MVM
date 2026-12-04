@@ -7,6 +7,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtWidgets = pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 
+from ezmvm.storage import load_project, save_project  # noqa: E402
 from ezmvm.config import Project  # noqa: E402
 
 
@@ -51,19 +52,19 @@ def test_new_project_asks_once_then_reuses_file(window, dialog, tmp_path):
     assert window.isWindowModified()
     assert window.save_project()
     assert len(calls) == 1  # no second prompt
-    assert Project.load(target).beats.every == window.every.value()
+    assert load_project(target).beats.every == window.every.value()
     assert not window.isWindowModified()
 
 
 def test_opened_project_saves_back_to_its_file(window, dialog, tmp_path):
     calls, answers = dialog
     path = tmp_path / "opened.toml"
-    Project().save(path)
+    save_project(Project(), path)
     window.open_project(str(path))
     assert window.windowTitle().startswith("opened.toml")
     window.min_shot.setValue(1.5)
     assert window.save_project()
-    assert calls == [] and Project.load(path).beats.min_shot == 1.5
+    assert calls == [] and load_project(path).beats.min_shot == 1.5
 
     # Save As still asks, and later saves go to the new file.
     other = tmp_path / "copy.toml"
@@ -72,12 +73,12 @@ def test_opened_project_saves_back_to_its_file(window, dialog, tmp_path):
     assert len(calls) == 1 and window.project_path == other
     window.min_shot.setValue(2.0)
     window.save_project()
-    assert Project.load(other).beats.min_shot == 2.0 and Project.load(path).beats.min_shot == 1.5
+    assert load_project(other).beats.min_shot == 2.0 and load_project(path).beats.min_shot == 1.5
 
 
 def test_cancelled_save_as_keeps_current_file(window, dialog, tmp_path):
     path = tmp_path / "keep.toml"
-    Project().save(path)
+    save_project(Project(), path)
     window.open_project(str(path))
     assert not window.save_project_as()  # dialog cancelled
     assert window.project_path == path
@@ -87,7 +88,7 @@ def test_shuffle_seed_round_trip_and_reshuffle(window, tmp_path):
     path = tmp_path / "seeded.toml"
     p = Project()
     p.sequencer.seed = 42
-    p.save(path)
+    save_project(p, path)
     window.open_project(str(path))
     assert window.seq_seed.value() == 42
     window.findChild(QtWidgets.QPushButton, "reshuffle").click()
@@ -99,7 +100,7 @@ def test_wild_card_keeps_toggle_values(window, tmp_path):
     path = tmp_path / "wild.toml"
     p = Project()
     p.variety.lengths = True
-    p.save(path)
+    save_project(p, path)
     window.open_project(str(path))
     boxes = window.variety_boxes
     assert boxes["lengths"].isChecked() and not boxes["swing"].isChecked()

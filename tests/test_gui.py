@@ -7,6 +7,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtWidgets = pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 
+from ezmvm.storage import load_project, save_project  # noqa: E402
 from ezmvm.config import Project, SectionSpec  # noqa: E402
 
 
@@ -23,7 +24,7 @@ def window(app, media, tmp_path):
     p.audio.path = str(media / "song.wav")
     p.beats.min_shot = 0.25
     p.sections = [SectionSpec("Verse", 0.0, bpm=120, first_beat=0.0)]
-    p.save(tmp_path / "p.toml")
+    save_project(p, tmp_path / "p.toml")
     w = MainWindow()
     w.open_project(str(tmp_path / "p.toml"))
     w.tabs.setCurrentWidget(w.timeline)
@@ -54,8 +55,8 @@ def test_timeline_editing_round_trip(window, tmp_path):
     assert abs(window._loaded.sections[1].bpm - 100) < 1
 
     out = tmp_path / "saved.toml"
-    window.project_from_widgets().save(out)
-    back = Project.load(out)
+    save_project(window.project_from_widgets(), out)
+    back = load_project(out)
     assert back.sections[0].shots[1].layout == "triptych_mirror"
     assert abs(back.sections[1].bpm - 100) < 1
 
@@ -129,8 +130,8 @@ def test_mark_clip_beats_dialog(window, media, tmp_path):
 
     window.sync_box.setChecked(False)
     out = tmp_path / "beats.toml"
-    window.project_from_widgets().save(out)
-    back = Project.load(out)
+    save_project(window.project_from_widgets(), out)
+    back = load_project(out)
     assert back.clips[-1].beats == [2.0] and back.clip_sync.enabled is False
 
 
@@ -213,8 +214,8 @@ def test_shot_and_section_effects(window, media, tmp_path):
     assert [e.type for e in ed.tl.shots[0].effects] == ["pulse"]
 
     out = tmp_path / "fx.toml"
-    window.project_from_widgets().save(out)
-    assert Project.load(out).sections[0].effects[0].type == "pulse"
+    save_project(window.project_from_widgets(), out)
+    assert load_project(out).sections[0].effects[0].type == "pulse"
 
 
 def test_section_pattern_setting(window):
@@ -367,7 +368,7 @@ def test_credits_settings_round_trip(window, tmp_path):
 
     p = window.project_from_widgets()
     assert p.credits.placement == "overlap" and p.credits.dim == 0.4 and p.credits.scroll
-    p.save(tmp_path / "c.toml")
+    save_project(p, tmp_path / "c.toml")
     window.open_project(str(tmp_path / "c.toml"))
     assert window.credits_place.currentData() == "overlap" and window.credits_dim.value() == 40
 

@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 from conftest import make
 
+from ezmvm.storage import load_project, save_project
 from ezmvm.cli import main
 from ezmvm.media import probe
 from ezmvm.plugins import default_registry
@@ -175,8 +176,8 @@ def test_cut_cli_replaces_the_clip_in_a_project(media, tmp_path):
     shutil.copy(media / "a.mp4", src)
     p = Project(base_dir=tmp_path)
     p.clips = [Clip("long.mp4", beats=[1.0, 4.0]), Clip(str(media / "b.mp4"))]
-    p.save(tmp_path / "p.toml")
+    save_project(p, tmp_path / "p.toml")
     assert main(["cut", str(src), "2.5", "--project", str(tmp_path / "p.toml")]) == 0
-    back = Project.load(tmp_path / "p.toml")
+    back = load_project(tmp_path / "p.toml")
     assert [(c.path, c.beats) for c in back.clips[:2]] == [("long_a.mp4", [1.0]), ("long_b.mp4", [1.5])]
     assert len(back.clips) == 3

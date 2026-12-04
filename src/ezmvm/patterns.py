@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import os
 import sys
-import tomllib
+
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
@@ -20,7 +20,9 @@ from typing import TYPE_CHECKING
 
 import tomli_w
 
-from .config import Pattern, Project
+from .storage import project_from_dict, project_to_dict
+from .storage.project_file import tomllib  # tomli on Python 3.10
+from .choreography import Pattern, Project
 
 if TYPE_CHECKING:  # pragma: no cover
     from .plugins import Registry
@@ -37,11 +39,11 @@ class Available:
 
 def _parse(data: dict) -> list[Pattern]:
     # Reuse the project parser so patterns read the same wherever they're stored.
-    return Project.from_dict({"patterns": data.get("patterns", [])}).patterns
+    return project_from_dict({"patterns": data.get("patterns", [])}).patterns
 
 
 def _dump(patterns: list[Pattern]) -> dict:
-    return {"patterns": Project(patterns=list(patterns)).to_dict().get("patterns", [])}
+    return {"patterns": project_to_dict(Project(patterns=list(patterns))).get("patterns", [])}
 
 
 def builtin_patterns() -> list[Pattern]:

@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:  # pragma: no cover
-    from .config import Project, SectionSpec
+    from .choreography import Project, SectionSpec
 
 SUBDIVISIONS = (1, 2, 3, 4)       # grid resolutions: whole, half, third, quarter beats
 SUBDIVISION_NAMES = {1: "beat", 2: "½ beat", 3: "⅓ beat", 4: "¼ beat"}

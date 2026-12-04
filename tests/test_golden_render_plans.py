@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 import ezmvm.render as render_mod
+from ezmvm.storage import load_project
 from ezmvm.config import Project
 from ezmvm.media import ffmpeg_exe
 
@@ -49,7 +50,7 @@ def plan_text(runs, replacements) -> str:
 
 
 def load(name: str, media: Path, tmp_path: Path) -> Project:
-    p = Project.load(PROJECTS / f"{name}.toml")
+    p = load_project(PROJECTS / f"{name}.toml")
     p.base_dir = media
     p.output.path = str(tmp_path / "out.mp4")
     p.output.width, p.output.height, p.output.fps, p.output.preset = 320, 180, 12, "ultrafast"
