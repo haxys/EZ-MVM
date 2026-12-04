@@ -433,6 +433,7 @@ class Inspector(QStackedWidget):
         self.s_effects = EffectsEditor(self.registry)
         f.addRow("Effects\n(every shot)", self.s_effects)
         f.addRow(self.s_info)
+        _commit_on_finish(self.s_bpm, self.s_every)
 
         def setter(attr, getter):
             return lambda *_: self._emit_section(lambda spec: setattr(spec, attr, getter()))
@@ -503,6 +504,7 @@ class Inspector(QStackedWidget):
         f.addRow("Layout", self.h_layout)
         f.addRow("Transition out", self.h_trans)
         f.addRow("Transition length", self.h_dur)
+        _commit_on_finish(self.h_beats, self.h_dur)
         lay.addLayout(f)
         fx = QGroupBox("Effects")
         fx_lay = QVBoxLayout(fx)
@@ -556,6 +558,7 @@ class Inspector(QStackedWidget):
         from ezmvm.gui.app import FilePicker, VIDEO_FILTER  # local import avoids a cycle
         shot = tl.shots[index]
         self._shot = index
+        refocus = self._focused_slot_field()
         self._loading = True
         beats = edit._beats_in(tl, index)
         state = "pinned" if shot.spec_index is not None else "generated (editing pins it)"
@@ -595,6 +598,7 @@ class Inspector(QStackedWidget):
             clip.setText(spec_slot.clip if spec_slot and spec_slot.clip else "")
             start = QDoubleSpinBox(minimum=0, maximum=24 * 3600, decimals=2, suffix=" s")
             start.setValue(spec_slot.start if spec_slot else 0)
+            _commit_on_finish(start)
             g.addRow("Label", label)
             follow = QComboBox()
             follow.addItem("No: its own clip", None)
@@ -634,6 +638,7 @@ class Inspector(QStackedWidget):
                              "changes (pitch kept) and fades with the transitions.")
             sound.setChecked(bool(spec_slot and spec_slot.audio))
             vol = QSpinBox(minimum=0, maximum=400, singleStep=10, suffix=" %")
+            _commit_on_finish(vol)
             vol.setValue(round((spec_slot.volume if spec_slot and spec_slot.volume is not None else 1.0) * 100))
             vol.setEnabled(sound.isChecked())
             row = QHBoxLayout()
@@ -660,16 +665,40 @@ class Inspector(QStackedWidget):
             following = follow.currentData() is not None
             for w in (clip, start, sync):
                 w.setEnabled(not following)
+            for name, w in (("label", label), ("follow", follow), ("clip", clip.edit), ("start", start),
+                            ("sync", sync), ("sound", sound), ("volume", vol)):
+                w.setObjectName(f"slot{j}.{name}")
             follow.currentIndexChanged.connect(lambda _i, j=j, w=follow: self._emit_shot(
                 lambda s: edit.set_slot(s, j, follow=w.currentData())))
             self.h_slots.addWidget(box)
         self._loading = False
         self.setCurrentIndex(2)
+        if refocus:
+            target = self.findChild(QWidget, refocus)
+            if target is not None and target.isEnabled():
+                target.setFocus(Qt.OtherFocusReason)
+
+    def _focused_slot_field(self) -> str | None:
+        """The name of the slot field that has keyboard focus, so it can get it back after a rebuild."""
+        from PySide6.QtWidgets import QApplication
+        w = QApplication.focusWidget()
+        while w is not None and w is not self:
+            if w.objectName().startswith("slot"):
+                return w.objectName()
+            w = w.parentWidget()
+        return None
 
     def clear(self) -> None:
         self._shot = None
         self._section_spec = None
         self.setCurrentIndex(0)
+
+
+def _commit_on_finish(*spins) -> None:
+    """Make number fields report a value only when it is committed (Enter, Tab, leaving the field, the arrows),
+    not on every keystroke: each value rebuilds the timeline, and typing "12" must not pass through 1."""
+    for s in spins:
+        s.setKeyboardTracking(False)
 
 
 class ThumbLoader(QObject):

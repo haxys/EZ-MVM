@@ -1,4 +1,5 @@
 import csv
+import shutil
 
 import numpy as np
 import pytest
@@ -135,3 +136,47 @@ def test_cli_dry_run_writes_nothing(library, tmp_path, capsys):
     assert main(["split", str(library), str(out), "--dry-run"]) == 0
     assert "three.mp4: 3 scenes" in capsys.readouterr().out
     assert not out.exists()
+
+
+def test_cut_clip_at_a_chosen_frame(media, tmp_path):
+    from ezmvm.media import probe
+    from ezmvm.scenes import cut_clip
+
+    src = tmp_path / "long.mp4"
+    shutil.copy(media / "a.mp4", src)  # 5 s at 25 fps
+    parts = cut_clip(src, [2.0])
+    assert [p.name for p in parts] == ["long_a.mp4", "long_b.mp4"]
+    assert src.exists()  # the source is kept
+    assert abs(probe(parts[0]).duration - 2.0) < 0.05 and abs(probe(parts[1]).duration - 3.0) < 0.05
+    assert not [p for p in tmp_path.iterdir() if p.name.startswith(".ezmvm-cut")]  # no temp folder left
+    # Cutting again never overwrites the first parts.
+    again = cut_clip(src, [1.0])
+    assert [p.name for p in again] == ["long_a (2).mp4", "long_b (2).mp4"]
+    with pytest.raises(ValueError):
+        cut_clip(src, [0.0])
+
+
+def test_clip_parts_carry_beats_and_trims():
+    from ezmvm.config import Clip
+
+    c = Clip("clips/x.mp4", start=1.0, end=8.0, beats=[0.5, 2.0, 5.5, 7.0])
+    a, b, d = c.parts([3.0, 6.0], ["clips/x_a.mp4", "clips/x_b.mp4", "clips/x_c.mp4"])
+    assert (a.path, a.start, a.end, a.beats) == ("clips/x_a.mp4", 1.0, None, [0.5, 2.0])
+    assert (b.start, b.end, b.beats) == (0.0, None, [2.5])
+    assert (d.start, d.end, d.beats) == (0.0, 2.0, [1.0])
+    with pytest.raises(ValueError):
+        c.parts([3.0], ["only_one.mp4"])
+
+
+def test_cut_cli_replaces_the_clip_in_a_project(media, tmp_path):
+    from ezmvm.config import Clip, Project
+
+    src = tmp_path / "long.mp4"
+    shutil.copy(media / "a.mp4", src)
+    p = Project(base_dir=tmp_path)
+    p.clips = [Clip("long.mp4", beats=[1.0, 4.0]), Clip(str(media / "b.mp4"))]
+    p.save(tmp_path / "p.toml")
+    assert main(["cut", str(src), "2.5", "--project", str(tmp_path / "p.toml")]) == 0
+    back = Project.load(tmp_path / "p.toml")
+    assert [(c.path, c.beats) for c in back.clips[:2]] == [("long_a.mp4", [1.0]), ("long_b.mp4", [1.5])]
+    assert len(back.clips) == 3
