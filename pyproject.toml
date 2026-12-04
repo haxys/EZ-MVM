@@ -80,7 +80,7 @@ include_external_packages = true
 name = "The core never depends on Qt, the GUI or the CLI"
 type = "forbidden"
 source_modules = [
-    "ezmvm.choreography", "ezmvm.storage", "ezmvm.config", "ezmvm.edit", "ezmvm.grid", "ezmvm.timeline", "ezmvm.framing", "ezmvm.patterns",
+    "ezmvm.choreography", "ezmvm.storage", "ezmvm.config", "ezmvm.edit", "ezmvm.grid", "ezmvm.timeline", "ezmvm.autofill", "ezmvm.framing", "ezmvm.patterns",
     "ezmvm.clipsync", "ezmvm.effects", "ezmvm.credits", "ezmvm.plugins", "ezmvm.builtin",
     "ezmvm.render", "ezmvm.render_cache", "ezmvm.media", "ezmvm.scenes",
 ]
@@ -90,7 +90,7 @@ forbidden_modules = ["PySide6", "ezmvm.gui", "ezmvm.cli"]
 name = "Timeline resolution reads clip files only through a FootageCatalog"
 type = "forbidden"
 source_modules = [
-    "ezmvm.footage", "ezmvm.timeline", "ezmvm.clipsync", "ezmvm.effects", "ezmvm.edit", "ezmvm.grid",
+    "ezmvm.footage", "ezmvm.timeline", "ezmvm.autofill", "ezmvm.clipsync", "ezmvm.effects", "ezmvm.edit", "ezmvm.grid",
     "ezmvm.framing", "ezmvm.choreography",
 ]
 forbidden_modules = ["ezmvm.media", "ezmvm.scenes", "ezmvm.clip_analysis", "ezmvm.render", "subprocess"]
@@ -102,3 +102,9 @@ name = "The choreography model knows nothing about files or TOML"
 type = "forbidden"
 source_modules = ["ezmvm.choreography"]
 forbidden_modules = ["ezmvm.storage", "ezmvm.config", "tomllib", "tomli", "tomli_w"]
+
+[[tool.importlinter.contracts]]
+name = "Auto-fill is a part the resolver uses, never the other way round"
+type = "forbidden"
+source_modules = ["ezmvm.autofill"]
+forbidden_modules = ["ezmvm.timeline.resolve", "ezmvm.edit", "ezmvm.render"]
