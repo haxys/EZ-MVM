@@ -1,0 +1,104 @@
+clips = [
+    { path = "a.mp4", start = 0.0 },
+    { path = "tall.mp4", start = 0.0 },
+    { path = "b.mp4", start = 0.0 },
+]
+
+[audio]
+path = "song.wav"
+start = 0.0
+fade_out = 2.0
+duck = 1.0
+
+[output]
+path = "output.mp4"
+width = 1920
+height = 1080
+fps = 30
+fit = "crop"
+crf = 20
+preset = "medium"
+
+[beats]
+detector = "spectral"
+every = 4
+offset = 0
+min_shot = 0.25
+time_signature = "4/4"
+subdivision = 1
+
+[transitions]
+pool = [
+    "cut",
+]
+mode = "cycle"
+duration = 0.3
+layout_change_duration = 0.6
+
+[sequencer]
+name = "sequential"
+seed = 2
+
+[variety]
+wild = false
+clips = true
+transitions = false
+lengths = false
+syncopation = false
+swing = false
+swing_amount = 0.62
+layouts = false
+
+[[sections]]
+name = "Verse"
+start = 0.0
+bpm = 120
+first_beat = 0.0
+color = "#2f9e6a"
+layout = "single"
+
+[[sections.shots]]
+beats = 4
+slots = [
+    { start = 0.0, label = "hero" },
+]
+transition = "fade"
+
+[[sections.shots]]
+beats = 2
+layout = "triptych"
+slots = [
+    { clip = "tall.mp4", start = 0.5 },
+    { start = 0.0, label = "B", color = "#ff0000" },
+    { start = 0.0 },
+]
+transition_duration = 0.2
+label = "Wall"
+
+[[sections.shots]]
+beats = 2.5
+slots = [
+    { clip = "a.mp4", start = 0.0, sync = false, audio = true, volume = 0.5 },
+]
+effects = []
+
+[[sections]]
+name = "Chorus"
+start = 8.0
+bpm = 240
+first_beat = 8.0
+every = 2
+layout = "triptych_mirror"
+transitions = [
+    "wipeleft",
+    "cut",
+]
+effects = [
+    { type = "pulse", on = "major" },
+]
+
+[[sections]]
+name = "Chorus"
+start = 12.0
+every = 3
+layout = "split"

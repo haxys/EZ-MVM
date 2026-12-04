@@ -1,0 +1,10 @@
+== Sync     0.00s -   16.00s  (120.0 BPM, 4/4, 32 beats, 8 bars)
+      0.00s   2.00s  single           bounce.mp4@0.50 ♪4  -> cut 0.00s
+      2.00s   2.00s  single           a.mp4@0.70 ♪2 ramp x2.00→x0.50 lands 1.00s  -> cut 0.00s  fx: speed_ramp
+      4.00s   1.00s  single           ...a.mp4@3.20 ramp x0.50  -> cut 0.00s
+      5.00s   2.00s  single           bounce.mp4@1.00  -> cut 0.00s  fx: pulse
+      7.00s   2.00s  single           a.mp4@0.20 ♪1  -> cut 0.00s
+      9.00s   2.00s  single           bounce.mp4@1.50 ♪4  -> cut 0.00s
+     11.00s   2.00s  single           a.mp4@2.70 ♪1  -> cut 0.00s
+     13.00s   2.00s  single           bounce.mp4@1.50 ♪4  -> cut 0.00s
+     15.00s   1.00s  single           a.mp4@2.20 ♪1  

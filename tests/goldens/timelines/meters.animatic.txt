@@ -1,0 +1,21 @@
+== Waltz     0.00s -    6.00s  (120.0 BPM, 3/4, 12 beats, 4 bars)
+      0.00s   0.77s  single           [Waltz 1]  -> cut 0.00s
+      0.77s   0.38s  single           [Waltz 2]  -> cut 0.00s
+      1.15s   1.12s  single           [Waltz 3]  -> cut 0.00s
+      2.27s   1.25s  single           [Waltz 4]  -> cut 0.00s
+      3.52s   1.50s  single           [Waltz 5]  -> cut 0.00s
+      5.02s   0.98s  single           [Waltz 6]  -> cut 0.00s
+== Six eight     6.00s -   11.00s  (180.0 BPM, 6/8, 15 beats, 8 bars)
+      6.00s   0.11s  single           [Six eight 1]  -> cut 0.00s
+      6.11s   0.56s  single           [Six eight 2]  -> cut 0.00s
+      6.67s   0.67s  single           [Six eight 3]  -> cut 0.00s
+      7.33s   0.67s  single           [Six eight 4]  -> cut 0.00s
+      8.00s   0.67s  single           [Six eight 5]  -> cut 0.00s
+      8.67s   0.67s  single           [Six eight 6]  -> cut 0.00s
+      9.33s   0.67s  single           [Six eight 7]  -> cut 0.00s
+     10.00s   0.67s  single           [Six eight 8]  -> cut 0.00s
+     10.67s   0.33s  single           [Six eight 9]  -> cut 0.00s
+== Common    11.00s -   16.00s  (120.0 BPM, 4/4, 10 beats, 3 bars)
+     11.00s   2.02s  single           [Common 1]  -> cut 0.00s
+     13.02s   2.00s  single           [Common 2]  -> cut 0.00s
+     15.02s   0.98s  single           [Common 3]  

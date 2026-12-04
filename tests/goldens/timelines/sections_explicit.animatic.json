@@ -1,0 +1,811 @@
+{
+ "duration": 16.0,
+ "sections": [
+  {
+   "name": "Verse",
+   "start": 0.0,
+   "end": 8.0,
+   "color": "#2f9e6a",
+   "bpm": 120,
+   "meter": "4/4",
+   "spec_index": 0,
+   "beats": [
+    0.0,
+    0.5,
+    1.0,
+    1.5,
+    2.0,
+    2.5,
+    3.0,
+    3.5,
+    4.0,
+    4.5,
+    5.0,
+    5.5,
+    6.0,
+    6.5,
+    7.0,
+    7.5
+   ],
+   "downbeats": [
+    0.0,
+    2.0,
+    4.0,
+    6.0
+   ]
+  },
+  {
+   "name": "Chorus",
+   "start": 8.0,
+   "end": 12.0,
+   "color": "#d8553b",
+   "bpm": 240,
+   "meter": "4/4",
+   "spec_index": 1,
+   "beats": [
+    8.0,
+    8.25,
+    8.5,
+    8.75,
+    9.0,
+    9.25,
+    9.5,
+    9.75,
+    10.0,
+    10.25,
+    10.5,
+    10.75,
+    11.0,
+    11.25,
+    11.5,
+    11.75
+   ],
+   "downbeats": [
+    8.0,
+    9.0,
+    10.0,
+    11.0
+   ]
+  },
+  {
+   "name": "Chorus",
+   "start": 12.0,
+   "end": 16.0,
+   "color": "#2f9e6a",
+   "bpm": 120.0,
+   "meter": "4/4",
+   "spec_index": 2,
+   "beats": [
+    12.02,
+    12.52,
+    13.02,
+    13.52,
+    14.02,
+    14.52,
+    15.02,
+    15.52
+   ],
+   "downbeats": [
+    12.02,
+    14.02
+   ]
+  }
+ ],
+ "shots": [
+  {
+   "start": 0.0,
+   "end": 2.0,
+   "section": 0,
+   "layout": "single",
+   "transition": "fade",
+   "transition_duration": 0.3,
+   "label": "Verse 1",
+   "spec_index": 0,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "hero",
+     "color": "#175036",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 2.0,
+   "end": 3.0,
+   "section": 0,
+   "layout": "triptych",
+   "transition": "center_expand",
+   "transition_duration": 0.2,
+   "label": "Wall",
+   "spec_index": 1,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "left",
+     "clip": "tall.mp4",
+     "start": 0.5,
+     "label": "Wall · left",
+     "color": "#2c9665",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    },
+    {
+     "name": "center",
+     "clip": null,
+     "start": 0.0,
+     "label": "B",
+     "color": "#ff0000",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    },
+    {
+     "name": "right",
+     "clip": null,
+     "start": 0.0,
+     "label": "Wall · right",
+     "color": "#31a56f",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 3.0,
+   "end": 4.25,
+   "section": 0,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Verse 3",
+   "spec_index": 2,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": "a.mp4",
+     "start": 0.0,
+     "label": "Verse 3",
+     "color": "#1c5f40",
+     "sync": false,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": true,
+     "volume": 0.5,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 4.25,
+   "end": 6.0,
+   "section": 0,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Verse 4",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Verse 4",
+     "color": "#31a66f",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 6.0,
+   "end": 8.0,
+   "section": 0,
+   "layout": "single",
+   "transition": "columns_in",
+   "transition_duration": 0.25,
+   "label": "Verse 5",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Verse 5",
+     "color": "#216f4b",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 8.0,
+   "end": 8.5,
+   "section": 1,
+   "layout": "triptych_mirror",
+   "transition": "wipeleft",
+   "transition_duration": 0.25,
+   "label": "Chorus 1",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [
+    {
+     "type": "pulse",
+     "options": {
+      "on": "major"
+     }
+    }
+   ],
+   "slots": [
+    {
+     "name": "center",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 1 · center",
+     "color": "#de6b54",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    },
+    {
+     "name": "sides",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 1 · sides",
+     "color": "#edaea1",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 8.5,
+   "end": 9.0,
+   "section": 1,
+   "layout": "triptych_mirror",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Chorus 2",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [
+    {
+     "type": "pulse",
+     "options": {
+      "on": "major"
+     }
+    }
+   ],
+   "slots": [
+    {
+     "name": "center",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 2 · center",
+     "color": "#90301d",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    },
+    {
+     "name": "sides",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 2 · sides",
+     "color": "#d64e32",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 9.0,
+   "end": 9.5,
+   "section": 1,
+   "layout": "triptych_mirror",
+   "transition": "wipeleft",
+   "transition_duration": 0.25,
+   "label": "Chorus 3",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [
+    {
+     "type": "pulse",
+     "options": {
+      "on": "major"
+     }
+    }
+   ],
+   "slots": [
+    {
+     "name": "center",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 3 · center",
+     "color": "#d74e32",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    },
+    {
+     "name": "sides",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 3 · sides",
+     "color": "#e6907f",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 9.5,
+   "end": 10.0,
+   "section": 1,
+   "layout": "triptych_mirror",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Chorus 4",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [
+    {
+     "type": "pulse",
+     "options": {
+      "on": "major"
+     }
+    }
+   ],
+   "slots": [
+    {
+     "name": "center",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 4 · center",
+     "color": "#a23620",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    },
+    {
+     "name": "sides",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 4 · sides",
+     "color": "#d95d44",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 10.0,
+   "end": 10.5,
+   "section": 1,
+   "layout": "triptych_mirror",
+   "transition": "wipeleft",
+   "transition_duration": 0.25,
+   "label": "Chorus 5",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [
+    {
+     "type": "pulse",
+     "options": {
+      "on": "major"
+     }
+    }
+   ],
+   "slots": [
+    {
+     "name": "center",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 5 · center",
+     "color": "#d95c44",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    },
+    {
+     "name": "sides",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 5 · sides",
+     "color": "#e99f90",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 10.5,
+   "end": 11.0,
+   "section": 1,
+   "layout": "triptych_mirror",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Chorus 6",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [
+    {
+     "type": "pulse",
+     "options": {
+      "on": "major"
+     }
+    }
+   ],
+   "slots": [
+    {
+     "name": "center",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 6 · center",
+     "color": "#b23c23",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    },
+    {
+     "name": "sides",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 6 · sides",
+     "color": "#dd6b54",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 11.0,
+   "end": 11.5,
+   "section": 1,
+   "layout": "triptych_mirror",
+   "transition": "wipeleft",
+   "transition_duration": 0.25,
+   "label": "Chorus 7",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [
+    {
+     "type": "pulse",
+     "options": {
+      "on": "major"
+     }
+    }
+   ],
+   "slots": [
+    {
+     "name": "center",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 7 · center",
+     "color": "#de6b54",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    },
+    {
+     "name": "sides",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 7 · sides",
+     "color": "#edaea1",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 11.5,
+   "end": 12.0,
+   "section": 1,
+   "layout": "triptych_mirror",
+   "transition": "squeeze_out",
+   "transition_duration": 0.25,
+   "label": "Chorus 8",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [
+    {
+     "type": "pulse",
+     "options": {
+      "on": "major"
+     }
+    }
+   ],
+   "slots": [
+    {
+     "name": "center",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 8 · center",
+     "color": "#90301d",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    },
+    {
+     "name": "sides",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 8 · sides",
+     "color": "#d64e32",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 12.0,
+   "end": 13.52,
+   "section": 2,
+   "layout": "split",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Chorus 1",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "left",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 1 · left",
+     "color": "#2c9665",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    },
+    {
+     "name": "right",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 1 · right",
+     "color": "#52cc93",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 13.52,
+   "end": 15.02,
+   "section": 2,
+   "layout": "split",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Chorus 2",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "left",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 2 · left",
+     "color": "#1c5f40",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    },
+    {
+     "name": "right",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 2 · right",
+     "color": "#31a56f",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 15.02,
+   "end": 16.0,
+   "section": 2,
+   "layout": "split",
+   "transition": null,
+   "transition_duration": 0.0,
+   "label": "Chorus 3",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "left",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 3 · left",
+     "color": "#31a66f",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    },
+    {
+     "name": "right",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 3 · right",
+     "color": "#62d09d",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  }
+ ]
+}

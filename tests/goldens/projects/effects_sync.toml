@@ -1,0 +1,37 @@
+# Clip sync on marked visual beats, speed ramp, pulse, and a follow after a ramp.
+[audio]
+path = "song.wav"
+[beats]
+min_shot = 0.25
+[transitions]
+pool = ["cut"]
+[clip_sync]
+max_speed = 0.1
+tolerance = 0.06
+[[clips]]
+path = "bounce.mp4"
+beats = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5]
+[[clips]]
+path = "a.mp4"
+beats = [1.2, 2.7]
+start = 0.2
+
+[[sections]]
+name = "Sync"
+start = 0.0
+bpm = 120
+first_beat = 0.0
+  [[sections.shots]]
+  beats = 4
+  slots = [{ clip = "bounce.mp4", start = 0.3 }]
+  [[sections.shots]]
+  beats = 4
+  slots = [{ clip = "a.mp4", start = 0.0 }]
+  effects = [{ type = "speed_ramp", fast = 2.0, slow = 0.5 }]
+  [[sections.shots]]
+  beats = 2
+  slots = [{ follow = "main" }]
+  [[sections.shots]]
+  beats = 4
+  slots = [{ clip = "bounce.mp4", start = 1.0, sync = false }]
+  effects = [{ type = "pulse", on = "beats", zoom = 0.2 }]

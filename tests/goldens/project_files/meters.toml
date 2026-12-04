@@ -1,0 +1,77 @@
+clips = [
+    { path = "a.mp4", start = 0.0 },
+    { path = "b.mp4", start = 0.0 },
+]
+
+[audio]
+path = "song.wav"
+start = 0.0
+fade_out = 2.0
+duck = 1.0
+
+[output]
+path = "output.mp4"
+width = 1920
+height = 1080
+fps = 30
+fit = "crop"
+crf = 20
+preset = "medium"
+
+[beats]
+detector = "spectral"
+every = 3
+offset = 0
+min_shot = 0.2
+time_signature = "3/4"
+subdivision = 4
+
+[transitions]
+pool = [
+    "cut",
+]
+mode = "cycle"
+duration = 0.3
+layout_change_duration = 0.6
+
+[sequencer]
+name = "sequential"
+
+[variety]
+wild = false
+clips = true
+transitions = false
+lengths = false
+syncopation = false
+swing = false
+swing_amount = 0.62
+layouts = false
+
+[[sections]]
+name = "Waltz"
+start = 0.0
+layout = "single"
+shots = [
+    { beats = 1.5 },
+    { beats = 0.75 },
+    { beats = 2.25 },
+]
+
+[[sections]]
+name = "Six eight"
+start = 6.0
+bpm = 180
+first_beat = 6.0
+time_signature = "6/8"
+every = 2
+layout = "single"
+shots = [
+    { beats = 0.3333 },
+]
+
+[[sections]]
+name = "Common"
+start = 11.0
+time_signature = "4/4"
+every = 4
+layout = "single"

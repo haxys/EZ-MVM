@@ -1,0 +1,101 @@
+[audio]
+path = "song.wav"
+start = 0.0
+fade_out = 2.0
+duck = 1.0
+
+[output]
+path = "output.mp4"
+width = 1920
+height = 1080
+fps = 30
+fit = "crop"
+crf = 20
+preset = "medium"
+
+[beats]
+detector = "spectral"
+every = 4
+offset = 0
+min_shot = 0.25
+time_signature = "4/4"
+subdivision = 1
+
+[transitions]
+pool = [
+    "cut",
+]
+mode = "cycle"
+duration = 0.3
+layout_change_duration = 0.6
+
+[sequencer]
+name = "sequential"
+
+[variety]
+wild = false
+clips = true
+transitions = false
+lengths = false
+syncopation = false
+swing = false
+swing_amount = 0.62
+layouts = false
+
+[[sections]]
+name = "Sync"
+start = 0.0
+bpm = 120
+first_beat = 0.0
+layout = "single"
+
+[[sections.shots]]
+beats = 4
+slots = [
+    { clip = "bounce.mp4", start = 0.3 },
+]
+
+[[sections.shots]]
+beats = 4
+slots = [
+    { clip = "a.mp4", start = 0.0 },
+]
+effects = [
+    { type = "speed_ramp", fast = 2.0, slow = 0.5 },
+]
+
+[[sections.shots]]
+beats = 2
+slots = [
+    { start = 0.0, follow = "main" },
+]
+
+[[sections.shots]]
+beats = 4
+slots = [
+    { clip = "bounce.mp4", start = 1.0, sync = false },
+]
+effects = [
+    { type = "pulse", on = "beats", zoom = 0.2 },
+]
+
+[[clips]]
+path = "bounce.mp4"
+start = 0.0
+beats = [
+    0.5,
+    1.0,
+    1.5,
+    2.0,
+    2.5,
+    3.0,
+    3.5,
+]
+
+[[clips]]
+path = "a.mp4"
+start = 0.2
+beats = [
+    1.2,
+    2.7,
+]

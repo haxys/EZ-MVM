@@ -1,0 +1,9 @@
+== Song     0.00s -   16.00s  (120.0 BPM, 4/4, 32 beats, 8 bars)
+      0.00s   2.02s  single           [Song 1]  -> fade 0.30s
+      2.02s   2.00s  single           [Song 2]  -> cut 0.00s
+      4.02s   2.00s  single           [Song 3]  -> slideleft 0.30s
+      6.02s   2.00s  single           [Song 4]  -> fade 0.30s
+      8.02s   2.00s  single           [Song 5]  -> cut 0.00s
+     10.02s   2.00s  single           [Song 6]  -> slideleft 0.30s
+     12.02s   2.00s  single           [Song 7]  -> fade 0.30s
+     14.02s   1.98s  single           [Song 8]  

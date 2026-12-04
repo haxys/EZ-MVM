@@ -1,0 +1,20 @@
+== One     0.00s -    4.00s  (120.0 BPM, 4/4, 8 beats, 2 bars)
+      0.00s   1.02s  single           a.mp4@0.00  -> cut 0.00s
+      1.02s   1.00s  single           a.mp4@3.75  -> cut 0.00s
+      2.02s   1.00s  single           a.mp4@1.87  -> cut 0.00s
+      3.02s   0.98s  single           a.mp4@0.92  -> columns_in 0.49s
+== Three     4.00s -    8.00s  (120.0 BPM, 4/4, 8 beats, 2 bars)
+      4.00s   1.02s  triptych         tall.mp4@0.00 | tall.mp4@3.95 | tall.mp4@2.25  -> cut 0.00s
+      5.02s   1.00s  triptych         tall.mp4@1.50 | tall.mp4@1.95 | tall.mp4@2.83  -> cut 0.00s
+      6.02s   1.00s  triptych         tall.mp4@1.00 | tall.mp4@0.44 | tall.mp4@2.57  -> cut 0.00s
+      7.02s   0.98s  triptych         tall.mp4@0.64 | tall.mp4@3.23 | tall.mp4@3.05  -> center_expand 0.49s
+== One again     8.00s -   12.00s  (120.0 BPM, 4/4, 8 beats, 2 bars)
+      8.00s   1.02s  single           a.mp4@0.00  -> cut 0.00s
+      9.02s   1.00s  single           a.mp4@3.45  -> cut 0.00s
+     10.02s   1.00s  single           a.mp4@1.87  -> cut 0.00s
+     11.02s   0.98s  single           a.mp4@1.08  -> columns_in 0.49s
+== Three again    12.00s -   16.00s  (120.0 BPM, 4/4, 8 beats, 2 bars)
+     12.00s   1.02s  triptych         tall.mp4@0.00 | tall.mp4@3.47 | tall.mp4@1.81  -> cut 0.00s
+     13.02s   1.00s  triptych         tall.mp4@0.58 | tall.mp4@0.93 | tall.mp4@2.80  -> cut 0.00s
+     14.02s   1.00s  triptych         tall.mp4@2.39 | tall.mp4@1.29 | tall.mp4@3.28  -> cut 0.00s
+     15.02s   0.98s  triptych         tall.mp4@3.76 | tall.mp4@0.30 | tall.mp4@1.60  

@@ -1,0 +1,305 @@
+{
+ "duration": 16.0,
+ "sections": [
+  {
+   "name": "Verse",
+   "start": 0.0,
+   "end": 8.0,
+   "color": "#3b6fd8",
+   "bpm": 120.0,
+   "meter": "4/4",
+   "spec_index": 0,
+   "beats": [
+    0.02,
+    0.52,
+    1.02,
+    1.52,
+    2.02,
+    2.52,
+    3.02,
+    3.52,
+    4.02,
+    4.52,
+    5.02,
+    5.52,
+    6.02,
+    6.52,
+    7.02,
+    7.52
+   ],
+   "downbeats": [
+    0.02,
+    2.02,
+    4.02,
+    6.02
+   ]
+  },
+  {
+   "name": "Chorus",
+   "start": 8.0,
+   "end": 16.0,
+   "color": "#d8553b",
+   "bpm": 120.0,
+   "meter": "4/4",
+   "spec_index": 1,
+   "beats": [
+    8.02,
+    8.52,
+    9.02,
+    9.52,
+    10.02,
+    10.52,
+    11.02,
+    11.52,
+    12.02,
+    12.52,
+    13.02,
+    13.52,
+    14.02,
+    14.52,
+    15.02,
+    15.52
+   ],
+   "downbeats": [
+    8.02,
+    10.02,
+    12.02,
+    14.02
+   ]
+  }
+ ],
+ "shots": [
+  {
+   "start": 0.0,
+   "end": 2.02,
+   "section": 0,
+   "layout": "single",
+   "transition": "fade",
+   "transition_duration": 0.3,
+   "label": "Verse 1",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Verse 1",
+     "color": "#1d4390",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 2.02,
+   "end": 4.02,
+   "section": 0,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Verse 2",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Verse 2",
+     "color": "#3269d7",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 4.02,
+   "end": 5.82,
+   "section": 0,
+   "layout": "single",
+   "transition": "wipeleft",
+   "transition_duration": 0.3,
+   "label": "Verse 3",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Verse 3",
+     "color": "#204ba2",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 5.82,
+   "end": 8.0,
+   "section": 0,
+   "layout": "single",
+   "transition": "slideup",
+   "transition_duration": 0.3,
+   "label": "Verse 4",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Verse 4",
+     "color": "#4476d9",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 8.0,
+   "end": 10.02,
+   "section": 1,
+   "layout": "single",
+   "transition": "fade",
+   "transition_duration": 0.3,
+   "label": "Chorus 1",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 1",
+     "color": "#b23c23",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 10.02,
+   "end": 12.02,
+   "section": 1,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Chorus 2",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 2",
+     "color": "#de6b54",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 12.02,
+   "end": 14.02,
+   "section": 1,
+   "layout": "single",
+   "transition": "fade",
+   "transition_duration": 0.3,
+   "label": "Chorus 3",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 3",
+     "color": "#90301d",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 14.02,
+   "end": 16.0,
+   "section": 1,
+   "layout": "single",
+   "transition": null,
+   "transition_duration": 0.0,
+   "label": "Chorus 4",
+   "spec_index": null,
+   "pattern": null,
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Chorus 4",
+     "color": "#d74e32",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  }
+ ]
+}

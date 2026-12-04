@@ -1,0 +1,19 @@
+# No sections: one generated section over the whole song, transitions cycled from the pool.
+[audio]
+path = "song.wav"
+[beats]
+every = 4
+min_shot = 0.75
+[transitions]
+pool = ["fade", "cut", "slideleft"]
+duration = 0.3
+[sequencer]
+seed = 1
+[[clips]]
+path = "a.mp4"
+[[clips]]
+path = "b.mp4"
+[[clips]]
+path = "tall.mp4"
+[[clips]]
+path = "bounce.mp4"

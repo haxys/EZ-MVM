@@ -1,0 +1,9 @@
+== A     0.00s -   16.00s  (120.0 BPM, 4/4, 32 beats, 8 bars)
+      0.00s   2.00s  split            a.mp4@0.00 | talk.mp4@0.00 +sound 100%  -> panel_drop 0.50s
+      2.00s   2.00s  triptych         ...a.mp4@2.00 | tall.mp4@0.00 | ...talk.mp4@2.00 +sound 30%  -> center_expand 0.50s
+      4.00s   2.00s  single           a.mp4@0.00  -> split_close 0.50s
+      6.00s   2.00s  wide_left        talk.mp4@0.00 | tall.mp4@2.41  -> seam_shift 0.50s
+      8.00s   2.00s  wide_right       tall.mp4@1.35 | a.mp4@2.48  -> seam_shift 0.50s
+     10.00s   2.00s  split            tall.mp4@0.59 | tall.mp4@1.80  -> split_slide 0.50s
+     12.00s   2.00s  split_mirror     tall.mp4@0.26  -> split_open 0.50s
+     14.00s   2.00s  single           talk.mp4@3.74  

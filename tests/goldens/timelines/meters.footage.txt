@@ -1,0 +1,21 @@
+== Waltz     0.00s -    6.00s  (120.0 BPM, 3/4, 12 beats, 4 bars)
+      0.00s   0.77s  single           a.mp4@0.00  -> cut 0.00s
+      0.77s   0.38s  single           a.mp4@4.29  -> cut 0.00s
+      1.15s   1.12s  single           a.mp4@1.70  -> cut 0.00s
+      2.27s   1.25s  single           a.mp4@3.32  -> cut 0.00s
+      3.52s   1.50s  single           a.mp4@0.72  -> cut 0.00s
+      5.02s   0.98s  single           a.mp4@1.28  -> cut 0.00s
+== Six eight     6.00s -   11.00s  (180.0 BPM, 6/8, 15 beats, 8 bars)
+      6.00s   0.11s  single           a.mp4@0.00  -> cut 0.00s
+      6.11s   0.56s  single           a.mp4@3.57  -> cut 0.00s
+      6.67s   0.67s  single           a.mp4@1.54  -> cut 0.00s
+      7.33s   0.67s  single           a.mp4@2.75  -> cut 0.00s
+      8.00s   0.67s  single           a.mp4@4.25  -> cut 0.00s
+      8.67s   0.67s  single           a.mp4@2.14  -> cut 0.00s
+      9.33s   0.67s  single           a.mp4@1.04  -> cut 0.00s
+     10.00s   0.67s  single           a.mp4@0.43  -> cut 0.00s
+     10.67s   0.33s  single           a.mp4@1.97  -> cut 0.00s
+== Common    11.00s -   16.00s  (120.0 BPM, 4/4, 10 beats, 3 bars)
+     11.00s   2.02s  single           a.mp4@0.00  -> cut 0.00s
+     13.02s   2.00s  single           a.mp4@2.33  -> cut 0.00s
+     15.02s   0.98s  single           a.mp4@3.79  

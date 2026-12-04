@@ -1,0 +1,393 @@
+{
+ "duration": 16.0,
+ "sections": [
+  {
+   "name": "All",
+   "start": 0.0,
+   "end": 8.0,
+   "color": "#3b6fd8",
+   "bpm": 120.0,
+   "meter": "4/4",
+   "spec_index": 0,
+   "beats": [
+    0.02,
+    0.52,
+    1.02,
+    1.52,
+    2.02,
+    2.52,
+    3.02,
+    3.52,
+    4.02,
+    4.52,
+    5.02,
+    5.52,
+    6.02,
+    6.52,
+    7.02,
+    7.52
+   ],
+   "downbeats": [
+    0.02,
+    2.02,
+    4.02,
+    6.02
+   ]
+  },
+  {
+   "name": "Picked",
+   "start": 8.0,
+   "end": 16.0,
+   "color": "#d8553b",
+   "bpm": 120.0,
+   "meter": "4/4",
+   "spec_index": 1,
+   "beats": [
+    8.02,
+    8.52,
+    9.02,
+    9.52,
+    10.02,
+    10.52,
+    11.02,
+    11.52,
+    12.02,
+    12.52,
+    13.02,
+    13.52,
+    14.02,
+    14.52,
+    15.02,
+    15.52
+   ],
+   "downbeats": [
+    8.02,
+    10.02,
+    12.02,
+    14.02
+   ]
+  }
+ ],
+ "shots": [
+  {
+   "start": 0.0,
+   "end": 2.02,
+   "section": 0,
+   "layout": "wide_left",
+   "transition": "panel_drop",
+   "transition_duration": 0.3,
+   "label": "All 1",
+   "spec_index": null,
+   "pattern": "Wide and tall",
+   "effects": [],
+   "slots": [
+    {
+     "name": "wide",
+     "clip": null,
+     "start": 0.0,
+     "label": "All 1 · wide",
+     "color": "#1d4390",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    },
+    {
+     "name": "narrow",
+     "clip": null,
+     "start": 0.0,
+     "label": "All 1 · narrow",
+     "color": "#3269d6",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 2.02,
+   "end": 4.02,
+   "section": 0,
+   "layout": "wide_left",
+   "transition": "split_open",
+   "transition_duration": 0.5,
+   "label": "All 2",
+   "spec_index": null,
+   "pattern": "Wide and tall",
+   "effects": [],
+   "slots": [
+    {
+     "name": "wide",
+     "clip": null,
+     "start": 0.0,
+     "label": "All 1 · wide",
+     "color": "#1d4390",
+     "sync": false,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": 0,
+     "follow": "wide",
+     "time_map": null
+    },
+    {
+     "name": "narrow",
+     "clip": null,
+     "start": 0.0,
+     "label": "All 2 · narrow",
+     "color": "#7fa1e6",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 4.02,
+   "end": 5.02,
+   "section": 0,
+   "layout": "single",
+   "transition": "fade",
+   "transition_duration": 0.3,
+   "label": "All 3",
+   "spec_index": null,
+   "pattern": "Quick cuts",
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "All 3",
+     "color": "#204ba2",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 5.02,
+   "end": 6.02,
+   "section": 0,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "All 4",
+   "spec_index": null,
+   "pattern": "Quick cuts",
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "All 4",
+     "color": "#4476d9",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 6.02,
+   "end": 7.02,
+   "section": 0,
+   "layout": "single",
+   "transition": "fade",
+   "transition_duration": 0.3,
+   "label": "All 5",
+   "spec_index": null,
+   "pattern": "Quick cuts",
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "All 5",
+     "color": "#2353b2",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 7.02,
+   "end": 8.0,
+   "section": 0,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "All 6",
+   "spec_index": null,
+   "pattern": "Quick cuts",
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "All 6",
+     "color": "#5482de",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 8.0,
+   "end": 10.02,
+   "section": 1,
+   "layout": "single",
+   "transition": "fade",
+   "transition_duration": 0.3,
+   "label": "Picked 1",
+   "spec_index": null,
+   "pattern": "Full frame",
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Picked 1",
+     "color": "#90301d",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 10.02,
+   "end": 12.02,
+   "section": 1,
+   "layout": "single",
+   "transition": "cut",
+   "transition_duration": 0.0,
+   "label": "Picked 2",
+   "spec_index": null,
+   "pattern": "Full frame",
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Picked 2",
+     "color": "#d74e32",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 12.02,
+   "end": 14.02,
+   "section": 1,
+   "layout": "single",
+   "transition": "fade",
+   "transition_duration": 0.3,
+   "label": "Picked 3",
+   "spec_index": null,
+   "pattern": "Full frame",
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Picked 3",
+     "color": "#a23620",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  },
+  {
+   "start": 14.02,
+   "end": 16.0,
+   "section": 1,
+   "layout": "single",
+   "transition": null,
+   "transition_duration": 0.0,
+   "label": "Picked 4",
+   "spec_index": null,
+   "pattern": "Full frame",
+   "effects": [],
+   "slots": [
+    {
+     "name": "main",
+     "clip": null,
+     "start": 0.0,
+     "label": "Picked 4",
+     "color": "#d95c44",
+     "sync": true,
+     "rate": 1.0,
+     "beat_hits": 0,
+     "audio": false,
+     "volume": 1.0,
+     "follows": null,
+     "follow": null,
+     "time_map": null
+    }
+   ]
+  }
+ ]
+}

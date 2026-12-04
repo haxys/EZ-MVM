@@ -1,0 +1,133 @@
+overlays = [
+    { type = "watermark", path = "logo.png" },
+]
+clips = []
+
+[audio]
+path = "song.mp3"
+start = 0.0
+fade_out = 2.0
+duck = 1.0
+
+[output]
+path = "my_video.mp4"
+width = 1920
+height = 1080
+fps = 30
+fit = "crop"
+crf = 20
+preset = "medium"
+
+[beats]
+detector = "spectral"
+every = 4
+offset = 0
+min_shot = 0.4
+time_signature = "4/4"
+subdivision = 2
+
+[transitions]
+pool = [
+    "fade",
+    "cut",
+]
+mode = "cycle"
+duration = 0.3
+layout_change_duration = 0.6
+
+[sequencer]
+name = "sequential"
+
+[variety]
+wild = false
+clips = true
+transitions = false
+lengths = false
+syncopation = false
+swing = false
+swing_amount = 0.62
+layouts = false
+
+[intro]
+path = "intro.mp4"
+duration = 3.0
+
+[credits]
+lines = [
+    "Song: Artist - Title",
+    "Footage: Show Name",
+    "Edited by: You",
+]
+duration = 0.0
+fontsize = 48
+color = "white"
+background = "black"
+scroll = true
+placement = "append"
+dim = 0.6
+
+[[sections]]
+name = "Intro"
+start = 0.0
+bpm = 92
+every = 8
+layout = "single"
+transitions = [
+    "fadeblack",
+]
+
+[[sections]]
+name = "Verse 1"
+start = 20.9
+every = 4
+layout = "single"
+
+[[sections.shots]]
+beats = 8
+slots = [
+    { start = 0.0, label = "wide: city at night" },
+]
+transition = "slideleft"
+
+[[sections.shots]]
+beats = 4
+layout = "triptych"
+slots = [
+    { start = 0.0, label = "tiktok A" },
+    { start = 0.0, label = "tiktok B" },
+    { start = 0.0, label = "tiktok C" },
+]
+transition = "fadewhite"
+
+[[sections.shots]]
+beats = 4
+layout = "triptych_mirror"
+slots = [
+    { start = 0.0, label = "lead singer" },
+    { clip = "clips/crowd.mp4", start = 12.5, label = "crowd" },
+]
+
+[[sections.shots]]
+beats = 4
+slots = [
+    { start = 0.0, label = "big jump" },
+]
+effects = [
+    { type = "speed_ramp", fast = 2.0, slow = 0.4, smooth = "blend" },
+]
+
+[[sections]]
+name = "Chorus"
+start = 62.6
+bpm = 128
+color = "#d8553b"
+every = 2
+layout = "triptych_mirror"
+transitions = [
+    "cut",
+    "cut",
+    "wipeleft",
+]
+effects = [
+    { type = "pulse", on = "major" },
+]

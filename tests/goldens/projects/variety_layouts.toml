@@ -1,0 +1,39 @@
+# Varied layouts: built-in and project patterns fill the gaps, roles carry clips across steps.
+[audio]
+path = "song.wav"
+[beats]
+every = 4
+min_shot = 0.2
+[transitions]
+pool = ["fade", "cut"]
+[sequencer]
+seed = 6
+[variety]
+layouts = true
+[[clips]]
+path = "a.mp4"
+[[clips]]
+path = "tall.mp4"
+[[clips]]
+path = "talk.mp4"
+[[clips]]
+path = "bounce.mp4"
+[[clips]]
+path = "b.mp4"
+
+[[patterns]]
+name = "Hold and swap"
+description = "Tall clip holds the centre."
+weight = 5
+steps = [
+  { layout = "triptych", bars = 1, roles = ["a", "hero", "b"], transition = "panel_drop" },
+  { layout = "triptych", bars = 1, roles = ["c", "hero", "d"] },
+]
+
+[[sections]]
+name = "All"
+start = 0.0
+[[sections]]
+name = "Picked"
+start = 8.0
+variety = { patterns = ["Hold and swap", "Full frame"] }

@@ -1,0 +1,93 @@
+clips = [
+    { path = "a.mp4", start = 0.0 },
+    { path = "tall.mp4", start = 0.0 },
+    { path = "talk.mp4", start = 0.0 },
+    { path = "bounce.mp4", start = 0.0 },
+    { path = "b.mp4", start = 0.0 },
+]
+
+[audio]
+path = "song.wav"
+start = 0.0
+fade_out = 2.0
+duck = 1.0
+
+[output]
+path = "output.mp4"
+width = 1920
+height = 1080
+fps = 30
+fit = "crop"
+crf = 20
+preset = "medium"
+
+[beats]
+detector = "spectral"
+every = 4
+offset = 0
+min_shot = 0.2
+time_signature = "4/4"
+subdivision = 1
+
+[transitions]
+pool = [
+    "fade",
+    "cut",
+]
+mode = "cycle"
+duration = 0.3
+layout_change_duration = 0.6
+
+[sequencer]
+name = "sequential"
+seed = 6
+
+[variety]
+wild = false
+clips = true
+transitions = false
+lengths = false
+syncopation = false
+swing = false
+swing_amount = 0.62
+layouts = true
+
+[[patterns]]
+name = "Hold and swap"
+description = "Tall clip holds the centre."
+weight = 5
+
+[[patterns.steps]]
+layout = "triptych"
+bars = 1
+roles = [
+    "a",
+    "hero",
+    "b",
+]
+transition = "panel_drop"
+
+[[patterns.steps]]
+layout = "triptych"
+bars = 1
+roles = [
+    "c",
+    "hero",
+    "d",
+]
+
+[[sections]]
+name = "All"
+start = 0.0
+layout = "single"
+
+[[sections]]
+name = "Picked"
+start = 8.0
+layout = "single"
+
+[sections.variety]
+patterns = [
+    "Hold and swap",
+    "Full frame",
+]

@@ -1,0 +1,46 @@
+$ ffmpeg -display_rotation 0 -i picture.mp4 -i soundtrack.m4a -map 0:v -map 1:a -c copy -movflags +faststart <out>/out.mp4
+
+$ ffmpeg -i shot_0000.mp4 -i shot_0001.mp4 -i shot_0002.mp4 -/filter_complex join_0000.txt -map [v] -an -r 12 -c:v libx264 -preset veryfast -crf 16 -g 12 join_0000.mp4
+[0:v]settb=AVTB,setpts=PTS-STARTPTS[s0];
+[1:v]settb=AVTB,setpts=PTS-STARTPTS[s1];
+[2:v]settb=AVTB,setpts=PTS-STARTPTS[s2];
+[s0][s1]xfade=transition=fade:duration=0.300:offset=1.974[x0];
+[x0][s2]xfade=transition=fade:duration=0.300:offset=3.971[x1];
+[x1]tpad=stop_mode=clone:stop_duration=1,trim=start_frame=0:end_frame=78,setpts=N/(12*TB),format=yuv420p[v]
+
+$ ffmpeg -i join_0000.mp4 -i <media>/logo.png -i <media>/intro.mp4 -/filter_complex graph.txt -map [vout] -an -c:v libx264 -preset ultrafast -crf 23 -pix_fmt yuv420p picture.mp4
+[0:v]settb=AVTB,setpts=N/(12*TB)[main];
+[1:v]format=rgba,scale=38:-2,colorchannelmixer=aa=0.500[wm1];[main][wm1]overlay=x=5:y=5:format=auto[ov0];
+color=c=black:s=320x180:r=12:d=2.000,format=yuva420p,colorchannelmixer=aa=0.400,fade=t=in:d=0.500:alpha=1,setpts=PTS+4.500/TB[cdim];
+[ov0][cdim]overlay=eof_action=pass:repeatlast=0[cdimmed];
+[cdimmed]drawtext=fontfile=font.<ext>:textfile=credit_0.txt:expansion=none:fontsize=48:fontcolor=white:borderw=3:bordercolor=black@0.7:shadowx=3:shadowy=3:shadowcolor=black@0.5:x=(w-text_w)/2:y='18':enable='between(t,4.500,6.500)',drawtext=fontfile=font.<ext>:textfile=credit_1.txt:expansion=none:fontsize=48:fontcolor=white:borderw=3:bordercolor=black@0.7:shadowx=3:shadowy=3:shadowcolor=black@0.5:x=(w-text_w)/2:y='90':enable='between(t,4.500,6.500)'[credited];
+[credited]format=yuv420p,setsar=1[vmain];
+[2:v]scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=12,format=yuv420p,trim=duration=1.000,settb=AVTB,setpts=PTS-STARTPTS[iv];
+[iv][vmain]concat=n=2:v=1:a=0[vout]
+
+$ ffmpeg -ss 0.000 -t 2.774 -i <media>/a.mp4 -/filter_complex shot_0000.txt -map [v] -an -c:v libx264 -preset veryfast -crf 16 -g 12 shot_0000.mp4
+color=c=black:s=320x180:r=12:d=2.274[base];
+[0:v]fps=12,tpad=stop_mode=clone:stop_duration=2.274,trim=duration=2.274,setpts=PTS-STARTPTS[c0_0];
+[c0_0]scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2,setsar=1[p0_0];
+[base][p0_0]overlay=x=0:y=0:eof_action=pass[o0];
+[o0]trim=duration=2.274,setpts=PTS-STARTPTS,format=yuv420p[v]
+
+$ ffmpeg -ss 1.683 -t 2.797 -i <media>/a.mp4 -/filter_complex shot_0001.txt -map [v] -an -c:v libx264 -preset veryfast -crf 16 -g 12 shot_0001.mp4
+color=c=black:s=320x180:r=12:d=2.297[base];
+[0:v]fps=12,tpad=stop_mode=clone:stop_duration=2.297,trim=duration=2.297,setpts=PTS-STARTPTS[c0_0];
+[c0_0]scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2,setsar=1[p0_0];
+[base][p0_0]overlay=x=0:y=0:eof_action=pass[o0];
+[o0]trim=duration=2.297,setpts=PTS-STARTPTS,format=yuv420p[v]
+
+$ ffmpeg -ss 2.280 -t 3.029 -i <media>/a.mp4 -/filter_complex shot_0002.txt -map [v] -an -c:v libx264 -preset veryfast -crf 16 -g 12 shot_0002.mp4
+color=c=black:s=320x180:r=12:d=2.529[base];
+[0:v]fps=12,tpad=stop_mode=clone:stop_duration=2.529,trim=duration=2.529,setpts=PTS-STARTPTS[c0_0];
+[c0_0]scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2,setsar=1[p0_0];
+[base][p0_0]overlay=x=0:y=0:eof_action=pass[o0];
+[o0]trim=duration=2.529,setpts=PTS-STARTPTS,format=yuv420p[v]
+
+$ ffmpeg -ss 1.000 -t 6.500 -i <media>/song.wav -/filter_complex audio.txt -map [aout] -c:a aac -b:a 256k soundtrack.m4a
+[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=duration=6.500,asetpts=PTS-STARTPTS,afade=t=out:st=5.500:d=1.000[amain];
+anullsrc=r=48000:cl=stereo,atrim=duration=1.000,aformat=sample_fmts=fltp[ia];
+[ia][amain]concat=n=2:v=0:a=1[aout]
+

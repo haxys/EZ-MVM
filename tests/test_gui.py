@@ -257,7 +257,6 @@ def test_remove_clip_from_slot(window, media, monkeypatch):
     ed.select_shot(0)
     ed.inspector.h_layout.setCurrentText("triptych")
     ed.assign_clips(0, 0, [str(media / "tall.mp4"), str(media / "a.mp4")])
-    from ezmvm.gui.timeline_editor import LANE_Y
     shot = ed.tl.shots[0]
     ed.canvas.context_slot = (0, 1)  # right-clicked the centre panel: its clip comes first
     acts = _menu_actions(ed, monkeypatch, "shots", shot.start + 0.1)

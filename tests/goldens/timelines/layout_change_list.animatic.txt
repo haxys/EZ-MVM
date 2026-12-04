@@ -1,0 +1,20 @@
+== One     0.00s -    4.00s  (120.0 BPM, 4/4, 8 beats, 2 bars)
+      0.00s   1.02s  single           [One 1]  -> cut 0.00s
+      1.02s   1.00s  single           [One 2]  -> cut 0.00s
+      2.02s   1.00s  single           [One 3]  -> cut 0.00s
+      3.02s   0.98s  single           [One 4]  -> columns_in 0.49s
+== Three     4.00s -    8.00s  (120.0 BPM, 4/4, 8 beats, 2 bars)
+      4.00s   1.02s  triptych         [Three 1 · left] | [Three 1 · center] | [Three 1 · right]  -> cut 0.00s
+      5.02s   1.00s  triptych         [Three 2 · left] | [Three 2 · center] | [Three 2 · right]  -> cut 0.00s
+      6.02s   1.00s  triptych         [Three 3 · left] | [Three 3 · center] | [Three 3 · right]  -> cut 0.00s
+      7.02s   0.98s  triptych         [Three 4 · left] | [Three 4 · center] | [Three 4 · right]  -> center_expand 0.49s
+== One again     8.00s -   12.00s  (120.0 BPM, 4/4, 8 beats, 2 bars)
+      8.00s   1.02s  single           [One again 1]  -> cut 0.00s
+      9.02s   1.00s  single           [One again 2]  -> cut 0.00s
+     10.02s   1.00s  single           [One again 3]  -> cut 0.00s
+     11.02s   0.98s  single           [One again 4]  -> columns_in 0.49s
+== Three again    12.00s -   16.00s  (120.0 BPM, 4/4, 8 beats, 2 bars)
+     12.00s   1.02s  triptych         [Three again 1 · left] | [Three again 1 · center] | [Three again 1 · right]  -> cut 0.00s
+     13.02s   1.00s  triptych         [Three again 2 · left] | [Three again 2 · center] | [Three again 2 · right]  -> cut 0.00s
+     14.02s   1.00s  triptych         [Three again 3 · left] | [Three again 3 · center] | [Three again 3 · right]  -> cut 0.00s
+     15.02s   0.98s  triptych         [Three again 4 · left] | [Three again 4 · center] | [Three again 4 · right]  

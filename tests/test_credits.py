@@ -1,7 +1,6 @@
 import subprocess
 
 import numpy as np
-import pytest
 
 from ezmvm.config import Clip, CreditsSettings, Project
 from ezmvm.credits import MIN_READ_SECONDS, READ_SECONDS, plan_credits

@@ -1,0 +1,54 @@
+clips = [
+    { path = "a.mp4", start = 0.0 },
+]
+
+[audio]
+path = "song.wav"
+start = 0.0
+fade_out = 2.0
+duck = 1.0
+
+[output]
+path = "output.mp4"
+width = 1920
+height = 1080
+fps = 30
+fit = "crop"
+crf = 20
+preset = "medium"
+
+[beats]
+detector = "spectral"
+every = 4
+offset = 0
+min_shot = 0.75
+time_signature = "3/4"
+subdivision = 1
+
+[transitions]
+pool = [
+    "fade",
+]
+mode = "cycle"
+duration = 0.3
+layout_change_duration = 0.6
+
+[sequencer]
+name = "sequential"
+
+[variety]
+wild = false
+clips = true
+transitions = false
+lengths = false
+syncopation = false
+swing = false
+swing_amount = 0.62
+layouts = false
+
+[clip_sync]
+enabled = true
+max_speed = 0.1
+tolerance = 0.06
+half_beats = false
+max_shift = 2.0

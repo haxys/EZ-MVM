@@ -1,0 +1,8 @@
+# An older file: bar length in clip_sync.beats_per_bar (now beats.time_signature).
+[audio]
+path = "song.wav"
+[clip_sync]
+beats_per_bar = 3
+half_beats = false
+[[clips]]
+path = "a.mp4"

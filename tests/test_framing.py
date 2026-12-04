@@ -7,7 +7,7 @@ import numpy as np
 from ezmvm.config import Project, SectionSpec, ShotSpec, SlotSpec
 from ezmvm.framing import Placement, carry, changed_regions, cover, plan_placements
 from ezmvm.media import ffmpeg_exe
-from ezmvm.plugins import Panel, default_registry
+from ezmvm.plugins import default_registry
 from ezmvm.timeline import build_timeline
 from conftest import make
 

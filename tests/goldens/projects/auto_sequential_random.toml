@@ -1,0 +1,21 @@
+# Varied clips off: the sequencer named here picks footage; transitions picked at random by transitions.seed.
+[audio]
+path = "song.wav"
+[beats]
+every = 2
+offset = 1
+min_shot = 0.5
+[transitions]
+pool = ["fade", "wipeleft", "cut"]
+mode = "random"
+seed = 7
+[sequencer]
+name = "sequential"
+[variety]
+clips = false
+[[clips]]
+path = "a.mp4"
+start = 0.5
+end = 4.0
+[[clips]]
+path = "b.mp4"

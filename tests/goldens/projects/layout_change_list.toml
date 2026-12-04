@@ -1,0 +1,30 @@
+# Explicit layout-change transitions cycled from a list.
+[audio]
+path = "song.wav"
+[beats]
+every = 2
+min_shot = 0.25
+[transitions]
+pool = ["cut"]
+layout_change = ["columns_in", "center_expand"]
+[[clips]]
+path = "a.mp4"
+[[clips]]
+path = "tall.mp4"
+
+[[sections]]
+name = "One"
+start = 0.0
+layout = "single"
+[[sections]]
+name = "Three"
+start = 4.0
+layout = "triptych"
+[[sections]]
+name = "One again"
+start = 8.0
+layout = "single"
+[[sections]]
+name = "Three again"
+start = 12.0
+layout = "triptych"

@@ -1,0 +1,24 @@
+# Section pattern "alternate": middle slots follow, outer ones swap in turn; default panel_drop transitions.
+[audio]
+path = "song.wav"
+[beats]
+every = 2
+min_shot = 0.25
+[sequencer]
+seed = 4
+[[clips]]
+path = "tall.mp4"
+[[clips]]
+path = "a.mp4"
+[[clips]]
+path = "b.mp4"
+
+[[sections]]
+name = "Swaps"
+start = 0.0
+layout = "triptych"
+pattern = "alternate"
+[[sections]]
+name = "Plain"
+start = 10.0
+layout = "single"
