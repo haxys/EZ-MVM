@@ -1,0 +1,45 @@
+"""What the Timeline tab's inspector says about a shot and its slots, without widgets."""
+
+from __future__ import annotations
+
+from ..choreography import Project
+from ..edit import beats_in
+from ..grid import format_beats
+from ..timeline import Timeline
+from ..timeline.model import Slot
+
+
+def clock(t: float) -> str:
+    """Seconds as m:ss, or m:ss.s when not a whole second."""
+    return f"{int(t // 60)}:{t % 60:04.1f}" if t % 1 else f"{int(t // 60)}:{int(t % 60):02d}"
+
+
+def shot_summary(tl: Timeline, index: int) -> str:
+    """One line on the shot: where it is, how long, the transition out, and whether it is pinned."""
+    shot = tl.shots[index]
+    state = "pinned" if shot.spec_index is not None else "generated (editing pins it)"
+    trans = f", then {shot.transition} ({shot.transition_duration:.2f}s)" if shot.transition else ""
+    return (f"{tl.sections[shot.section].name}: {clock(shot.start)} to {clock(shot.end)} "
+            f"({shot.end - shot.start:.2f}s, {format_beats(beats_in(tl, index))} beats){trans}. {state}.")
+
+
+def slot_notes(project: Project, slot: Slot | None) -> list[str]:
+    """How the resolved slot plays its clip: beat sync (when the clip has marked beats) or a speed ramp."""
+    if slot is None:
+        return []
+    notes = []
+    if slot.clip is not None and slot.sync and slot.time_map is None:
+        marked = next((c.beats for c in project.clips if str(project.resolve(c.path)) == str(slot.clip)), [])
+        if marked:
+            text = (f"{slot.beat_hits} marked beat{'s' if slot.beat_hits != 1 else ''} on the "
+                    f"beat; plays from {slot.start:.2f}s")
+            if abs(slot.rate - 1.0) > 1e-3:
+                text += f" at {slot.rate * 100:.0f}% speed"
+            notes.append(text)
+    if slot.time_map is not None:
+        tm = slot.time_map
+        text = f"Speed ramp: {tm.segments[0].speed:g}x, then {tm.segments[-1].speed:g}x"
+        if tm.landing is not None:  # an effect that doesn't say where it lands just gets the speeds
+            text += f" from {tm.landing:.2f}s into the shot (clip moment {tm.source_at(tm.landing):.2f}s)"
+        notes.append(text)
+    return notes
