@@ -352,3 +352,37 @@ def test_credits_settings_round_trip(window, tmp_path):
     window.credits_bg.setText("")
     window._credits_extra = CreditsSettings(background="bg.png")
     assert window.project_from_widgets().credits.background == "black"
+
+
+def test_typing_a_clip_start_keeps_focus_and_commits_once(window, media):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    ed = window.timeline
+    window.show()
+    window.activateWindow()
+    QTest.qWaitForWindowActive(window)
+    ed.assign_clips(0, 0, [str(media / "a.mp4")])
+    ed.select_shot(0)
+    start = ed.inspector.findChild(QtWidgets.QDoubleSpinBox, "slot0.start")
+    start.setFocus()
+    assert QtWidgets.QApplication.focusWidget() in (start, start.lineEdit())
+    start.lineEdit().selectAll()
+    builds = []
+    ed.inspector.changed.connect(lambda *_: builds.append(1))
+    QTest.keyClicks(start.lineEdit(), "1.5")  # used to rebuild the sidebar after the first digit
+    assert builds == [] and start.text().startswith("1.5")
+    QTest.keyClick(start.lineEdit(), Qt.Key_Return)
+    assert len(builds) == 1
+    assert window._loaded.sections[0].shots[0].slots[0].start == 1.5
+    # The sidebar was rebuilt, but the new field has the focus, so typing carries on.
+    again = ed.inspector.findChild(QtWidgets.QDoubleSpinBox, "slot0.start")
+    assert QtWidgets.QApplication.focusWidget() in (again, again.lineEdit())
+    QTest.keyClick(again.lineEdit(), Qt.Key_Backspace)  # deleting a digit no longer commits either
+    assert len(builds) == 1
+
+
+def test_number_fields_commit_when_finished(window):
+    ins = window.timeline.inspector
+    for spin in (ins.s_bpm, ins.s_every, ins.h_beats, ins.h_dur):
+        assert not spin.keyboardTracking()
