@@ -1,5 +1,7 @@
 """A slot can play its clip's own sound mixed with the song (off by default)."""
 
+from pathlib import Path
+
 import numpy as np
 
 from ezmvm.media import ProbeCatalog
@@ -124,3 +126,36 @@ def test_render_with_clip_sound(media, tmp_path):
     assert info.has_audio and abs(info.duration - 8.0) < 0.15
     mix = decode_audio(info.path, SR)
     assert _tone(mix, 0.1, 0.9) > 0.1 and _tone(mix, 1.3, 1.9) < 0.02
+
+
+def test_preview_audio_plays_the_song_until_a_slot_wants_clip_sound(media):
+    from contextlib import contextmanager
+
+    from ezmvm.app import PreviewAudio
+
+    mixed, busy = [], []
+
+    def mix(project, tl, out):
+        mixed.append(out)
+        out.write_bytes(b"")
+
+    @contextmanager
+    def wait():
+        busy.append(True)
+        yield
+
+    preview = PreviewAudio(mix)
+    song = str(media / "song.wav")
+    quiet = _project(media, [[SlotSpec(clip="talk.mp4")], [], [], []])
+    quiet.audio.start = 0.5
+    assert preview.source(song, quiet, lambda: 1 / 0) == (song, 0.5)  # no slot asks: nothing resolved
+    no_sound = _project(media, [[SlotSpec(clip="a.mp4", audio=True)], [], [], []])
+    assert preview.source(song, no_sound, lambda: _timeline(no_sound)) == (song, 0.0)  # the clip has none
+
+    loud = _project(media, [[SlotSpec(clip="talk.mp4", audio=True)], [], [], []])
+    path, offset = preview.source(song, loud, lambda: _timeline(loud), busy=wait)
+    assert offset == 0.0 and Path(path).name.startswith("preview_") and len(mixed) == len(busy) == 1
+    assert preview.source(song, loud, lambda: _timeline(loud), busy=wait)[0] == path and len(mixed) == 1  # cached
+    loud.audio.duck = 0.5
+    other, _ = preview.source(song, loud, lambda: _timeline(loud))
+    assert other != path and not Path(path).exists() and len(mixed) == 2  # one mix kept at a time
