@@ -23,7 +23,8 @@ from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QS
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QMenu,
                                QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
-from ezmvm.clipsync import MotionCurve, analyse_clip_cached, merge_beats
+from ezmvm.clip_analysis import MotionCurve, analyse_clip_cached
+from ezmvm.clipsync import merge_beats
 from ezmvm.config import Clip
 from ezmvm.media import probe
 from ezmvm.scenes import cut_clip
