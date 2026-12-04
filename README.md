@@ -68,6 +68,13 @@ can only start on a keyframe, so each cut moves to the next keyframe and a clip 
 the first frames of the next scene. Scene detectors are plugins (`ezmvm.scene_detectors`); `threshold`
 is the simple fixed-cutoff version, kept for comparison.
 
+**Missed a cut?** Split a clip by hand: double-click it on the *Music & clips* tab (or in the Timeline's
+clip bin), step to the first frame of the new scene with ←/→, and press **✂ Split here** (**C**). The two
+parts are saved next to the clip as `<clip>_a.mp4` and `<clip>_b.mp4` (frame-accurate, re-encoded like
+above) and take its place in the clip list; the original file is kept, and its marked beats go with the
+part they fall in. The dialog moves on to the second part, so you can keep going. From the CLI:
+`ezmvm cut CLIP SECONDS... [--project P]`.
+
 ### Choreograph first, render later
 
 Split the song into **sections** (verse, chorus, drop...), each with its own tempo, cut pacing, layout and

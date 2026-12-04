@@ -209,6 +209,57 @@ def split_video(source: Path, cuts: list[float], out_dir: Path, options: SplitOp
     return written
 
 
+def _unused(path: Path) -> Path:
+    n = 2
+    out = path
+    while out.exists():
+        out = path.with_name(f"{path.stem} ({n}){path.suffix}")
+        n += 1
+    return out
+
+
+def part_names(source: Path, count: int, ext: str) -> list[str]:
+    """`clip_a.mp4`, `clip_b.mp4`, ... (`clip_part01.mp4`, ... past 26 parts)."""
+    if count <= 26:
+        return [f"{source.stem}_{chr(97 + k)}{ext}" for k in range(count)]
+    return [f"{source.stem}_part{k + 1:02d}{ext}" for k in range(count)]
+
+
+def cut_clip(source: str | Path, cuts: list[float], out_dir: str | Path | None = None,
+             options: SplitOptions | None = None, cancel: threading.Event | None = None,
+             on_progress: Callable[[float], None] | None = None) -> list[Path]:
+    """Cut one video into parts at chosen times (seconds into it), e.g. at a scene cut the detector missed.
+
+    The parts go next to the source (or in `out_dir`) as `<name>_a`, `<name>_b`, ...; existing files are never
+    overwritten (a number is added instead) and the source is left as it is. Frame-accurate by default
+    (re-encoded, see the module notes), so each part starts on exactly the chosen frame.
+    """
+    source = Path(source)
+    options = options or SplitOptions()
+    info = probe(source)
+    duration = info.duration
+    cuts = sorted({round(float(c), 6) for c in cuts})
+    if not cuts:
+        raise ValueError("Choose where to cut the clip.")
+    frame = 1.0 / (info.fps or 30.0)
+    if cuts[0] < frame or (duration and cuts[-1] > duration - frame):
+        raise ValueError("A cut must leave at least one frame on each side.")
+    out_dir = Path(out_dir) if out_dir is not None else source.parent
+    out_dir.mkdir(parents=True, exist_ok=True)
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix=".ezmvm-cut-", dir=out_dir) as tmp:
+        written = split_video(source, cuts, Path(tmp), options, duration, cancel, on_progress)
+        if len(written) != len(cuts) + 1:
+            raise FFmpegError(f"Expected {len(cuts) + 1} parts but got {len(written)} (a fast, keyframe-bound "
+                              "cut can merge parts; use an accurate cut).")
+        out = []
+        for part, name in zip(written, part_names(source, len(written), written[0].suffix)):
+            dst = _unused(out_dir / name)
+            part.replace(dst)
+            out.append(dst)
+    return out
+
+
 def batch_split(input_dir: str | Path, output_dir: str | Path, options: SplitOptions | None = None, *,
                 registry: Registry | None = None, on_progress: Progress | None = None,
                 cancel: threading.Event | None = None) -> list[VideoResult]:

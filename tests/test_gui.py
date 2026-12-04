@@ -382,3 +382,70 @@ def test_beat_grid_and_time_signature(window, monkeypatch):
     window.time_sig.setCurrentText("6/8")
     assert window.project_from_widgets().beats.time_signature == "6/8"
     ed.canvas.grab()  # paints the grid without errors
+
+
+def test_typing_a_clip_start_keeps_focus_and_commits_once(window, media):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    ed = window.timeline
+    window.show()
+    window.activateWindow()
+    QTest.qWaitForWindowActive(window)
+    ed.assign_clips(0, 0, [str(media / "a.mp4")])
+    ed.select_shot(0)
+    start = ed.inspector.findChild(QtWidgets.QDoubleSpinBox, "slot0.start")
+    start.setFocus()
+    assert QtWidgets.QApplication.focusWidget() in (start, start.lineEdit())
+    start.lineEdit().selectAll()
+    builds = []
+    ed.inspector.changed.connect(lambda *_: builds.append(1))
+    QTest.keyClicks(start.lineEdit(), "1.5")  # used to rebuild the sidebar after the first digit
+    assert builds == [] and start.text().startswith("1.5")
+    QTest.keyClick(start.lineEdit(), Qt.Key_Return)
+    assert len(builds) == 1
+    assert window._loaded.sections[0].shots[0].slots[0].start == 1.5
+    # The sidebar was rebuilt, but the new field has the focus, so typing carries on.
+    again = ed.inspector.findChild(QtWidgets.QDoubleSpinBox, "slot0.start")
+    assert QtWidgets.QApplication.focusWidget() in (again, again.lineEdit())
+    QTest.keyClick(again.lineEdit(), Qt.Key_Backspace)  # deleting a digit no longer commits either
+    assert len(builds) == 1
+
+
+def test_number_fields_commit_when_finished(window):
+    ins = window.timeline.inspector
+    for spin in (ins.s_bpm, ins.s_every, ins.h_beats, ins.h_dur):
+        assert not spin.keyboardTracking()
+
+
+def test_split_a_clip_by_hand_in_the_beats_dialog(window, media, tmp_path):
+    import shutil
+
+    src = tmp_path / "long.mp4"
+    shutil.copy(media / "a.mp4", src)  # 5 s at 25 fps
+    window.add_clip_paths([str(src)])
+    row = window.clip_list.count() - 1
+    window._set_clip(window.clip_list.item(row), window.clip_at(row).__class__(str(src), beats=[1.0, 3.0]))
+    dlg = window.open_clip_beats(row)
+    assert dlg.split_btn.isVisibleTo(dlg)
+    dlg.seek(2.013)  # snapped to the start of the frame on screen
+    assert dlg.split_point() == 2.0
+    assert dlg.split(wait=True)
+    names = [window.clip_at(i).path for i in range(window.clip_list.count())]
+    assert names[row:] == [str(tmp_path / "long_a.mp4"), str(tmp_path / "long_b.mp4")]
+    assert window.clip_at(row).beats == [1.0] and window.clip_at(row + 1).beats == [1.0]
+    assert dlg.index == row + 1 and "long_b.mp4" in dlg.title.text()  # carries on with the second part
+    # In the app the cut runs in the background, and moving between clips waits for it.
+    from PySide6.QtTest import QTest
+    dlg.seek(1.5)
+    assert dlg.split() and not dlg.next_btn.isEnabled()
+    for _ in range(600):
+        if not dlg.splitting:
+            break
+        QTest.qWait(50)
+    assert not dlg.splitting
+    assert [window.clip_at(i).path for i in range(row, window.clip_list.count())] == [
+        str(tmp_path / n) for n in ("long_a.mp4", "long_b_a.mp4", "long_b_b.mp4")]
+    dlg.reject()  # Cancel keeps the cut
+    assert window.clip_list.count() == row + 3
+    assert any(c.path.endswith("long_b_b.mp4") for c in window.project_from_widgets().clips)

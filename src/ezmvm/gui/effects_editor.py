@@ -67,6 +67,7 @@ class EffectsEditor(QWidget):
             decimals = 0 if isinstance(p.default, int) else 2
             w = QDoubleSpinBox(decimals=decimals, singleStep=p.step)
             w.setRange(p.lo if p.lo is not None else -1e6, p.hi if p.hi is not None else 1e6)
+            w.setKeyboardTracking(False)  # commit on Enter/leaving the field, not on every keystroke
             w.valueChanged.connect(self._emit)
         return w
 
