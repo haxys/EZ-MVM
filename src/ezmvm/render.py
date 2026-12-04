@@ -601,8 +601,10 @@ class Renderer:
                    cancel=self.cancel)
         # The guides and credits run on their own clocks; a picture that ended early must not be padded by them.
         self._expect_frames(["-i", picture.name], work, round(total * f.fps) - 1, "the final picture")
-        run_ffmpeg(["-i", picture.name, "-i", sound.name, "-map", "0:v", "-map", "1:a", "-c", "copy",
-                    "-movflags", "+faststart", str(out_path)],
+        # The picture is already upright. Some FFmpeg builds carry a phone clip's rotation tag (display matrix)
+        # through to the encoded picture, and players then turn the whole video on its side: reset it here.
+        run_ffmpeg(["-display_rotation", "0", "-i", picture.name, "-i", sound.name, "-map", "0:v", "-map", "1:a",
+                    "-c", "copy", "-movflags", "+faststart", str(out_path)],
                    cwd=work, expected_duration=total, on_progress=lambda fr: self._report("final", 0.98 + 0.02 * fr),
                    cancel=self.cancel)
 
