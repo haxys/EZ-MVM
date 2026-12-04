@@ -577,10 +577,13 @@ class Renderer:
         boundary: the soundtrack stopped there while the picture ran on, and players stuttered.
         """
         f, p = self.fmt, self.p
+        # -reinit_filter 0: segments made from differently tagged clips (colour space, range) change the frame
+        # properties at a seam. FFmpeg would rebuild the filters there, restarting setpts' frame count N, so every
+        # frame after the seam was stamped over earlier ones and dropped: the picture came out short or froze.
         if main.suffix == ".txt":  # several joined segments: read them back to back as one stream
-            vin: list[list[str]] = [["-f", "concat", "-safe", "0", "-i", main.name]]
+            vin: list[list[str]] = [["-reinit_filter", "0", "-f", "concat", "-safe", "0", "-i", main.name]]
         else:
-            vin = [["-i", main.name]]  # cwd=work keeps names short
+            vin = [["-reinit_filter", "0", "-i", main.name]]  # cwd=work keeps names short
         # Timestamps come from the frame count, not the concat demuxer: the joined picture is exactly one frame
         # per 1/fps, and on macOS FFmpeg 9.0 sometimes stamped every segment after a seam with the seam's time,
         # so the picture jumped to its last frame there while the guides and sound ran on.

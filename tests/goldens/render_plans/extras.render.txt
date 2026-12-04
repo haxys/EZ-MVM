@@ -8,7 +8,7 @@ $ ffmpeg -i shot_0000.mp4 -i shot_0001.mp4 -i shot_0002.mp4 -/filter_complex joi
 [x0][s2]xfade=transition=fade:duration=0.300:offset=3.971[x1];
 [x1]tpad=stop_mode=clone:stop_duration=1,trim=start_frame=0:end_frame=78,setpts=N/(12*TB),format=yuv420p[v]
 
-$ ffmpeg -i join_0000.mp4 -i <media>/logo.png -i <media>/intro.mp4 -/filter_complex graph.txt -map [vout] -an -c:v libx264 -preset ultrafast -crf 23 -pix_fmt yuv420p picture.mp4
+$ ffmpeg -reinit_filter 0 -i join_0000.mp4 -i <media>/logo.png -i <media>/intro.mp4 -/filter_complex graph.txt -map [vout] -an -c:v libx264 -preset ultrafast -crf 23 -pix_fmt yuv420p picture.mp4
 [0:v]settb=AVTB,setpts=N/(12*TB)[main];
 [1:v]format=rgba,scale=38:-2,colorchannelmixer=aa=0.500[wm1];[main][wm1]overlay=x=5:y=5:format=auto[ov0];
 color=c=black:s=320x180:r=12:d=2.000,format=yuva420p,colorchannelmixer=aa=0.400,fade=t=in:d=0.500:alpha=1,setpts=PTS+4.500/TB[cdim];
