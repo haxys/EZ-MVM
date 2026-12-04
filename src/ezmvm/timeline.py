@@ -17,7 +17,8 @@ from typing import Sequence
 
 import numpy as np
 
-from .config import EffectSpec, Project, SectionSpec, ShotSpec, SlotSpec, VarietySettings, effective_variety
+from .config import (EffectSpec, Pattern, Project, SectionSpec, ShotSpec, SlotSpec, VarietySettings,
+                     effective_variety)
 from .grid import BeatGrid, Meter, section_meter
 from .media import probe
 from .plugins import Layout, Registry, Segment, SourceClip, TimeMap
@@ -58,6 +59,7 @@ class TimelineShot:
     label: str = ""
     spec_index: int | None = None  # index in its section's explicit `shots`, None if generated
     effects: list[EffectSpec] = field(default_factory=list)
+    pattern: str | None = None     # the pattern auto-fill made this shot from, if any
 
     @property
     def length(self) -> float:
@@ -205,6 +207,7 @@ class _Draft:
     label: str
     spec_index: int | None = None
     effects: list[EffectSpec] = field(default_factory=list)
+    pattern: str | None = None
 
 
 def _beats_after(beats: np.ndarray, t: float) -> np.ndarray:
@@ -213,7 +216,8 @@ def _beats_after(beats: np.ndarray, t: float) -> np.ndarray:
 
 
 def _plan_section(i: int, spec: SectionSpec, sec: TimelineSection, project: Project,
-                  variety: VarietySettings | None = None, rng: random.Random | None = None) -> list[_Draft]:
+                  variety: VarietySettings | None = None, rng: random.Random | None = None,
+                  fill: PatternFill | None = None) -> list[_Draft]:
     """Cut one section into shots: explicit shots first, generated shots for whatever is left.
 
     A shot that is N beats long ends on the Nth beat after it starts, so a section that begins on a
@@ -246,6 +250,10 @@ def _plan_section(i: int, spec: SectionSpec, sec: TimelineSection, project: Proj
     if pos < sec.end - 1e-6:
         ahead = _beats_after(sec.beats, pos)
         offset = project.beats.offset if not drafts and i == 0 else 0
+        first = len(sec.beats) - len(ahead)
+        if fill is not None and variety is not None and variety.layouts:
+            drafts += fill.plan(i, spec, sec, pos, first - 1 + offset, min_shot, variety, rng, len(drafts))
+            return drafts
         if variety is not None and (variety.lengths or variety.syncopation or variety.swing):
             cuts = variety_cuts(sec, pos, len(sec.beats) - len(ahead), every, offset, min_shot, variety, rng)
         else:
@@ -341,6 +349,142 @@ def variety_cuts(sec: TimelineSection, pos: float, first: int, every: int, offse
     return cuts
 
 
+# ----------------------------------------------------------------------------- patterns
+class PatternFill:
+    """Fills a gap with patterns (Variety "Varied layouts"): picks ones that fit the time left and that the
+    footage can actually play (enough clips of the right shape, long enough for every carried-over role)."""
+
+    AVOID_REPEAT = True
+
+    def __init__(self, project: Project, registry: Registry):
+        from . import patterns as pt
+        self.registry = registry
+        self.project = project
+        self.all = pt.available(project)
+        W, H = project.output.width, project.output.height
+        self.W, self.H = W, H
+        clips = source_clips(project)
+        self.clips = [(c.length, clip_shape_of(c.path)) for c in clips]
+        self._problems = {name: pt.check(a.pattern, registry) for name, a in self.all.items()}
+
+    def candidates(self, var: VarietySettings) -> list[Pattern]:
+        names = var.patterns if var.patterns else list(self.all)
+        missing = [n for n in names if n not in self.all]
+        if missing:
+            raise ValueError(f"Unknown pattern(s): {', '.join(missing)} (run `ezmvm patterns` to list them)")
+        return [self.all[n].pattern for n in names if not self._problems[n]]
+
+    def _shape(self, layout: str, j: int) -> str:
+        panels = [pn for pn in self.registry.create("layouts", layout).panels(self.W, self.H) if pn.slot == j]
+        return clip_shape(panels[0].w, panels[0].h) if panels else "horizontal"
+
+    def _roles(self, pattern: Pattern) -> list[list[str]]:
+        """Each step's role per slot, with blanks made into fresh unique roles."""
+        out, fresh = [], 0
+        for st in pattern.steps:
+            slots = self.registry.get("layouts", st.layout).slots
+            row = []
+            for j in range(len(slots)):
+                r = st.roles[j] if j < len(st.roles) and st.roles[j] else ""
+                if not r:
+                    fresh += 1
+                    r = f"_{fresh}"
+                row.append(r)
+            out.append(row)
+        return out
+
+    def _mix(self, pattern: Pattern) -> float:
+        """How well a pattern suits the footage: the average share of clips with each of its slots' shapes
+        (plus a floor), so a pile of vertical clips makes triptychs common and a few of them still show up."""
+        if not self.clips:
+            return 1.0
+        shapes = [self._shape(st.layout, j) for st in pattern.steps
+                  for j in range(len(self.registry.get("layouts", st.layout).slots))]
+        share = lambda sh: sum(1 for _, s in self.clips if s == sh) / len(self.clips)
+        return sum(0.15 + share(sh) for sh in shapes) / len(shapes)
+
+    def _footage_ok(self, pattern: Pattern, durations: list[float]) -> bool:
+        """Can the clips play this pattern? Every role needs its own clip of the right shape that lasts its
+        whole time on screen; roles never on screen together may share one (the sequencer spreads them)."""
+        if not self.clips:
+            return True  # nothing to check against (no footage yet): plan the edit anyway
+        rows = self._roles(pattern)
+        need: dict[str, list] = {}  # role -> [seconds, shape, first step, last step]
+        for k, (st, row) in enumerate(zip(pattern.steps, rows)):
+            for j, r in enumerate(row):
+                if r in need:
+                    need[r][0] += durations[k]
+                    need[r][3] = k
+                else:
+                    need[r] = [durations[k], self._shape(st.layout, j), k, k]
+        busy: dict[int, list[tuple[int, int]]] = {}
+        for secs, shape, a, b in sorted(need.values(), key=lambda x: -x[0]):
+            same = [n for n, (ln, sh) in enumerate(self.clips) if sh == shape] or list(range(len(self.clips)))
+            free = [n for n in same if self.clips[n][0] >= secs - 0.05
+                    and all(b < c or a > d for c, d in busy.get(n, []))]
+            if not free:
+                return False
+            n = min(free, key=lambda n: (len(busy.get(n, [])), self.clips[n][0]))  # keep long clips for holds
+            busy.setdefault(n, []).append((a, b))
+        return True
+
+    def plan(self, i: int, spec: SectionSpec, sec: TimelineSection, pos: float, origin: float, min_shot: float,
+             var: VarietySettings, rng: random.Random, n0: int) -> list[_Draft]:
+        grid = sec.grid
+        bpb = sec.meter.beats_per_bar if sec.meter else 4
+        cands = self.candidates(var)
+        drafts: list[_Draft] = []
+        a = float(origin)  # beat position where the next pattern's bars start
+        start_t = pos
+        end_pos = grid.position(sec.end)
+        prev_name = None
+        while start_t < sec.end - 1e-6:
+            fitting = []
+            for p in cands:
+                marks, t = [], a
+                for st in p.steps:
+                    t += st.bars * bpb
+                    marks.append(t)
+                if marks[-1] > end_pos + 0.05:
+                    continue
+                times = [start_t] + [grid.time_at(x) for x in marks]
+                if sec.end - times[-1] < min_shot - 0.03:  # don't leave a sliver: last step runs to the end
+                    times[-1] = sec.end
+                durs = [b - c for c, b in zip(times, times[1:])]
+                if min(durs) < min_shot - 0.03 or not self._footage_ok(p, durs):
+                    continue
+                fitting.append((p, times, marks[-1]))
+            if self.AVOID_REPEAT and len(fitting) > 1:
+                fitting = [f for f in fitting if f[0].name != prev_name] or fitting
+            if not fitting:
+                break
+            weights = [(max(f[0].weight, 0.0) or 1e-6) * self._mix(f[0]) for f in fitting]
+            p, times, a = rng.choices(fitting, weights=weights)[0]
+            rows = self._roles(p)
+            prev_slots: dict[str, str] = {}
+            for k, st in enumerate(p.steps):
+                names = self.registry.get("layouts", st.layout).slots
+                slots = [SlotSpec(follow=prev_slots[r]) if r in prev_slots else SlotSpec() for r in rows[k]]
+                prev_slots = {r: names[j] for j, r in enumerate(rows[k])}
+                last = k == len(p.steps) - 1
+                drafts.append(_Draft(times[k], times[k + 1], i, st.layout, slots, None if last else st.transition,
+                                     None, f"{spec.name} {n0 + len(drafts) + 1}", None, list(spec.effects or []),
+                                     p.name))
+            prev_name = p.name
+            start_t = times[-1]
+        if start_t < sec.end - 1e-6:  # no pattern fits what's left: plain shots in the section's layout
+            ahead = _beats_after(sec.beats, start_t)
+            every = spec.every or self.project.beats.every
+            cuts = choose_cuts(ahead[every - 1:], start_t, sec.end, every, 0, min_shot)
+            if drafts and cuts[-1] - cuts[0] < min_shot:
+                drafts[-1].end = sec.end
+            else:
+                for c, b in zip(cuts, cuts[1:]):
+                    drafts.append(_Draft(c, b, i, spec.layout, [], None, None, f"{spec.name} {n0 + len(drafts) + 1}",
+                                         None, list(spec.effects or [])))
+        return drafts
+
+
 PATTERNS = ("alternate",)
 PATTERN_TRANSITIONS = ["panel_drop"]  # default for a pattern section that sets no transitions
 
@@ -359,7 +503,7 @@ def _apply_patterns(drafts: list[_Draft], specs: Sequence[SectionSpec], registry
             continue
         if spec.pattern not in PATTERNS:
             raise ValueError(f"Section '{spec.name}': unknown pattern '{spec.pattern}' (try: {', '.join(PATTERNS)})")
-        if d.spec_index is not None or k == 0:
+        if d.spec_index is not None or k == 0 or d.pattern:
             continue
         prev = drafts[k - 1]
         names = registry.get("layouts", d.layout).slots
@@ -403,8 +547,11 @@ def build_timeline(project: Project, detected: np.ndarray, duration: float, regi
     keys = section_keys([sec.name for sec in sections])
     varieties = [effective_variety(project, spec if project.sections else None) for spec in kept_specs]
     drafts: list[_Draft] = []
+    fill: PatternFill | None = None
     for i, (spec, sec) in enumerate(zip(kept_specs, sections)):
-        drafts += _plan_section(i, spec, sec, project, varieties[i], section_rng(project, keys[i], "cuts"))
+        if varieties[i].layouts and fill is None:
+            fill = PatternFill(project, registry)  # loads patterns and probes clips once
+        drafts += _plan_section(i, spec, sec, project, varieties[i], section_rng(project, keys[i], "cuts"), fill)
     _apply_patterns(drafts, kept_specs, registry)
 
     # Transitions: explicit per shot, else from the section's pool (or the global one).
@@ -460,7 +607,7 @@ def build_timeline(project: Project, detected: np.ndarray, duration: float, regi
         for e in d.effects:
             registry.get("effects", e.type)  # fail early on typos
         shots.append(TimelineShot(d.start, d.end, d.section, d.layout, [], name, dur, d.label, d.spec_index,
-                                  list(d.effects)))
+                                  list(d.effects), d.pattern))
 
     follows = _fill_slots(project, drafts, shots, sections, registry, footage, varieties, keys)
     tl = Timeline(duration, sections, shots)
@@ -532,6 +679,20 @@ def _fill_slots(project: Project, drafts: Sequence[_Draft], shots: list[Timeline
             if path is None and not spec.color and clips:
                 needs.append((k, j))
 
+    # A slot that later shots continue ("follow") needs a clip that lasts the whole run, not just its shot.
+    continued_by: dict[tuple[int, int], tuple[int, int]] = {}
+    for k, j, _spec in follows:
+        continued_by[(k - 1, shots[k].slots[j].follows)] = (k, j)
+
+    def hold(k: int, j: int) -> float:
+        total, cur = 0.0, (k, j)
+        while True:
+            sh = shots[cur[0]]
+            total += sh.end - sh.start
+            if cur not in continued_by:
+                return total + sh.transition_duration
+            cur = continued_by[cur]
+
     if needs:
         fallback = registry.create("sequencers", project.sequencer.name, **project.sequencer.options)
         varied = registry.create("sequencers", "varied")
@@ -555,7 +716,7 @@ def _fill_slots(project: Project, drafts: Sequence[_Draft], shots: list[Timeline
             sequencer = sequencer_for(sec) if sec >= 0 else fallback
             if sec >= 0:  # planned on its own: edits elsewhere never re-roll this section's footage
                 rng = section_rng(project, keys[sec], f"clips:{shape}")
-            picked = sequencer.plan(pool, [shots[k].length for k, _ in group], rng)
+            picked = sequencer.plan(pool, [hold(k, j) for k, j in group], rng)
             if len(picked) != len(group):
                 raise RuntimeError(f"Sequencer '{sequencer.name}' returned {len(picked)} shots, "
                                    f"expected {len(group)}")
