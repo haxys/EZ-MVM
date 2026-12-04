@@ -13,42 +13,18 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
-    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
-    QPushButton,
     QVBoxLayout,
-    QWidget,
 )
 
+from ezmvm.gui.widgets import FolderPicker
 from ezmvm.media import Cancelled
 from ezmvm.scenes import SplitOptions, VideoResult, batch_split, check_folders
-
-
-class FolderPicker(QWidget):
-    def __init__(self, caption: str) -> None:
-        super().__init__()
-        self.caption = caption
-        self.edit = QLineEdit()
-        btn = QPushButton("Browse…")
-        btn.clicked.connect(self._browse)
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(self.edit, 1)
-        lay.addWidget(btn)
-
-    def _browse(self) -> None:
-        path = QFileDialog.getExistingDirectory(self, self.caption, self.edit.text())
-        if path:
-            self.edit.setText(path)
-
-    def text(self) -> str:
-        return self.edit.text().strip()
 
 
 class SplitWorker(QObject):

@@ -12,8 +12,8 @@ from pathlib import Path
 try:
     from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal
     from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
-    from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox,
-                                   QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
+    from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox,
+                                   QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
                                    QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit,
                                    QProgressBar, QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 except ImportError as exc:  # pragma: no cover
@@ -26,126 +26,15 @@ from ezmvm.choreography import (VARIETY_TOGGLES, AudioSettings, Clip, CreditsSet
 from ezmvm.credits import plan_credits
 from ezmvm.media import Cancelled
 from ezmvm.plugins import default_registry
+from ezmvm.gui.widgets import (AUDIO_FILTER, DROP_STYLE, IMAGE_FILTER, PROJECT_FILTER, VIDEO_FILTER,  # noqa: F401
+                               ClipList, DropLineEdit, FilePicker, local_paths)
 from ezmvm.scenes import VIDEO_EXTS
 
 
-VIDEO_FILTER = "Video (*.mp4 *.mkv *.mov *.webm *.avi *.m4v);;All files (*)"
-AUDIO_FILTER = "Audio (*.mp3 *.wav *.flac *.ogg *.m4a *.aac *.opus);;All files (*)"
-IMAGE_FILTER = "Images (*.png *.webp *.jpg *.jpeg);;All files (*)"
-PROJECT_FILTER = "EZ-MVM project (*.toml)"
 RESOLUTIONS = {"1080p (1920x1080)": (1920, 1080), "720p (1280x720)": (1280, 720),
                "4K (3840x2160)": (3840, 2160), "Vertical 1080x1920": (1080, 1920),
                "Square 1080x1080": (1080, 1080)}
 POSITIONS = ["bottom-right", "bottom-left", "top-right", "top-left", "center"]
-DROP_STYLE = "border: 2px dashed palette(highlight);"
-
-
-def _local_paths(mime) -> list[str]:
-    return [u.toLocalFile() for u in mime.urls() if u.isLocalFile()] if mime.hasUrls() else []
-
-
-class DropLineEdit(QLineEdit):
-    """A line edit that takes one dropped file with a wanted extension (instead of pasting its file:// URL)."""
-
-    def __init__(self, exts: set[str]) -> None:
-        super().__init__()
-        self.exts = exts
-
-    def _wanted(self, event) -> str | None:
-        files, _ = collect_media(_local_paths(event.mimeData())[:1], self.exts)
-        return files[0] if files else None
-
-    def dragEnterEvent(self, event) -> None:
-        if self._wanted(event):
-            event.acceptProposedAction()
-            self.setStyleSheet(DROP_STYLE)
-        else:
-            event.ignore()
-
-    def dragMoveEvent(self, event) -> None:
-        if self._wanted(event):
-            event.acceptProposedAction()
-        else:
-            event.ignore()
-
-    def dragLeaveEvent(self, event) -> None:
-        self.setStyleSheet("")
-
-    def dropEvent(self, event) -> None:
-        self.setStyleSheet("")
-        path = self._wanted(event)
-        if path:
-            self.setText(path)
-            event.acceptProposedAction()
-
-
-class ClipList(QListWidget):
-    """The clip list: drag to reorder, or drop video files and folders from the desktop to import them."""
-
-    def __init__(self, on_drop) -> None:
-        super().__init__()
-        self.on_drop = on_drop  # on_drop(paths, row): row is where they were dropped, or None for the end
-        self.setDragDropMode(QAbstractItemView.InternalMove)  # external file drops are handled below
-        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
-
-    def _drop_row(self, pos) -> int | None:
-        item = self.itemAt(pos)
-        if item is None:
-            return None
-        row = self.row(item)
-        return row + 1 if pos.y() > self.visualItemRect(item).center().y() else row
-
-    def dragEnterEvent(self, event) -> None:
-        if _local_paths(event.mimeData()):
-            event.acceptProposedAction()
-            self.setStyleSheet(DROP_STYLE)
-        else:
-            super().dragEnterEvent(event)
-
-    def dragMoveEvent(self, event) -> None:
-        if _local_paths(event.mimeData()):
-            event.acceptProposedAction()
-        else:
-            super().dragMoveEvent(event)
-
-    def dragLeaveEvent(self, event) -> None:
-        self.setStyleSheet("")
-        super().dragLeaveEvent(event)
-
-    def dropEvent(self, event) -> None:
-        self.setStyleSheet("")
-        paths = _local_paths(event.mimeData())
-        if not paths:
-            super().dropEvent(event)
-            return
-        event.setDropAction(Qt.CopyAction)
-        event.accept()
-        self.on_drop(paths, self._drop_row(event.position().toPoint()))
-
-
-class FilePicker(QWidget):
-    def __init__(self, caption: str, file_filter: str, save: bool = False) -> None:
-        super().__init__()
-        self.caption, self.file_filter, self.save = caption, file_filter, save
-        self.edit = QLineEdit() if save else DropLineEdit(filter_exts(file_filter))
-        btn = QPushButton("Browse…")
-        btn.clicked.connect(self._browse)
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(self.edit, 1)
-        lay.addWidget(btn)
-
-    def _browse(self) -> None:
-        dlg = QFileDialog.getSaveFileName if self.save else QFileDialog.getOpenFileName
-        path, _ = dlg(self, self.caption, self.edit.text(), self.file_filter)
-        if path:
-            self.edit.setText(path)
-
-    def text(self) -> str:
-        return self.edit.text().strip()
-
-    def setText(self, value: str) -> None:
-        self.edit.setText(value)
 
 
 class RenderWorker(QObject):
@@ -698,7 +587,8 @@ class MainWindow(QMainWindow):
         p.variety.swing_amount = round(self.swing_amount.value(), 2)
         p.variety.wild = self.wild_box.isChecked()
         if self.intro_box.isChecked() and self.intro_pick.text():
-            p.intro = IntroSettings(self.intro_pick.text())
+            # The GUI has no duration field; keep the project's (it sizes the animatic placeholder).
+            p.intro = IntroSettings(self.intro_pick.text(), *([base.intro.duration] if base.intro else []))
         # Keep any non-watermark overlays from the project file (e.g. from third-party plugins).
         p.overlays = [o for o in base.overlays if o.type != "watermark"]
         if self.wm_box.isChecked() and self.wm_pick.text():
