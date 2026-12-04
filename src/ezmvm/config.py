@@ -42,6 +42,9 @@ class BeatSettings:
     offset: int = 0            # skip this many beats before the first cut
     min_shot: float = 0.75     # never cut faster than this (seconds)
     options: dict[str, Any] = field(default_factory=dict)
+    # Beats per bar and how a beat divides: "4/4", "3/4", "6/8"... Bars count from each section's first beat.
+    time_signature: str = "4/4"
+    subdivision: int = 1       # timeline grid: 1 = beats, 2 = half beats, 3 = thirds, 4 = quarter beats
 
 
 @dataclass
@@ -82,7 +85,7 @@ class ClipSyncSettings:
     tolerance: float = 0.06    # a visual beat this close (seconds) to a music beat counts as on the beat
     half_beats: bool = True    # also accept the off-beat halfway between two beats (at half credit)
     max_shift: float = 2.0     # how far (seconds) sync may move a slot's in-point from where it was
-    beats_per_bar: int = 4     # major beats are every Nth beat from a section's first beat; 0 = treat all alike
+    # Major beats (the first of each bar) come from beats.time_signature (or a section's own).
 
 
 @dataclass
@@ -118,7 +121,9 @@ class EffectSpec:
 
 @dataclass
 class ShotSpec:
-    beats: int | None = None   # length in beats of the section's grid (default: the section's `every`)
+    # Length in beats of the section's grid (default: the section's `every`). Fractions work too:
+    # 0.5, 1.25, 2.75... land the cut on a half or quarter beat (thirds in 6/8: 1/3 = 0.3333).
+    beats: float | None = None
     layout: str | None = None  # default: the section's layout
     slots: list[SlotSpec] = field(default_factory=list)
     transition: str | None = None           # transition into the next shot
@@ -136,6 +141,7 @@ class SectionSpec:
     end: float | None = None   # default: the next section's start, or the end of the song
     bpm: float | None = None   # fixed tempo; default: use detected beats
     first_beat: float | None = None  # time of one beat in this section, to phase the bpm grid
+    time_signature: str | None = None  # e.g. "3/4" for a waltz bridge (default: beats.time_signature)
     color: str | None = None
     every: int | None = None   # cut every N beats (default: beats.every)
     layout: str = "single"
@@ -239,6 +245,15 @@ class Project:
             raw = dict(raw)
             shots = [build_shot(sh) for sh in raw.pop("shots", [])]
             return build(SectionSpec, {**raw, "shots": shots, "effects": build_effects(raw.pop("effects", None))})
+
+        data = dict(data)
+        sync_raw = dict(data.get("clip_sync", {}))
+        if "beats_per_bar" in sync_raw:  # older files: bar length lived here; it is now beats.time_signature
+            bpb = sync_raw.pop("beats_per_bar")
+            beats_raw = dict(data.get("beats", {}))
+            if "time_signature" not in beats_raw:  # 0 ("all beats alike") = one beat per bar
+                beats_raw["time_signature"] = f"{int(bpb) or 1}/4"
+            data["clip_sync"], data["beats"] = sync_raw, beats_raw
 
         overlays = []
         for raw in data.get("overlays", []):
@@ -356,6 +371,19 @@ class Project:
             problems.append("Output width and height must be even numbers.")
         if self.beats.every < 1:
             problems.append("beats.every must be at least 1.")
+        from .grid import SUBDIVISIONS, parse_meter
+        for where, ts in [("beats", self.beats.time_signature)] + [
+                (f"section '{sec.name}'", sec.time_signature) for sec in self.sections if sec.time_signature]:
+            try:
+                parse_meter(ts)
+            except ValueError as exc:
+                problems.append(f"{exc} ({where}).")
+        if self.beats.subdivision not in SUBDIVISIONS:
+            problems.append("beats.subdivision must be 1, 2, 3 or 4.")
+        for sec in self.sections:
+            for sh in sec.shots:
+                if sh.beats is not None and sh.beats <= 0:
+                    problems.append(f"Shot lengths must be more than 0 beats (section '{sec.name}').")
         if not 0 <= self.audio.duck <= 1:
             problems.append("audio.duck must be between 0 and 1.")
         for sec in self.sections:
@@ -399,6 +427,8 @@ fit = "crop"         # "crop" to fill the frame, or "pad" to letterbox
 detector = "spectral"  # run `ezmvm plugins` to list detectors
 every = 4              # cut every N beats
 min_shot = 0.75
+time_signature = "4/4" # beats per bar: "3/4" for a waltz, "6/8" counts two beats of three eighths
+# subdivision = 2      # timeline grid: 2 = half beats, 4 = quarter beats (3 = thirds, for 6/8)
 
 [transitions]
 pool = ["fade", "cut", "slideleft"]  # run `ezmvm plugins` to list transitions
@@ -434,7 +464,7 @@ end = 60.0
 #   transition = "fadewhite"
 #
 #   [[sections.shots]]
-#   beats = 4
+#   beats = 3.5             # fractions cut on a half or quarter beat
 #   slots = [{ clip = "clips/jump.mp4" }]
 #   effects = [{ type = "speed_ramp", fast = 2.0, slow = 0.4 }]  # fast into a beat, slow-mo after
 #
@@ -442,6 +472,7 @@ end = 60.0
 # name = "Chorus"
 # start = 32.0
 # every = 2
+# time_signature = "3/4"   # optional: this section's own meter
 # layout = "triptych_mirror"
 # effects = [{ type = "pulse", on = "major" }]  # frame "jumps" with the beat
 

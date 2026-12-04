@@ -340,10 +340,17 @@ class MainWindow(QMainWindow):
             self.detector.addItem(name, name)
             self.detector.setItemData(self.detector.count() - 1, desc, Qt.ToolTipRole)
         self.every = QSpinBox(minimum=1, maximum=64)
+        from ezmvm.grid import TIME_SIGNATURES
+        self.time_sig = QComboBox(editable=True)
+        self.time_sig.addItems(TIME_SIGNATURES)
+        self.time_sig.setToolTip("Beats per bar, so the app knows which beats are downbeats (bars count from "
+                                 "each section's first beat). 6/8, 9/8 and 12/8 count dotted-quarter beats: "
+                                 "6/8 is two beats a bar, each split in three. Sections can set their own.")
         self.min_shot = QDoubleSpinBox(minimum=0.1, maximum=30, singleStep=0.25, suffix=" s")
         self.bpm_label = QLabel("Not analysed yet.")
         f.addRow("Detector", self.detector)
         f.addRow("Cut every", self.every)
+        f.addRow("Time signature", self.time_sig)
         f.addRow("Shortest shot", self.min_shot)
         f.addRow("Tempo", self.bpm_label)
 
@@ -565,6 +572,7 @@ class MainWindow(QMainWindow):
 
         self._select(self.detector, p.beats.detector)
         self.every.setValue(p.beats.every)
+        self.time_sig.setCurrentText(p.beats.time_signature)
         self.min_shot.setValue(p.beats.min_shot)
         pool = set(p.transitions.pool)
         for i in range(self.trans_list.count()):
@@ -628,6 +636,7 @@ class MainWindow(QMainWindow):
         p.clip_sync.enabled = self.sync_box.isChecked()
         p.beats.detector = self.detector.currentData()
         p.beats.every = self.every.value()
+        p.beats.time_signature = self.time_sig.currentText().strip() or "4/4"
         p.beats.min_shot = self.min_shot.value()
         checked = [self.trans_list.item(i).data(Qt.UserRole) for i in range(self.trans_list.count())
                    if self.trans_list.item(i).checkState() == Qt.Checked]

@@ -28,13 +28,10 @@ def shot_context(project: Project, tl, k: int, width: int, height: int, fps: int
                  animatic: bool = False) -> EffectContext:
     """EffectContext for shot k of a timeline: its beats (and major beats) relative to its first frame."""
     shot = tl.shots[k]
-    bpb = project.clip_sync.beats_per_bar
     beats, strong = [], []
     for sec in tl.sections:
-        b = np.asarray(sec.beats, dtype=float)
-        beats += list(b)
-        if bpb and bpb > 0:
-            strong += list(b[::bpb])
+        beats += list(np.asarray(sec.beats, dtype=float))
+        strong += list(np.asarray(sec.downbeats, dtype=float))
     rel = sorted(round(b - shot.start, 4) for b in beats if -1e-6 <= b - shot.start < shot.length)
     rel_strong = sorted(round(b - shot.start, 4) for b in strong if -1e-6 <= b - shot.start < shot.length)
     incoming = tl.shots[k - 1].transition_duration if k > 0 else 0.0

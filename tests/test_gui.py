@@ -352,3 +352,33 @@ def test_credits_settings_round_trip(window, tmp_path):
     window.credits_bg.setText("")
     window._credits_extra = CreditsSettings(background="bg.png")
     assert window.project_from_widgets().credits.background == "black"
+
+
+def test_beat_grid_and_time_signature(window, monkeypatch):
+    ed = window.timeline
+    # Quarter-beat grid: the split menu offers the nearest quarter beat as well as the downbeat.
+    ed.grid_box.setCurrentIndex(ed.grid_box.findData(4))
+    assert window._loaded.beats.subdivision == 4 and ed.canvas.subdivision == 4
+    acts = _menu_actions(ed, monkeypatch, "shots", 2.6)
+    assert "Split shot at nearest ¼ beat 0:02.6" in acts
+    acts["Split shot at nearest ¼ beat 0:02.6"].trigger()
+    assert ed.tl.shots[1].end == 2.625
+    # Shot lengths step by the grid and take fractions.
+    ed.select_shot(1)
+    assert ed.inspector.h_beats.singleStep() == 0.25 and ed.inspector.h_beats.value() == 1.25
+    ed.inspector.h_beats.setValue(1.5)
+    assert ed.tl.shots[1].end == 2.75
+    # Section boundaries snap to the grid while dragged.
+    ed.add_section(4.0)
+    ed._drag_boundary(1, 5.13, True)
+    assert window._loaded.sections[1].start == 5.125
+    # A section's own time signature moves its downbeats.
+    ed.select_section(1)
+    ed.inspector.s_meter.setCurrentText("3/4")
+    ed.inspector._meter_edited()
+    assert window._loaded.sections[1].time_signature == "3/4"
+    assert str(ed.tl.sections[1].meter) == "3/4" and str(ed.tl.sections[0].meter) == "4/4"
+    # The project's time signature is on the Beats & transitions tab.
+    window.time_sig.setCurrentText("6/8")
+    assert window.project_from_widgets().beats.time_signature == "6/8"
+    ed.canvas.grab()  # paints the grid without errors

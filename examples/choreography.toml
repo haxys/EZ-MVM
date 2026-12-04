@@ -11,6 +11,8 @@ path = "my_video.mp4"
 [beats]
 every = 4          # default cut cadence: every 4 beats
 min_shot = 0.4
+time_signature = "4/4"  # beats per bar; sections can set their own
+subdivision = 2         # timeline grid: half beats
 
 [transitions]
 pool = ["fade", "cut"]

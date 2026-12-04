@@ -17,6 +17,7 @@ from typing import Sequence
 import numpy as np
 
 from .config import EffectSpec, Project, SectionSpec, ShotSpec, SlotSpec
+from .grid import BeatGrid, Meter, section_meter
 from .media import probe
 from .plugins import Layout, Registry, Segment, SourceClip, TimeMap
 from .plugins.base import visible_columns
@@ -72,6 +73,16 @@ class TimelineSection:
     beats: np.ndarray          # beat times inside [start, end)
     bpm: float | None
     spec_index: int = 0        # index in project.sections (0 for the implicit whole-song section)
+    meter: Meter = field(default_factory=Meter)  # time signature; bars count from the first beat
+
+    @property
+    def grid(self) -> BeatGrid:
+        return BeatGrid(self.beats)
+
+    @property
+    def downbeats(self) -> np.ndarray:
+        """The first beat of each bar."""
+        return self.grid.downbeats(self.meter.beats_per_bar)
 
 
 @dataclass
@@ -88,6 +99,11 @@ class Timeline:
     @property
     def cuts(self) -> list[float]:
         return [s.start for s in self.shots] + [self.duration]
+
+    @property
+    def downbeats(self) -> np.ndarray:
+        parts = [s.downbeats for s in self.sections if len(s.beats)]
+        return np.concatenate(parts) if parts else np.array([])
 
 
 # ----------------------------------------------------------------------------- helpers
@@ -199,19 +215,25 @@ def _plan_section(i: int, spec: SectionSpec, sec: TimelineSection, project: Proj
     """Cut one section into shots: explicit shots first, generated shots for whatever is left.
 
     A shot that is N beats long ends on the Nth beat after it starts, so a section that begins on a
-    downbeat with `every = 4` cuts on beats 5, 9, 13, ... (counting the first beat as 1).
+    downbeat with `every = 4` cuts on beats 5, 9, 13, ... (counting the first beat as 1). Explicit shots
+    may be fractional (2.5 beats): the cut lands that far along the beat grid, between two beats.
     """
     every = spec.every or project.beats.every
     min_shot = project.beats.min_shot
     drafts: list[_Draft] = []
     pos = sec.start
 
+    grid = sec.grid
+    last = len(sec.beats) - 1
     for n, shot in enumerate(spec.shots):
         if pos >= sec.end - 1e-6:
             break
         count = shot.beats or every
-        ahead = _beats_after(sec.beats, pos)
-        end = float(ahead[count - 1]) if count <= len(ahead) else sec.end
+        target = grid.anchor(pos) + count
+        end = grid.time_at(target) if target <= last + 1e-6 else sec.end
+        if end <= pos + 0.02:  # a fraction of a beat counted from a beat before an off-grid start
+            later = grid.ticks(12, lo=pos + 0.03)
+            end = float(later[0]) if len(later) else sec.end
         if sec.end - end < min_shot:  # don't leave a sliver at the end of the section
             end = sec.end
         effects = shot.effects if shot.effects is not None else (spec.effects or [])
@@ -275,7 +297,8 @@ def build_timeline(project: Project, detected: np.ndarray, duration: float, regi
         if end - start <= 0.05:
             continue
         color = spec.color or SECTION_COLORS[i % len(SECTION_COLORS)]
-        sections.append(TimelineSection(spec.name, start, end, color, np.array([]), None, i))
+        sections.append(TimelineSection(spec.name, start, end, color, np.array([]), None, i,
+                                        section_meter(project, spec if project.sections else None)))
         kept_specs.append(spec)
     if not sections:
         raise ValueError("No sections fall inside the song")
@@ -466,7 +489,8 @@ def describe(tl: Timeline) -> str:
     lines = []
     for si, sec in enumerate(tl.sections):
         bpm = f"{sec.bpm:.1f} BPM" if sec.bpm else "no beat"
-        lines.append(f"== {sec.name}  {sec.start:7.2f}s - {sec.end:7.2f}s  ({bpm}, {len(sec.beats)} beats)")
+        lines.append(f"== {sec.name}  {sec.start:7.2f}s - {sec.end:7.2f}s  ({bpm}, {sec.meter}, "
+                     f"{len(sec.beats)} beats, {len(sec.downbeats)} bars)")
         for shot in (s for s in tl.shots if s.section == si):
             content = " | ".join(_slot_text(s) for s in shot.slots)
             trans = f"-> {shot.transition} {shot.transition_duration:.2f}s" if shot.transition else ""

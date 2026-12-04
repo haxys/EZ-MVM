@@ -92,12 +92,14 @@ in a layout are drawn on top of earlier ones, so a layout plugin can overlap pan
 every shot (with a small icon of its layout) and the transitions between them. You can:
 - right-click the section lane to add, rename or delete sections, and drag the white handles to move them
   (**S** adds a section at the playhead);
-- click a section to set its tempo, cut pacing, layout, transition pool and color;
-- click a shot to change its length in beats, layout, outgoing transition, and what goes in each slot
+- click a section to set its tempo, time signature, cut pacing, layout, transition pool and color;
+- click a shot to change its length in beats (fractions too: 2.5 ends on a half beat), layout, outgoing
+  transition, and what goes in each slot
   (a label, or a clip and its in-point). Editing a generated shot **pins** it: it becomes explicit
   and stops following the section's rules. Pinned shots are drawn solid, generated ones dashed;
-- right-click a shot to **split** it at the downbeat (first beat of a bar, per `clip_sync.beats_per_bar`)
-  nearest the click, or at the nearest beat when the shot holds no downbeat (a one-bar shot). The second
+- right-click a shot to **split** it at the downbeat (first beat of a bar, per the time signature)
+  nearest the click, or at the nearest beat when the shot holds no downbeat (a one-bar shot), or at the
+  nearest point of the grid (see below). The second
   half carries on the same footage across a plain cut until you give it other clips. The same menu
   **removes** a clip from the slot under the cursor (or from every slot of the shot), so it goes back to
   a placeholder in the animatic and sequencer footage in the render;
@@ -107,6 +109,19 @@ every shot (with a small icon of its layout) and the transitions between them. Y
 - play the song (**Space**) with a moving playhead, and **tap tempo** (**T**, four or more taps on the
   beat) to set the current section's BPM and phase by ear;
 - undo/redo every edit (**Ctrl+Z** / **Ctrl+Y**). **Preview animatic** renders what you see.
+
+**Bars and the beat grid.** The beat detector finds beats; the **time signature** (Beats & transitions tab, or
+`[beats] time_signature`, default `"4/4"`) says how many make a bar, so EZ-MVM knows the downbeats. Bars
+count from each section's first beat, so start a section on a "one". A section can set its own
+(`time_signature = "3/4"` for a waltz bridge). 6/8, 9/8 and 12/8 count dotted-quarter beats, the pulse
+you'd clap and the one beat trackers usually find: 6/8 is two beats a bar, each split in three. Downbeats
+are the tall ticks in the beat lane and drive splitting, major-beat clip sync and `pulse` / `land` effects.
+
+The toolbar's **Grid** divides each beat into halves, thirds or quarters (`[beats] subdivision = 2`, 3 or
+4). The grid draws faint ticks between beats (when zoomed in enough), adds "Split shot at nearest ¼ beat" to
+the right-click menu, sets the step of a shot's length, and snaps dragged section boundaries (hold **Alt**
+to drag freely). In a project file, any shot length can be a fraction: `beats = 1.5`, `0.25`, or
+`0.3333` for a third. Between two beats the grid is spaced evenly, so it follows a drifting tempo.
 
 **Clip bin.** Below the timeline, the bin shows every clip with a thumbnail, its length, orientation
 (vertical, horizontal, square; phone rotation metadata is respected) and how often it's used.
@@ -162,8 +177,10 @@ max_speed = 0.1    # largest speed change, 0.1 = 90%..110%; 0 = never change spe
 tolerance = 0.06   # seconds; about two frames at 30 fps
 half_beats = true  # an impact halfway between two beats counts half
 max_shift = 2.0    # seconds the in-point may move from where the sequencer (or you) put it
-beats_per_bar = 4  # major beats are every 4th beat from a section's first beat; 0 = all beats alike
 ```
+
+Major beats (the first beat of each bar) come from the time signature (see "Bars and the beat grid"). Older
+project files with `clip_sync.beats_per_bar = N` load as `time_signature = "N/4"`.
 
 `ezmvm timeline P --with-clips` shows the result per slot: `clip.mp4@1.23 ♪2 x1.04` is in-point 1.23 s,
 two marked beats on the beat, 104% speed. Visual beat detectors are plugins (`ezmvm.visual_beat_detectors`).
