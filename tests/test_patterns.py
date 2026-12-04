@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from conftest import make
+from ezmvm.media import ProbeCatalog
 from ezmvm.storage import load_project, save_project
 from ezmvm import edit
 from ezmvm import patterns as pt
@@ -52,11 +53,11 @@ def test_builtin_patterns_are_valid():
 
 def test_layouts_vary_and_follow_carries_clips(footage):
     p = project(footage)
-    tl = build_timeline(p, BEATS, 32.0, REG)
+    tl = build_timeline(p, BEATS, 32.0, REG, catalog=ProbeCatalog())
     assert len({s.layout for s in tl.shots}) >= 3
     assert all(s.pattern for s in tl.shots)
     assert tl.shots[-1].end == 32.0
-    a = build_timeline(project(footage), BEATS, 32.0, REG)
+    a = build_timeline(project(footage), BEATS, 32.0, REG, catalog=ProbeCatalog())
     assert [(s.layout, s.start) for s in a.shots] == [(s.layout, s.start) for s in tl.shots]  # deterministic
     for k, s in enumerate(tl.shots):  # no shot outruns its clip: carried-over clips were cast long enough
         for sl in s.slots:
@@ -67,7 +68,7 @@ def test_layouts_vary_and_follow_carries_clips(footage):
 def test_held_role_gets_a_clip_that_lasts(footage):
     p = project(footage, patterns=["Long hold"])
     p.patterns = [Pattern("Long hold", [PatternStep("single", 2, ["A"]), PatternStep("split", 1, ["A", "B"])])]
-    tl = build_timeline(p, BEATS, 6.0, REG)
+    tl = build_timeline(p, BEATS, 6.0, REG, catalog=ProbeCatalog())
     assert [s.layout for s in tl.shots] == ["single", "split"]
     held = tl.shots[0].slots[0].clip
     assert held.name == "long.mp4"  # the only widescreen clip that lasts 6 s
@@ -79,18 +80,18 @@ def test_pattern_the_footage_cant_play_is_skipped(footage, tmp_path):
         make(tmp_path / f"s{n}.mp4", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=3")
     p = project(tmp_path, patterns=["Long hold", "Full frame"])
     p.patterns = [Pattern("Long hold", [PatternStep("single", 2, ["A"]), PatternStep("split", 2, ["A", "B"])])]
-    tl = build_timeline(p, BEATS, 16.0, REG)
+    tl = build_timeline(p, BEATS, 16.0, REG, catalog=ProbeCatalog())
     assert {s.pattern for s in tl.shots} == {"Full frame"}
 
 
 def test_pool_limits_patterns_and_sections_override(footage):
     p = project(footage, patterns=["Triptych"])
-    assert {s.layout for s in build_timeline(p, BEATS, 16.0, REG).shots} == {"triptych"}
+    assert {s.layout for s in build_timeline(p, BEATS, 16.0, REG, catalog=ProbeCatalog()).shots} == {"triptych"}
     p.variety.layouts = False
     p.sections = [SectionSpec("A", 0.0), SectionSpec("B", 8.0, variety=None)]
     from ezmvm.config import SectionVariety
     p.sections[1].variety = SectionVariety(layouts=True)
-    shots = build_timeline(p, BEATS, 16.0, REG).shots
+    shots = build_timeline(p, BEATS, 16.0, REG, catalog=ProbeCatalog()).shots
     assert all(s.pattern is None for s in shots if s.section == 0)
     assert all(s.layout == "triptych" for s in shots if s.section == 1)
 
@@ -104,7 +105,7 @@ def test_wild_card_includes_layouts():
 def test_shape_mix_steers_picks(footage, tmp_path):
     for n in range(4):
         make(tmp_path / f"t{n}.mp4", "-f", "lavfi", "-i", "testsrc2=s=180x320:r=25:d=3")
-    fill = PatternFill(project(tmp_path), REG)
+    fill = PatternFill(project(tmp_path), REG, catalog=ProbeCatalog())
     pats = {p.name: p for p in pt.builtin_patterns()}
     assert fill._mix(pats["Triptych"]) > fill._mix(pats["Full frame"])
 
@@ -118,11 +119,11 @@ def test_library_precedence_and_embedding(footage, library):
     av = pt.available(proj)
     assert av["Full frame"].source == "library" and av["Full frame"].pattern.description == "mine"
     assert av["Triptych"].source == "built-in"
-    tl = build_timeline(proj, BEATS, 8.0, REG)
+    tl = build_timeline(proj, BEATS, 8.0, REG, catalog=ProbeCatalog())
     assert pt.embed_used(proj, tl) == ["Duo"]
     assert pt.available(proj)["Duo"].source == "project"
     pt.save_library([])  # the project keeps its copy
-    assert {s.layout for s in build_timeline(proj, BEATS, 8.0, REG).shots} == {"split"}
+    assert {s.layout for s in build_timeline(proj, BEATS, 8.0, REG, catalog=ProbeCatalog()).shots} == {"split"}
 
 
 def test_check_catches_bad_patterns():
@@ -134,12 +135,12 @@ def test_check_catches_bad_patterns():
 
 def test_pinning_a_pattern_shot_keeps_its_carry_over(footage):
     p = project(footage, patterns=["Centre holds, sides alternate"])
-    tl = build_timeline(p, BEATS, 8.0, REG)
+    tl = build_timeline(p, BEATS, 8.0, REG, catalog=ProbeCatalog())
     edit.pin_shot(p, tl, 1)
     pinned = p.sections[0].shots[1]
     assert [sl.follow for sl in pinned.slots] == [None, "center", "right"]
     assert p.sections[0].shots[0].transition == "panel_drop"
-    tl2 = build_timeline(p, BEATS, 8.0, REG)
+    tl2 = build_timeline(p, BEATS, 8.0, REG, catalog=ProbeCatalog())
     assert [s.layout for s in tl2.shots[:2]] == ["triptych", "triptych"]
     assert tl2.shots[1].slots[1].clip == tl2.shots[0].slots[1].clip  # the centre still carries over
 

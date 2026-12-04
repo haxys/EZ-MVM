@@ -57,3 +57,8 @@ def test_a_stage_can_be_swapped_out(tmp_path):
     stages = [(name, (lambda r, n=name: seen.append(n)) if name == "clip sync" else fn) for name, fn in STAGES]
     r = run(fresh(tmp_path), stages)
     assert seen == ["clip sync"] and r.timeline is not None
+
+
+def test_the_caller_chooses_the_catalog(tmp_path):
+    with pytest.raises(TypeError, match="catalog"):
+        build_timeline(Project(base_dir=tmp_path), BEATS, DURATION, default_registry())  # no hidden disk access

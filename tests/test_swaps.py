@@ -5,6 +5,7 @@ import subprocess
 import numpy as np
 import pytest
 
+from ezmvm.media import ProbeCatalog
 from ezmvm.storage import project_from_dict, project_to_dict
 from ezmvm.config import Clip, Project, SectionSpec, ShotSpec
 from ezmvm.media import ffmpeg_exe, probe
@@ -71,7 +72,7 @@ def _pattern_project(media, layout="triptych", **section):
 
 
 def test_alternate_pattern_swaps_left_then_right(media):
-    tl = build_timeline(_pattern_project(media), np.arange(0, 8, 0.5), 8.0, REG, footage=False)
+    tl = build_timeline(_pattern_project(media), np.arange(0, 8, 0.5), 8.0, REG, footage=False, catalog=ProbeCatalog())
     shots = tl.shots
     assert len(shots) >= 8
     assert [s.follows for s in shots[0].slots] == [None, None, None]  # the first shot starts fresh
@@ -83,7 +84,7 @@ def test_alternate_pattern_swaps_left_then_right(media):
 
 
 def test_alternate_pattern_with_footage_keeps_the_centre_playing(media):
-    tl = build_timeline(_pattern_project(media), np.arange(0, 8, 0.5), 8.0, REG)
+    tl = build_timeline(_pattern_project(media), np.arange(0, 8, 0.5), 8.0, REG, catalog=ProbeCatalog())
     centre = [s.slots[1] for s in tl.shots]
     assert len({c.clip for c in centre}) == 1
     for prev, cur, shot in zip(centre, centre[1:], tl.shots):
@@ -93,7 +94,7 @@ def test_alternate_pattern_with_footage_keeps_the_centre_playing(media):
 def test_pattern_respects_section_transitions_and_explicit_shots(media):
     p = _pattern_project(media, layout="split", transitions=["panel_slide", "panel_pulse"],
                          shots=[ShotSpec(beats=2, layout="single")])
-    tl = build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG, footage=False)
+    tl = build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG, footage=False, catalog=ProbeCatalog())
     assert tl.shots[0].layout == "single"
     assert all(s.follows is None for s in tl.shots[1].slots)  # after a layout change: fresh
     assert [s.follows for s in tl.shots[2].slots] == [None, 1]
@@ -105,7 +106,7 @@ def test_unknown_pattern_fails(media):
     p = _pattern_project(media)
     p.sections[0].pattern = "zigzag"
     with pytest.raises(ValueError, match="zigzag"):
-        build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG, footage=False)
+        build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG, footage=False, catalog=ProbeCatalog())
     q = project_from_dict(project_to_dict(_pattern_project(media)), base_dir=media)
     assert q.sections[0].pattern == "alternate"
 

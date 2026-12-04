@@ -94,8 +94,6 @@ source_modules = [
     "ezmvm.framing", "ezmvm.choreography",
 ]
 forbidden_modules = ["ezmvm.media", "ezmvm.scenes", "ezmvm.clip_analysis", "ezmvm.render", "subprocess"]
-# The default adapter for callers that pass no catalog. Removed when callers pass catalogs explicitly (plan PR 6b).
-ignore_imports = ["ezmvm.wiring -> ezmvm.media"]
 
 [[tool.importlinter.contracts]]
 name = "The choreography model knows nothing about files or TOML"

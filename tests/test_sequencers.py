@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ezmvm.media import ProbeCatalog
 from ezmvm.builtin.sequencers import VariedSequencer, source_of
 from ezmvm.config import Clip, Project, SectionSpec, ShotSpec, SlotSpec
 from ezmvm.plugins import SourceClip, default_registry
@@ -72,7 +73,7 @@ def test_editing_one_section_leaves_other_sections_footage_alone(media, tmp_path
     def picks(sections, seed=0):
         p = _project(tmp_path, sections)
         p.sequencer.seed = seed
-        tl = build_timeline(p, np.arange(0.0, 8, 0.5), 8.0, REG)
+        tl = build_timeline(p, np.arange(0.0, 8, 0.5), 8.0, REG, catalog=ProbeCatalog())
         return [(sh.section, sl.clip.name, round(sl.start, 3)) for sh in tl.shots for sl in sh.slots]
 
     def secs(chorus_shots):
@@ -98,7 +99,7 @@ def test_varied_clips_on_by_default_even_for_projects_saved_as_sequential(media,
     p.transitions.pool = ["cut"]
     p.beats.every, p.beats.min_shot = 1, 0.25
     p.sequencer.name = "sequential"
-    srcs = lambda: [source_of(sh.slots[0].clip) for sh in build_timeline(p, np.arange(0, 6, 0.5), 6.0, REG).shots]
+    srcs = lambda: [source_of(sh.slots[0].clip) for sh in build_timeline(p, np.arange(0, 6, 0.5), 6.0, REG, catalog=ProbeCatalog()).shots]
     assert all(a != b for a, b in zip(srcs(), srcs()[1:]))
     p.variety.clips = False  # back to the saved clip order: alpha_scene001, 002, 003 in a row
     assert srcs()[:3] == ["alpha"] * 3

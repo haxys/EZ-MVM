@@ -10,7 +10,6 @@ from ..choreography import Pattern, Project, SectionSpec, SlotSpec, VarietySetti
 from ..footage import FootageCatalog, shape_of_size
 from ..plugins import Registry
 from ..timeline.model import TimelineSection
-from ..wiring import default_catalog
 from .casting import source_clips
 from .cuts import beats_after, choose_cuts
 from .draft import ShotDraft
@@ -23,9 +22,8 @@ class PatternFill:
 
     AVOID_REPEAT = True
 
-    def __init__(self, project: Project, registry: Registry, catalog: FootageCatalog | None = None):
+    def __init__(self, project: Project, registry: Registry, catalog: FootageCatalog):
         from .. import patterns as pt
-        catalog = catalog or default_catalog()
         self.registry = registry
         self.project = project
         self.all = pt.available(project)

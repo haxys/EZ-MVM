@@ -15,7 +15,6 @@ import numpy as np
 from .choreography import EffectSpec, Project
 from .footage import FootageCatalog
 from .plugins import Effect, EffectContext, Registry, TimeMap
-from .wiring import default_catalog
 
 log = logging.getLogger(__name__)
 
@@ -41,10 +40,10 @@ def shot_context(project: Project, tl, k: int, width: int, height: int, fps: int
                          incoming, animatic)
 
 
-def apply_time_effects(project: Project, tl, registry: Registry, catalog: FootageCatalog | None = None) -> int:
+def apply_time_effects(project: Project, tl, registry: Registry, catalog: FootageCatalog) -> int:
     """Give every clip slot in a shot with a retiming effect its TimeMap. Returns slots retimed.
 
-    `catalog` gives an untrimmed clip's length (default: probe the file)."""
+    `catalog` gives an untrimmed clip's length."""
     from .clipsync import clip_beats
 
     table = clip_beats(project)
@@ -66,7 +65,7 @@ def apply_time_effects(project: Project, tl, registry: Registry, catalog: Footag
             visual, lo, hi = table.get(key, ([], *trims.get(key, (0.0, None))))
             if hi is None:
                 try:
-                    hi = (catalog or default_catalog()).facts(slot.clip).duration
+                    hi = catalog.facts(slot.clip).duration
                 except Exception:
                     hi = None
             hi = hi if hi is not None else slot.start + 10 * shot.length

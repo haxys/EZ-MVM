@@ -23,7 +23,8 @@ from .choreography import Project, credits_background_image
 from .credits import CreditsPlan, plan_credits
 from . import render_cache
 from .render_cache import RenderCache
-from .media import Cancelled, FFmpegError, count_frames, default_font, filter_script_args, probe, run_ffmpeg
+from .media import (Cancelled, FFmpegError, ProbeCatalog, count_frames, default_font, filter_script_args, probe,
+                    run_ffmpeg)
 from .framing import Placement, changed_regions, timeline_placements
 from .effects import audio_segments, frame_filter, make as make_effect, setpts_expr, shot_context
 from .plugins import Layout, OverlayContext, Registry, TimeMap, TransitionContext, default_registry
@@ -256,7 +257,7 @@ class Renderer:
     def timeline(self) -> Timeline:
         beats, duration = detect_beats(self.p, self.reg)
         footage = not self.animatic or self.p.animatic.use_clips
-        return build_timeline(self.p, beats, duration, self.reg, footage=footage)
+        return build_timeline(self.p, beats, duration, self.reg, footage=footage, catalog=ProbeCatalog())
 
     # ------------------------------------------------------------------ public
     def render(self) -> Path:
