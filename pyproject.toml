@@ -107,4 +107,4 @@ forbidden_modules = ["ezmvm.storage", "ezmvm.config", "tomllib", "tomli", "tomli
 name = "Auto-fill is a part the resolver uses, never the other way round"
 type = "forbidden"
 source_modules = ["ezmvm.autofill"]
-forbidden_modules = ["ezmvm.timeline.resolve", "ezmvm.edit", "ezmvm.render"]
+forbidden_modules = ["ezmvm.timeline.resolve", "ezmvm.timeline.pipeline", "ezmvm.edit", "ezmvm.render"]

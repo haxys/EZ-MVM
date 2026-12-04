@@ -392,7 +392,7 @@ song ──> beat detector ──> sections + beat grids ──> shots (explicit
 | `ezmvm/config.py` | Compatibility re-exports of `choreography` and `storage` |
 | `ezmvm/plugins/` | Plugin base classes and the registry |
 | `ezmvm/builtin/` | Built-in plugins (registered through the same entry points as third-party ones) |
-| `ezmvm/timeline/` | The resolved timeline and `build_timeline`, which resolves sections, shots, slots and transitions |
+| `ezmvm/timeline/` | The resolved timeline and `build_timeline`, which runs the named resolver stages in `pipeline.py` (sections, plan, patterns, transitions, cast, clip sync, time effects, follows) |
 | `ezmvm/autofill/` | Generating what you didn't place: cuts, varied lengths, patterns, transitions, clip casting |
 | `ezmvm/effects.py` | Shot effects: resolves them on the timeline, turns time maps into filters |
 | `ezmvm/clipsync.py` | Visual beats: lines clips' marked beats up with the music (in-point and speed) |
