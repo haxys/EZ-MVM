@@ -8,6 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtWidgets = pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 from PySide6 import QtCore  # noqa: E402
 
+from ezmvm.storage import save_project  # noqa: E402
 from ezmvm import patterns as pt  # noqa: E402
 from ezmvm.config import Project, SectionSpec  # noqa: E402
 from ezmvm.gui.pattern_editor import format_roles, parse_roles  # noqa: E402
@@ -32,7 +33,7 @@ def window(app, media, tmp_path):
     p = Project(base_dir=media)
     p.audio.path = str(media / "song.wav")
     p.sections = [SectionSpec("Verse", 0.0, bpm=120, first_beat=0.0)]
-    p.save(tmp_path / "p.toml")
+    save_project(p, tmp_path / "p.toml")
     w = MainWindow()
     w.open_project(str(tmp_path / "p.toml"))
     yield w

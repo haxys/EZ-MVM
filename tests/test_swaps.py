@@ -5,6 +5,7 @@ import subprocess
 import numpy as np
 import pytest
 
+from ezmvm.storage import project_from_dict, project_to_dict
 from ezmvm.config import Clip, Project, SectionSpec, ShotSpec
 from ezmvm.media import ffmpeg_exe, probe
 from ezmvm.plugins import TransitionContext, default_registry
@@ -105,7 +106,7 @@ def test_unknown_pattern_fails(media):
     p.sections[0].pattern = "zigzag"
     with pytest.raises(ValueError, match="zigzag"):
         build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG, footage=False)
-    q = Project.from_dict(_pattern_project(media).to_dict(), base_dir=media)
+    q = project_from_dict(project_to_dict(_pattern_project(media)), base_dir=media)
     assert q.sections[0].pattern == "alternate"
 
 

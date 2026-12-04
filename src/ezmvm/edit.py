@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .config import Project, SectionSpec, ShotSpec, SlotSpec
+from .choreography import Project, SectionSpec, ShotSpec, SlotSpec
 from .grid import SUBDIVISION_NAMES, tidy
 from .timeline import Timeline
 

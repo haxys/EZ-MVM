@@ -20,7 +20,7 @@ from typing import Callable, Sequence
 
 import numpy as np
 
-from .config import Project, credits_background_image
+from .choreography import Project, credits_background_image
 from .credits import CreditsPlan, plan_credits
 from . import render_cache
 from .render_cache import RenderCache

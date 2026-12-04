@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogBut
                                QListWidgetItem, QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ezmvm import patterns as pt
-from ezmvm.config import Pattern, PatternStep, Project
+from ezmvm.choreography import Pattern, PatternStep, Project
 from ezmvm.plugins import Registry
 
 ROLE_COLORS = ["#e57373", "#64b5f6", "#81c784", "#ffb74d", "#ba68c8", "#4dd0e1", "#f06292", "#aed581"]

@@ -386,7 +386,10 @@ song ──> beat detector ──> sections + beat grids ──> shots (explicit
 
 | Module | Role |
 |---|---|
-| `ezmvm/config.py` | Project model, loaded from and saved to TOML |
+| `ezmvm/choreography/` | The project model (sections, shots, slots, settings) and the rules it must satisfy; no file I/O |
+| `ezmvm/storage/` | Project files: TOML to and from the model, upgrading older files |
+| `ezmvm/footage/` | What the timeline may know about clip files (`FootageCatalog`), with no FFmpeg |
+| `ezmvm/config.py` | Compatibility re-exports of `choreography` and `storage` |
 | `ezmvm/plugins/` | Plugin base classes and the registry |
 | `ezmvm/builtin/` | Built-in plugins (registered through the same entry points as third-party ones) |
 | `ezmvm/timeline.py` | Resolves sections, beat grids, shots, slots and transitions into one timeline |

@@ -12,7 +12,7 @@ import math
 
 import numpy as np
 
-from .config import EffectSpec, Project
+from .choreography import EffectSpec, Project
 from .footage import FootageCatalog
 from .plugins import Effect, EffectContext, Registry, TimeMap
 from .wiring import default_catalog

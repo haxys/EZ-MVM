@@ -8,7 +8,7 @@ from __future__ import annotations
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QLabel, QVBoxLayout, QWidget)
 
-from ezmvm.config import EffectSpec
+from ezmvm.choreography import EffectSpec
 from ezmvm.plugins import Param, Registry
 
 

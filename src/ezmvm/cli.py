@@ -7,8 +7,10 @@ import logging
 import sys
 from pathlib import Path
 
+from .storage import load_project, save_project
 from . import __version__
-from .config import TEMPLATE, AudioSettings, Project
+from .choreography import AudioSettings, Project
+from .storage import TEMPLATE
 from .media import Cancelled, FFmpegError, ffmpeg_exe
 from .plugins import GROUPS, default_registry
 
@@ -31,7 +33,7 @@ def _progress_printer():
 def cmd_render(args) -> int:
     from .render import Renderer
 
-    project = Project.load(args.project)
+    project = load_project(args.project)
     if args.output:
         project.output.path = str(Path(args.output).resolve())
     Renderer(project, on_progress=_progress_printer(), keep_temp=args.keep_temp).render()
@@ -41,7 +43,7 @@ def cmd_render(args) -> int:
 def cmd_animatic(args) -> int:
     from .render import Renderer
 
-    project = Project.load(args.project)
+    project = load_project(args.project)
     if args.output:
         project.animatic.path = str(Path(args.output).resolve())
     if args.with_clips:
@@ -54,7 +56,7 @@ def cmd_timeline(args) -> int:
     from .render import Renderer
     from .timeline import describe
 
-    project = Project.load(args.project)
+    project = load_project(args.project)
     print(describe(Renderer(project, animatic=not args.with_clips).timeline()))
     return 0
 
@@ -115,14 +117,14 @@ def cmd_split(args) -> int:
 
 def cmd_cut(args) -> int:
     """Cut one clip at chosen times; with --project, its parts replace it in that project's clip list."""
-    from .config import Clip
+    from .choreography import Clip
     from .edit import project_path
     from .scenes import cut_clip
 
     parts = cut_clip(args.clip, args.at, options=accurate_options(args))
     print("Wrote " + ", ".join(p.name for p in parts))
     if args.project:
-        project = Project.load(args.project)
+        project = load_project(args.project)
         target = str(Path(args.clip).resolve())
         i = next((k for k, c in enumerate(project.clips) if str(project.resolve(c.path)) == target), None)
         clip = project.clips[i] if i is not None else Clip(project_path(project, args.clip))
@@ -131,7 +133,7 @@ def cmd_cut(args) -> int:
             project.clips.extend(new)
         else:
             project.clips[i:i + 1] = new
-        project.save(args.project)
+        save_project(project, args.project)
         print(f"Replaced it with its parts in {args.project}.")
     return 0
 
@@ -145,11 +147,11 @@ def cmd_clipbeats(args) -> int:
     """Suggest visual beats for clips; with --project, write them into that project's clip list."""
     from .clip_analysis import analyse_clip, make_detector
     from .clipsync import merge_beats
-    from .config import Clip
+    from .choreography import Clip
     from .edit import project_path
 
     opts = {k: v for k, v in (("sensitivity", args.sensitivity), ("min_gap", args.min_gap)) if v is not None}
-    project = Project.load(args.project) if args.project else None
+    project = load_project(args.project) if args.project else None
     for clip_path in args.clips:
         _curve, beats = analyse_clip(clip_path, make_detector(args.detector, **opts))
         print(f"{Path(clip_path).name}: {len(beats)} beat{'s' if len(beats) != 1 else ''}"
@@ -162,7 +164,7 @@ def cmd_clipbeats(args) -> int:
                 project.clips.append(clip)
             clip.beats = beats if args.replace else merge_beats(clip.beats, beats)
     if project is not None:
-        project.save(args.project)
+        save_project(project, args.project)
         print(f"Saved the beats to {args.project}. Review them in the app (Music & clips > Mark beats).")
     return 0
 
@@ -180,12 +182,12 @@ def cmd_plugins(args) -> int:
 
 def cmd_patterns(args) -> int:
     from . import patterns as pt
-    from .config import Project
+    from .choreography import Project
 
     if args.where:
         print(pt.library_path())
         return 0
-    project = Project.load(args.project) if args.project else Project()
+    project = load_project(args.project) if args.project else Project()
     reg = default_registry()
     for name, a in pt.available(project).items():
         steps = " > ".join(f"{st.layout} {st.bars:g}" for st in a.pattern.steps)

@@ -25,8 +25,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
                                QScrollArea, QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QToolButton,
                                QVBoxLayout, QWidget)
 
+from ezmvm.storage import project_to_dict
 from ezmvm import edit
-from ezmvm.config import VARIETY_LABELS, Project, SectionVariety
+from ezmvm.choreography import VARIETY_LABELS, Project, SectionVariety
 from ezmvm.grid import SUBDIVISION_NAMES, SUBDIVISIONS, TIME_SIGNATURES, format_beats, parse_meter, tidy
 from ezmvm.gui.effects_editor import EffectsEditor
 from ezmvm.media import cache_dir, decode_audio, file_key, probe, thumbnail
@@ -1117,7 +1118,7 @@ class TimelineEditor(QWidget):
             except OSError:
                 return "missing"
         try:  # file stamps too, so replacing a clip on disk (same name) is picked up
-            return repr((str(p.base_dir), p.to_dict(), [stamp(c.path) for c in p.clips]))
+            return repr((str(p.base_dir), project_to_dict(p), [stamp(c.path) for c in p.clips]))
         except Exception:
             return ""  # unserialisable mid-edit state: always rebuild
 

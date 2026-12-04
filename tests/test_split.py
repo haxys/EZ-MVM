@@ -5,6 +5,7 @@ import subprocess
 import numpy as np
 import pytest
 
+from ezmvm.storage import project_from_dict, project_to_dict
 from ezmvm.config import Project, SectionSpec, ShotSpec, SlotSpec
 from ezmvm.media import ffmpeg_exe, probe
 from ezmvm.plugins import TransitionContext, default_registry
@@ -101,7 +102,7 @@ def _follow_project(media, tail=None):
 
 def test_followed_slots_carry_on_where_they_left_off(media):
     p = _follow_project(media)
-    q = Project.from_dict(p.to_dict(), base_dir=media)
+    q = project_from_dict(project_to_dict(p), base_dir=media)
     assert q.sections[0].shots[1].slots[0].follow == "left"
     tl = build_timeline(q, np.arange(0, 8, 0.5), 8.0, REG)
     s0, s1, s2 = tl.shots[:3]

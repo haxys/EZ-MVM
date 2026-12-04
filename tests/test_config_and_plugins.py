@@ -1,19 +1,20 @@
 import numpy as np
 import pytest
 
-from ezmvm.config import TEMPLATE, Project, tomllib
+from ezmvm.storage import load_project, project_from_dict, project_to_dict, save_project
+from ezmvm.config import TEMPLATE, tomllib
 from ezmvm.plugins import PluginError, Registry, Transition, default_registry
 
 
 def test_template_parses_and_round_trips(tmp_path):
-    p = Project.from_dict(tomllib.loads(TEMPLATE))
-    p.save(tmp_path / "p.toml")
-    assert Project.load(tmp_path / "p.toml").to_dict() == p.to_dict()
+    p = project_from_dict(tomllib.loads(TEMPLATE))
+    save_project(p, tmp_path / "p.toml")
+    assert project_to_dict(load_project(tmp_path / "p.toml")) == project_to_dict(p)
 
 
 def test_unknown_keys_are_rejected():
     with pytest.raises(ValueError, match="bpmm"):
-        Project.from_dict({"beats": {"bpmm": 3}})
+        project_from_dict({"beats": {"bpmm": 3}})
 
 
 def test_builtins_load_through_entry_points():
@@ -56,11 +57,11 @@ name = "Chorus"
 start = 30.0
 """)
     raw["transitions"] = {"layout_change": []}
-    p = Project.from_dict(raw)
+    p = project_from_dict(raw)
     assert p.sections[0].shots[0].slots[1].clip == "x.mp4"
-    p.save(tmp_path / "p.toml")
-    back = Project.load(tmp_path / "p.toml")
-    assert back.to_dict() == p.to_dict()
+    save_project(p, tmp_path / "p.toml")
+    back = load_project(tmp_path / "p.toml")
+    assert project_to_dict(back) == project_to_dict(p)
     assert back.transitions.layout_change == []  # "off" must survive a save
 
 

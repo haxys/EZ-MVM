@@ -17,7 +17,7 @@ from typing import Sequence
 
 import numpy as np
 
-from .config import (EffectSpec, Pattern, Project, SectionSpec, SlotSpec, VarietySettings,
+from .choreography import (EffectSpec, Pattern, Project, SectionSpec, SlotSpec, VarietySettings,
                      effective_variety)
 from .footage import FootageCatalog, shape_of_size
 from .grid import BeatGrid, Meter, section_meter
