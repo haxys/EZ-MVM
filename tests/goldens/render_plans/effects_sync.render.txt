@@ -14,7 +14,7 @@ $ ffmpeg -i shot_0003.mp4 -i shot_0004.mp4 -/filter_complex join_0001.txt -map [
 [s3][s4]concat=n=2:v=1:a=0[x3];
 [x3]tpad=stop_mode=clone:stop_duration=1,trim=start_frame=0:end_frame=36,setpts=N/(12*TB),format=yuv420p[v]
 
-$ ffmpeg -f concat -safe 0 -i joined.txt -/filter_complex graph.txt -map [vmain] -an -c:v libx264 -preset ultrafast -crf 20 -pix_fmt yuv420p picture.mp4
+$ ffmpeg -reinit_filter 0 -f concat -safe 0 -i joined.txt -/filter_complex graph.txt -map [vmain] -an -c:v libx264 -preset ultrafast -crf 20 -pix_fmt yuv420p picture.mp4
 [0:v]settb=AVTB,setpts=N/(12*TB)[main];
 [main]format=yuv420p,setsar=1[vmain]
 

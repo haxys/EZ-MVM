@@ -129,3 +129,24 @@ def test_output_never_carries_a_rotation_tag(media, tmp_path, monkeypatch):
     p.output.preset = "ultrafast"
     info = probe(render(p))
     assert info.rotation == 0 and (info.width, info.height) == (320, 180)
+
+
+def test_segments_with_different_colour_tags_keep_every_frame(media, tmp_path, monkeypatch):
+    """Clips carry different colour tags (b.mp4 is tagged bt470bg, a.mp4 is untagged), and so do the joined
+    segments made from them. FFmpeg rebuilds the final pass's filters when the tags change at a segment seam,
+    which restarted the frame-count timestamps there: the frames after it were dropped and the render came out
+    short (or, before the frame check, froze on the last shot)."""
+    from ezmvm.config import SectionSpec, ShotSpec, SlotSpec
+    from ezmvm.render import Renderer
+
+    monkeypatch.setattr(Renderer, "SEGMENT_SHOTS", 1)  # every shot is its own segment, so every cut is a seam
+    p = Project(base_dir=media)
+    p.audio.path = "song.wav"
+    p.audio.end = 4.0
+    p.output.path = str(tmp_path / "out.mp4")
+    p.output.width, p.output.height, p.output.fps = 320, 180, 24
+    p.output.preset = "ultrafast"
+    p.sections = [SectionSpec("A", 0.0, bpm=120, first_beat=0.0, shots=[
+        ShotSpec(beats=2, transition="cut", slots=[SlotSpec(clip=c)]) for c in ("a.mp4", "b.mp4", "a.mp4", "b.mp4")])]
+    info = probe(render(p))
+    assert abs(info.duration - 4.0) < 0.1
