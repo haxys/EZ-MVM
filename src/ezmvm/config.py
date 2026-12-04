@@ -25,7 +25,6 @@ from .choreography.model import (  # noqa: F401
     ShotSpec,
     SlotSpec,
     TransitionSettings,
-    VARIETY_LABELS,
     VARIETY_TOGGLES,
     VarietySettings,
     credits_background_image,
@@ -40,3 +39,4 @@ from .storage.project_file import (  # noqa: F401
     save_project,
     tomllib,
 )
+from .app.labels import VARIETY_LABELS  # noqa: F401,E402  (UI text; moved out of the model)
