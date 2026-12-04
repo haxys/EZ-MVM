@@ -22,7 +22,7 @@ import numpy as np
 
 from .config import Project, credits_background_image
 from .credits import CreditsPlan, plan_credits
-from .media import Cancelled, decode_audio, default_font, filter_script_args, probe, run_ffmpeg
+from .media import Cancelled, FFmpegError, count_frames, decode_audio, default_font, filter_script_args, probe, run_ffmpeg
 from .framing import Placement, changed_regions, timeline_placements
 from .effects import audio_segments, frame_filter, make as make_effect, setpts_expr, shot_context
 from .plugins import BeatDetector, Layout, OverlayContext, Registry, TimeMap, TransitionContext, default_registry
@@ -513,11 +513,22 @@ class Renderer:
                         "-c:v", "libx264", "-preset", "veryfast" if not self.animatic else "ultrafast",
                         "-crf", "16" if not self.animatic else str(f.crf), "-g", str(f.fps), dst.name],
                        cwd=work, expected_duration=count / f.fps, on_progress=prog, cancel=self.cancel)
+            self._expect_frames(["-i", dst.name], work, count, f"joined shots {a + 1}-{b}")
         if len(files) == 1:
             return files[0]
         listing = work / "joined.txt"
         listing.write_text("".join(f"file '{p.name}'\n" for p in files), encoding="utf-8")
+        self._expect_frames(["-f", "concat", "-safe", "0", "-i", listing.name], work,
+                            frame(tl.duration), "the joined picture")
         return listing
+
+    @staticmethod
+    def _expect_frames(args: list[str], work: Path, want: int, what: str) -> None:
+        """Stop with a clear error if FFmpeg wrote fewer frames than planned (it can end early without failing)."""
+        got = count_frames(args, cwd=work)
+        if got < want:
+            raise FFmpegError(f"Rendering {what} came out short: {got} of {want} frames "
+                              f"({(want - got) / max(1, want) * 100:.0f}% missing). See the FFmpeg warnings in the log.")
 
     # ------------------------------------------------------------------ stage 3: assemble
     def _render_final(self, tl: Timeline, main: Path, work: Path, out_path: Path) -> None:
@@ -532,7 +543,10 @@ class Renderer:
             vin: list[list[str]] = [["-f", "concat", "-safe", "0", "-i", main.name]]
         else:
             vin = [["-i", main.name]]  # cwd=work keeps names short
-        vgraph: list[str] = ["[0:v]settb=AVTB,setpts=PTS-STARTPTS[main]"]
+        # Timestamps come from the frame count, not the concat demuxer: the joined picture is exactly one frame
+        # per 1/fps, and on macOS FFmpeg 9.0 sometimes stamped every segment after a seam with the seam's time,
+        # so the picture jumped to its last frame there while the guides and sound ran on.
+        vgraph: list[str] = [f"[0:v]settb=AVTB,setpts=N/({f.fps}*TB)[main]"]
         ain: list[list[str]] = []
         agraph: list[str] = []
         cur = "main"
@@ -585,6 +599,8 @@ class Renderer:
                     "-c:v", "libx264", "-preset", f.preset, "-crf", str(f.crf), "-pix_fmt", "yuv420p", picture.name],
                    cwd=work, expected_duration=total, on_progress=lambda fr: self._report("final", fr * 0.98),
                    cancel=self.cancel)
+        # The guides and credits run on their own clocks; a picture that ended early must not be padded by them.
+        self._expect_frames(["-i", picture.name], work, round(total * f.fps) - 1, "the final picture")
         run_ffmpeg(["-i", picture.name, "-i", sound.name, "-map", "0:v", "-map", "1:a", "-c", "copy",
                     "-movflags", "+faststart", str(out_path)],
                    cwd=work, expected_duration=total, on_progress=lambda fr: self._report("final", 0.98 + 0.02 * fr),
@@ -622,7 +638,7 @@ class Renderer:
         # Playhead: drawbox can't move over time, so overlay a small bar whose x follows t.
         head = f"color=c=white:s=3x{bar + 3}:r={f.fps}:d={D:.3f}"
         return (",".join(filters) + f"[{prefix}_g];{head}[{prefix}_ph];"
-                f"[{prefix}_g][{prefix}_ph]overlay=x='t/{D:.3f}*{W}':y={H - bar - 3}")
+                f"[{prefix}_g][{prefix}_ph]overlay=x='t/{D:.3f}*{W}':y={H - bar - 3}:shortest=1")
 
     def _intro(self, inputs: list[list[str]], graph: list[str], ainputs: list[list[str]], agraph: list[str],
                work: Path) -> tuple[str, str, float]:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import atexit
 import functools
+import logging
 import os
 import re
 import shutil
@@ -15,6 +16,8 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 import numpy as np
+
+log = logging.getLogger(__name__)
 
 # Hide the console window that would otherwise flash up for every FFmpeg call from the GUI on Windows.
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
@@ -248,7 +251,8 @@ def run_ffmpeg(
     cancel: threading.Event | None = None,
 ) -> None:
     """Run FFmpeg with `args`, reporting progress (0..1) from its -progress stream."""
-    cmd = [ffmpeg_exe(), "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats", *args]
+    cmd = [ffmpeg_exe(), "-hide_banner", "-nostdin", "-y", "-loglevel", "warning", "-progress", "pipe:1", "-nostats",
+           *args]
     proc = subprocess.Popen(
         cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, errors="replace", creationflags=_NO_WINDOW,
@@ -272,8 +276,25 @@ def run_ffmpeg(
     drain.join()
     if proc.returncode != 0:
         raise FFmpegError(f"FFmpeg failed ({proc.returncode}):\n{''.join(stderr_chunks).strip()}")
+    # FFmpeg can finish "successfully" after a read error (it treats it as the end of the input), so keep its
+    # warnings visible: a bad render then says why.
+    warnings = list(dict.fromkeys(line.strip() for line in "".join(stderr_chunks).splitlines() if line.strip()))
+    for line in warnings[:20]:
+        log.warning("FFmpeg: %s", line)
+    if len(warnings) > 20:
+        log.warning("FFmpeg: ... and %d more warnings", len(warnings) - 20)
     if on_progress:
         on_progress(1.0)
+
+
+def count_frames(args: Sequence[str], cwd: str | Path | None = None) -> int:
+    """Video frames FFmpeg reads from an input (given as input args, e.g. ["-i", "x.mp4"]), without decoding."""
+    proc = subprocess.run([ffmpeg_exe(), "-hide_banner", "-nostdin", "-loglevel", "error", *args, "-map", "0:v:0",
+                           "-c", "copy", "-f", "framecrc", "-"], cwd=cwd, capture_output=True, text=True,
+                          errors="replace", creationflags=_NO_WINDOW)
+    if proc.returncode != 0:
+        raise FFmpegError(f"Could not read {' '.join(args)}:\n{proc.stderr.strip()}")
+    return sum(1 for line in proc.stdout.splitlines() if line and not line.startswith("#"))
 
 
 @functools.lru_cache(maxsize=1)
