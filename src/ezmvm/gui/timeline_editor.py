@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
                                QVBoxLayout, QWidget)
 
 from ezmvm import edit
-from ezmvm.config import Project
+from ezmvm.config import VARIETY_LABELS, Project, SectionVariety
 from ezmvm.grid import SUBDIVISION_NAMES, SUBDIVISIONS, TIME_SIGNATURES, format_beats, parse_meter, tidy
 from ezmvm.gui.effects_editor import EffectsEditor
 from ezmvm.media import cache_dir, decode_audio, file_key, probe, thumbnail
@@ -461,6 +461,16 @@ class Inspector(QStackedWidget):
         f.addRow("Layout", self.s_layout)
         f.addRow("Pattern", self.s_pattern)
         f.addRow("Transitions\n(none = global)", self.s_trans)
+        # Variety overrides: a partly-checked box follows the project's setting (Settings tab).
+        vbox = QVBoxLayout()
+        self.s_variety: dict[str, QCheckBox] = {}
+        for name, text, tip in (*VARIETY_LABELS, ("wild", "Wild Card", "Every kind of variety except Swing on in this section.")):
+            box = QCheckBox(text, objectName=f"s_variety_{name}", tristate=True,
+                            toolTip=tip + "\nPartly checked: same as the project (Settings tab).")
+            box.stateChanged.connect(lambda _s, n=name: self._variety_edited(n))
+            self.s_variety[name] = box
+            vbox.addWidget(box)
+        f.addRow("Variety", vbox)
         f.addRow("", self.s_color)
         self.s_effects = EffectsEditor(self.registry)
         f.addRow("Effects\n(every shot)", self.s_effects)
@@ -483,6 +493,16 @@ class Inspector(QStackedWidget):
         self.s_color.clicked.connect(self._pick_color)
         self.s_effects.edited.connect(setter("effects", lambda: self.s_effects.specs() or None))
         return w
+
+    def _variety_edited(self, name: str) -> None:
+        state = self.s_variety[name].checkState()
+        value = None if state == Qt.PartiallyChecked else state == Qt.Checked
+
+        def apply(spec):
+            v = spec.variety or SectionVariety()
+            setattr(v, name, value)
+            spec.variety = None if all(getattr(v, f) is None for f in vars(v)) else v
+        self._emit_section(apply)
 
     def _meter_edited(self) -> None:
         text = self.s_meter.currentText().strip()
@@ -526,6 +546,9 @@ class Inspector(QStackedWidget):
             it = self.s_trans.item(i)
             it.setCheckState(Qt.Checked if it.text() in pool else Qt.Unchecked)
         self.s_effects.set_specs(spec.effects or [])
+        for name, box in self.s_variety.items():
+            own = getattr(spec.variety, name, None) if spec.variety else None
+            box.setCheckState(Qt.PartiallyChecked if own is None else Qt.Checked if own else Qt.Unchecked)
         pinned = len(spec.shots)
         detected = f"{sec.bpm:.1f} BPM" if sec.bpm else "no beat found"
         self.s_info.setText(f"{_fmt_time(sec.start)} to {_fmt_time(sec.end)}, {len(sec.beats)} beats in "

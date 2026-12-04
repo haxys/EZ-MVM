@@ -144,6 +144,10 @@ class Shot:
 class Sequencer(Plugin):
     """Chooses which footage fills each slot between cuts."""
 
+    # True: plan() is called once per section (and slot shape) with its own seeded rng, so changes in one
+    # section never re-roll the footage of another. False: one call covers the whole video.
+    per_section: bool = False
+
     @abstractmethod
     def plan(self, clips: Sequence[SourceClip], lengths: Sequence[float], rng: random.Random) -> list[Shot]:
         """Return one Shot per entry in `lengths`."""
