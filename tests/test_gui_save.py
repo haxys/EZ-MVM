@@ -104,6 +104,7 @@ def test_wild_card_keeps_toggle_values(window, tmp_path):
     boxes = window.variety_boxes
     assert boxes["lengths"].isChecked() and not boxes["swing"].isChecked()
     window.wild_box.setChecked(True)
-    assert not boxes["swing"].isEnabled() and not window.sequencer.isEnabled()
+    assert not boxes["lengths"].isEnabled() and not window.sequencer.isEnabled()
+    assert boxes["swing"].isEnabled()  # Wild Card doesn't decide swing
     out = window.project_from_widgets().variety
     assert out.wild and out.lengths and not out.swing  # saved toggles unchanged

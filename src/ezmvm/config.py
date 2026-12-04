@@ -63,7 +63,8 @@ class TransitionSettings:
 class VarietySettings:
     """Ways auto-fill can vary what it generates. Clips you place and shots you pin never change.
 
-    Each toggle works on its own; `wild` turns every one of them on without changing their saved values,
+    Each toggle works on its own; `wild` turns every one of them on (except `swing`, which belongs to the
+    song's feel) without changing their saved values,
     so switching Wild Card off brings back exactly the toggles you had. All picks come from
     `sequencer.seed` and are made per section, so the same seed gives the same video.
     """
@@ -77,7 +78,8 @@ class VarietySettings:
     swing_amount: float = 0.62  # where a swung off-beat cut lands in its beat (0.5 straight, 0.67 triplet)
 
 
-VARIETY_TOGGLES = ("clips", "transitions", "lengths", "syncopation", "swing")
+# What Wild Card turns on. Not swing: that is the song's (or section's) feel, not a creative variation.
+VARIETY_TOGGLES = ("clips", "transitions", "lengths", "syncopation")
 
 # (setting, checkbox text, tooltip) for each [variety] toggle; for the GUI's Settings tab and section panel.
 VARIETY_LABELS = (
@@ -534,7 +536,7 @@ transitions = false  # random transitions from the pool instead of cycling
 lengths = false      # mix shot lengths inside each phrase (2+1+1, 4, 2+2...)
 syncopation = false  # occasional cuts half a beat early; 3+3+2 rhythms
 swing = false        # swung off-beat cuts (swing_amount = 0.62)
-wild = false         # Wild Card: everything above on, whatever it says
+wild = false         # Wild Card: everything above but swing on, whatever it says
 
 [[clips]]
 path = "clips/clip1.mp4"

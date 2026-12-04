@@ -20,7 +20,7 @@ try:
 except ImportError as exc:  # pragma: no cover
     raise SystemExit("The GUI needs PySide6. Re-run the install script, or: uv sync --extra gui") from exc
 
-from ezmvm.config import (VARIETY_LABELS, AudioSettings, Clip, CreditsSettings, IntroSettings, OverlaySpec, Project,
+from ezmvm.config import (VARIETY_LABELS, VARIETY_TOGGLES, AudioSettings, Clip, CreditsSettings, IntroSettings, OverlaySpec, Project,
                           credits_background_image)
 from ezmvm.credits import plan_credits
 from ezmvm.media import Cancelled
@@ -408,8 +408,8 @@ class MainWindow(QMainWindow):
         sw.addWidget(self.swing_amount)
         sw.addStretch(1)
         vf.addLayout(sw)
-        self.wild_box = QCheckBox("Wild Card: everything above on, whatever it's set to", objectName="variety_wild",
-                                  toolTip="Turns on every kind of variety without changing the toggles above, "
+        self.wild_box = QCheckBox("Wild Card: all of the above except Swing, whatever they're set to", objectName="variety_wild",
+                                  toolTip="Turns on every kind of variety except Swing (the song's feel) without changing the toggles above, "
                                           "so turning it off brings back your own settings. Sections can override.")
         self.wild_box.toggled.connect(self._variety_toggled)
         vf.addWidget(self.wild_box)
@@ -423,8 +423,8 @@ class MainWindow(QMainWindow):
     def _variety_toggled(self, *_):
         """Wild Card greys out the individual toggles (they keep their values); varied clips the clip order."""
         wild = self.wild_box.isChecked()
-        for box in self.variety_boxes.values():
-            box.setEnabled(not wild)
+        for name, box in self.variety_boxes.items():
+            box.setEnabled(not wild or name not in VARIETY_TOGGLES)  # swing stays the user's call
         self.sequencer.setEnabled(not (wild or self.variety_boxes["clips"].isChecked()))
 
     def _build_extras_tab(self) -> QWidget:

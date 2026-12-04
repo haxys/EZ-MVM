@@ -464,7 +464,7 @@ class Inspector(QStackedWidget):
         # Variety overrides: a partly-checked box follows the project's setting (Settings tab).
         vbox = QVBoxLayout()
         self.s_variety: dict[str, QCheckBox] = {}
-        for name, text, tip in (*VARIETY_LABELS, ("wild", "Wild Card", "Every kind of variety on in this section.")):
+        for name, text, tip in (*VARIETY_LABELS, ("wild", "Wild Card", "Every kind of variety except Swing on in this section.")):
             box = QCheckBox(text, objectName=f"s_variety_{name}", tristate=True,
                             toolTip=tip + "\nPartly checked: same as the project (Settings tab).")
             box.stateChanged.connect(lambda _s, n=name: self._variety_edited(n))

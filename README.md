@@ -152,8 +152,8 @@ to drag freely). In a project file, any shot length can be a fraction: `beats = 
   - **Syncopation**: now and then a cut half a beat before the bar line, or a 3+3+2 rhythm across a
     4-beat bar. Every 4th bar line (the phrase) stays on the beat.
   - **Swing**: off-beat cuts land late (**Swing amount**: 0.50 straight, 0.67 triplet).
-  - **Wild Card** turns all of them on without changing their own settings, so turning it off brings
-    back exactly what you had.
+  - **Wild Card** turns all of them on except Swing (that's the song's feel, not a variation), without
+    changing their own settings, so turning it off brings back exactly what you had.
   Every pick comes from the **Shuffle seed**, per section: same seed, same video; **Reshuffle** rolls a
   new one, and editing one section never changes another.
 - Clip details (length, size, rotation) and thumbnails are cached in your user cache folder

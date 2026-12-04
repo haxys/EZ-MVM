@@ -66,7 +66,8 @@ def test_swing_moves_off_beat_cuts_later():
 def test_wild_card_turns_everything_on_without_changing_toggles():
     p = project(wild=True)
     v = effective_variety(p)
-    assert v.clips and v.transitions and v.lengths and v.syncopation and v.swing
+    assert v.clips and v.transitions and v.lengths and v.syncopation
+    assert not v.swing  # swing is the song's feel: Wild Card leaves it alone
     assert not p.variety.lengths  # the saved toggle is untouched
     p.variety.wild = False
     assert not effective_variety(p).lengths
@@ -77,7 +78,7 @@ def test_section_overrides_and_section_wild():
     p.sections = [SectionSpec("Verse", 0.0, variety=SectionVariety(lengths=False)),
                   SectionSpec("Chorus", 16.0, variety=SectionVariety(wild=True))]
     verse, chorus = (effective_variety(p, s) for s in p.sections)
-    assert not verse.lengths and chorus.swing and chorus.lengths
+    assert not verse.lengths and chorus.syncopation and chorus.lengths and not chorus.swing
     c = cuts(p)
     assert [x for x in c if x < 16.0] == [2.0 * k for k in range(1, 8)]  # verse: plain bars
 
