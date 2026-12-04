@@ -61,7 +61,7 @@ def test_fractional_shot_lengths(project):
     project.sections[0].shots = [ShotSpec(beats=1.5), ShotSpec(beats=0.25), ShotSpec(beats=2.25)]
     tl = resolve(project)
     assert [(s.start, s.end) for s in tl.shots[:3]] == [(0.0, 0.75), (0.75, 0.875), (0.875, 2.0)]
-    assert [edit._beats_in(tl, k) for k in range(3)] == [1.5, 0.25, 2.25]
+    assert [edit.beats_in(tl, k) for k in range(3)] == [1.5, 0.25, 2.25]
     # Generated shots carry on from the next whole beat's count (every = 4 beats).
     assert tl.shots[3].start == 2.0 and tl.shots[3].end == 4.0
 

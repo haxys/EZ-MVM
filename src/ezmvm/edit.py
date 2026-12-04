@@ -95,10 +95,13 @@ def move_section_start(project: Project, index: int, t: float, duration: float) 
     return t
 
 
-def _beats_in(tl: Timeline, shot_index: int) -> float:
+def beats_in(tl: Timeline, shot_index: int) -> float:
     """Length of a shot in beats, as its section's grid counts it (fractions for half/quarter-beat cuts)."""
     shot = tl.shots[shot_index]
     return tl.sections[shot.section].grid.count(shot.start, shot.end)
+
+
+_beats_in = beats_in  # old private name
 
 
 def pin_shot(project: Project, tl: Timeline, shot_index: int) -> tuple[int, int]:
@@ -119,7 +122,7 @@ def pin_shot(project: Project, tl: Timeline, shot_index: int) -> tuple[int, int]
     for k in in_section:
         s = tl.shots[k]
         if s.spec_index is None:
-            count = _beats_in(tl, k) or (spec.every or project.beats.every)
+            count = beats_in(tl, k) or (spec.every or project.beats.every)
             if abs(s.end - tl.sections[shot.section].end) < 1e-6:
                 count += 1  # more beats than remain: "to the end of the section", as shown
             layout = None if s.layout == spec.layout else s.layout
@@ -193,7 +196,7 @@ def remove_shot(project: Project, tl: Timeline, shot_index: int) -> int:
     a, b = sorted((keep, gone))
 
     def shown(k: int) -> int:
-        return _beats_in(tl, k)
+        return beats_in(tl, k)
     beats = shown(a) + shown(b)
     if abs(tl.shots[b].end - sec.end) < 1e-6:
         beats += 1  # "to the end of the section", as pin_shot does

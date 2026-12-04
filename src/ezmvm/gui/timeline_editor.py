@@ -26,9 +26,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 
 from ezmvm.storage import project_to_dict
 from ezmvm import edit
-from ezmvm.app import SHAPE_FILTERS, VARIETY_LABELS, WILD_CARD_LABEL, BinEntry, bin_entries, bin_rows
-from ezmvm.choreography import Project, SectionVariety
-from ezmvm.grid import SUBDIVISION_NAMES, SUBDIVISIONS, TIME_SIGNATURES, format_beats, parse_meter, tidy
+from ezmvm.app import SHAPE_FILTERS, clock, shot_summary, slot_notes, VARIETY_LABELS, WILD_CARD_LABEL, BinEntry, bin_entries, bin_rows
+from ezmvm.choreography import Project, SectionVariety, SlotSpec
+from ezmvm.grid import SUBDIVISION_NAMES, SUBDIVISIONS, TIME_SIGNATURES, parse_meter, tidy
 from ezmvm.gui.effects_editor import EffectsEditor
 from ezmvm.gui.widgets import VIDEO_FILTER, FilePicker
 from ezmvm.media import ProbeCatalog, cache_dir, file_key, probe, thumbnail
@@ -36,6 +36,7 @@ from ezmvm.plugins import Registry
 from ezmvm.render import clip_sounds, preview_mix
 from ezmvm.song import SongAnalysis, analyse_song, song_key
 from ezmvm.timeline import Timeline, build_timeline
+from ezmvm.timeline.model import Slot
 
 log = logging.getLogger(__name__)
 
@@ -51,8 +52,7 @@ HEIGHT = RULER + SECTIONS + WAVE + BEATS + SHOTS + 8
 HANDLE = 5  # px either side of a section boundary that grabs it
 
 
-def _fmt_time(t: float) -> str:
-    return f"{int(t // 60)}:{t % 60:04.1f}" if t % 1 else f"{int(t // 60)}:{int(t % 60):02d}"
+_fmt_time = clock
 
 
 class TimelineCanvas(QWidget):
@@ -656,12 +656,8 @@ class Inspector(QStackedWidget):
         self._shot = index
         refocus = self._focused_slot_field()
         self._loading = True
-        beats = edit._beats_in(tl, index)
-        state = "pinned" if shot.spec_index is not None else "generated (editing pins it)"
-        trans = f", then {shot.transition} ({shot.transition_duration:.2f}s)" if shot.transition else ""
-        self.h_info.setText(f"{tl.sections[shot.section].name}: {_fmt_time(shot.start)} to "
-                            f"{_fmt_time(shot.end)} ({shot.end - shot.start:.2f}s, {format_beats(beats)} beats)"
-                            f"{trans}. {state}.")
+        beats = edit.beats_in(tl, index)
+        self.h_info.setText(shot_summary(tl, index))
         sub = max(1, project.beats.subdivision)
         self.h_beats.setSingleStep(1 / sub)
         self.h_beats.setMinimum(round(1 / sub, 2) if sub > 1 else 1)
@@ -687,89 +683,12 @@ class Inspector(QStackedWidget):
                 old.hide()  # deleteLater alone leaves it painted until the next event loop
                 old.setParent(None)
                 old.deleteLater()
-        names = self.registry.get("layouts", shot.layout).slots
-        for j, slot_name in enumerate(names):
-            box = QGroupBox(f"Slot: {slot_name}")
-            g = QFormLayout(box)
+        prev_slots = self.registry.get("layouts", tl.shots[index - 1].layout).slots if index > 0 else []
+        for j, slot_name in enumerate(self.registry.get("layouts", shot.layout).slots):
             spec_slot = spec_shot.slots[j] if spec_shot and j < len(spec_shot.slots) else None
-            label = QLineEdit(spec_slot.label if spec_slot and spec_slot.label else "")
-            label.setPlaceholderText(shot.slots[j].label if j < len(shot.slots) else "")
-            clip = FilePicker("Choose clip", VIDEO_FILTER)
-            clip.setText(spec_slot.clip if spec_slot and spec_slot.clip else "")
-            start = QDoubleSpinBox(minimum=0, maximum=24 * 3600, decimals=2, suffix=" s")
-            start.setValue(spec_slot.start if spec_slot else 0)
-            _commit_on_finish(start)
-            g.addRow("Label", label)
-            follow = QComboBox()
-            follow.addItem("No: its own clip", None)
-            if index > 0:
-                for prev_name in self.registry.get("layouts", tl.shots[index - 1].layout).slots:
-                    follow.addItem(f"Yes: the previous shot's '{prev_name}' slot", prev_name)
-            follow.setToolTip("Keep playing a clip from the previous shot, from where it left off, at the same "
-                              "speed and in the same place on screen, so the new panel shows a window of it. Use it so the "
-                              "halves of a split carry on through squeeze_in, or to drop clips in over a full-frame one.")
-            follow.setCurrentIndex(max(0, follow.findData(spec_slot.follow)) if spec_slot and spec_slot.follow else 0)
-            follow.setEnabled(follow.count() > 1)
-            g.addRow("Continues", follow)
-            g.addRow("Clip", clip)
-            g.addRow("Clip starts at", start)
-            sync = QCheckBox("Line up marked beats with the music")
-            sync.setToolTip("Move the in-point (and nudge the speed up to 10%) so the clip's marked visual "
-                            "beats land on the music's beats. Untick to keep the in-point exactly as set.")
-            sync.setChecked(not (spec_slot and spec_slot.sync is False))
-            g.addRow("Beat sync", sync)
             resolved = shot.slots[j] if j < len(shot.slots) else None
-            if resolved is not None and resolved.clip is not None and resolved.sync:
-                marked = next((c.beats for c in project.clips
-                               if str(project.resolve(c.path)) == str(resolved.clip)), [])
-                if marked:
-                    text = (f"{resolved.beat_hits} marked beat{'s' if resolved.beat_hits != 1 else ''} on the "
-                            f"beat; plays from {resolved.start:.2f}s")
-                    if abs(resolved.rate - 1.0) > 1e-3:
-                        text += f" at {resolved.rate * 100:.0f}% speed"
-                    if resolved.time_map is None:
-                        g.addRow("", QLabel(text))
-            if resolved is not None and resolved.time_map is not None:
-                tm = resolved.time_map
-                g.addRow("", QLabel(f"Speed ramp: {tm.segments[0].speed:g}x, then {tm.segments[-1].speed:g}x from "
-                                    f"{tm.landing:.2f}s into the shot (clip moment {tm.source_at(tm.landing):.2f}s)"))
-            sound = QCheckBox("Play the clip's own sound with the music")
-            sound.setToolTip("Mix this clip's audio over the song for this shot. It follows beat-sync speed "
-                             "changes (pitch kept) and fades with the transitions.")
-            sound.setChecked(bool(spec_slot and spec_slot.audio))
-            vol = QSpinBox(minimum=0, maximum=400, singleStep=10, suffix=" %")
-            _commit_on_finish(vol)
-            vol.setValue(round((spec_slot.volume if spec_slot and spec_slot.volume is not None else 1.0) * 100))
-            vol.setEnabled(sound.isChecked())
-            row = QHBoxLayout()
-            row.addWidget(sound)
-            row.addWidget(vol)
-            g.addRow("Sound", row)
-            if resolved is not None and resolved.clip is not None and not probe(resolved.clip).has_audio:
-                sound.setEnabled(sound.isChecked())  # still allow turning a stale setting off
-                vol.setEnabled(False)
-                g.addRow("", QLabel("This clip has no sound."))
-            sound.toggled.connect(lambda on, j=j: self._emit_shot(
-                lambda s: edit.set_slot(s, j, audio=True if on else None)))
-            vol.valueChanged.connect(lambda v, j=j: self._emit_shot(
-                lambda s: edit.set_slot(s, j, volume=None if v == 100 else v / 100)))
-            sync.toggled.connect(lambda on, j=j: self._emit_shot(
-                lambda s: edit.set_slot(s, j, sync=None if on else False)))
-            label.editingFinished.connect(lambda j=j, w=label: self._emit_shot(
-                lambda s: edit.set_slot(s, j, label=w.text().strip() or None)))
-            clip.edit.editingFinished.connect(lambda j=j, w=clip: self._emit_shot(
-                lambda s: edit.set_slot(s, j, clip=w.text() or None)))
-            clip.edit.textChanged.connect(lambda _t, j=j, w=clip: self._emit_shot(
-                lambda s: edit.set_slot(s, j, clip=w.text() or None)) if not w.edit.hasFocus() else None)
-            start.valueChanged.connect(lambda v, j=j: self._emit_shot(lambda s: edit.set_slot(s, j, start=v)))
-            following = follow.currentData() is not None
-            for w in (clip, start, sync):
-                w.setEnabled(not following)
-            for name, w in (("label", label), ("follow", follow), ("clip", clip.edit), ("start", start),
-                            ("sync", sync), ("sound", sound), ("volume", vol)):
-                w.setObjectName(f"slot{j}.{name}")
-            follow.currentIndexChanged.connect(lambda _i, j=j, w=follow: self._emit_shot(
-                lambda s: edit.set_slot(s, j, follow=w.currentData())))
+            box = SlotEditor(j, slot_name, spec_slot, resolved, prev_slots, slot_notes(project, resolved))
+            box.edited.connect(self._emit_shot)
             self.h_slots.addWidget(box)
         self._loading = False
         self.setCurrentIndex(2)
@@ -792,6 +711,77 @@ class Inspector(QStackedWidget):
         self._shot = None
         self._section_spec = None
         self.setCurrentIndex(0)
+
+
+class SlotEditor(QGroupBox):
+    """The inspector's fields for one slot of the selected shot. Emits each edit as fn(shot_spec)."""
+
+    edited = Signal(object)
+
+    def __init__(self, j: int, slot_name: str, spec_slot: SlotSpec | None, resolved: Slot | None,
+                 prev_slots: list[str], notes: list[str]) -> None:
+        super().__init__(f"Slot: {slot_name}")
+        g = QFormLayout(self)
+        label = QLineEdit(spec_slot.label if spec_slot and spec_slot.label else "")
+        label.setPlaceholderText(resolved.label if resolved is not None else "")
+        clip = FilePicker("Choose clip", VIDEO_FILTER)
+        clip.setText(spec_slot.clip if spec_slot and spec_slot.clip else "")
+        start = QDoubleSpinBox(minimum=0, maximum=24 * 3600, decimals=2, suffix=" s")
+        start.setValue(spec_slot.start if spec_slot else 0)
+        _commit_on_finish(start)
+        g.addRow("Label", label)
+        follow = QComboBox()
+        follow.addItem("No: its own clip", None)
+        for prev_name in prev_slots:
+            follow.addItem(f"Yes: the previous shot's '{prev_name}' slot", prev_name)
+        follow.setToolTip("Keep playing a clip from the previous shot, from where it left off, at the same "
+                          "speed and in the same place on screen, so the new panel shows a window of it. Use it so the "
+                          "halves of a split carry on through squeeze_in, or to drop clips in over a full-frame one.")
+        follow.setCurrentIndex(max(0, follow.findData(spec_slot.follow)) if spec_slot and spec_slot.follow else 0)
+        follow.setEnabled(follow.count() > 1)
+        g.addRow("Continues", follow)
+        g.addRow("Clip", clip)
+        g.addRow("Clip starts at", start)
+        sync = QCheckBox("Line up marked beats with the music")
+        sync.setToolTip("Move the in-point (and nudge the speed up to 10%) so the clip's marked visual "
+                        "beats land on the music's beats. Untick to keep the in-point exactly as set.")
+        sync.setChecked(not (spec_slot and spec_slot.sync is False))
+        g.addRow("Beat sync", sync)
+        for note in notes:
+            g.addRow("", QLabel(note))
+        sound = QCheckBox("Play the clip's own sound with the music")
+        sound.setToolTip("Mix this clip's audio over the song for this shot. It follows beat-sync speed "
+                         "changes (pitch kept) and fades with the transitions.")
+        sound.setChecked(bool(spec_slot and spec_slot.audio))
+        vol = QSpinBox(minimum=0, maximum=400, singleStep=10, suffix=" %")
+        _commit_on_finish(vol)
+        vol.setValue(round((spec_slot.volume if spec_slot and spec_slot.volume is not None else 1.0) * 100))
+        vol.setEnabled(sound.isChecked())
+        row = QHBoxLayout()
+        row.addWidget(sound)
+        row.addWidget(vol)
+        g.addRow("Sound", row)
+        if resolved is not None and resolved.clip is not None and not probe(resolved.clip).has_audio:
+            sound.setEnabled(sound.isChecked())  # still allow turning a stale setting off
+            vol.setEnabled(False)
+            g.addRow("", QLabel("This clip has no sound."))
+
+        def emit(**change) -> None:
+            self.edited.emit(lambda s: edit.set_slot(s, j, **change))
+        sound.toggled.connect(lambda on: emit(audio=True if on else None))
+        vol.valueChanged.connect(lambda v: emit(volume=None if v == 100 else v / 100))
+        sync.toggled.connect(lambda on: emit(sync=None if on else False))
+        label.editingFinished.connect(lambda: emit(label=label.text().strip() or None))
+        clip.edit.editingFinished.connect(lambda: emit(clip=clip.text() or None))
+        clip.edit.textChanged.connect(lambda _t: emit(clip=clip.text() or None) if not clip.edit.hasFocus() else None)
+        start.valueChanged.connect(lambda v: emit(start=v))
+        following = follow.currentData() is not None
+        for w in (clip, start, sync):
+            w.setEnabled(not following)
+        for name, w in (("label", label), ("follow", follow), ("clip", clip.edit), ("start", start),
+                        ("sync", sync), ("sound", sound), ("volume", vol)):
+            w.setObjectName(f"slot{j}.{name}")
+        follow.currentIndexChanged.connect(lambda _i: emit(follow=follow.currentData()))
 
 
 def _commit_on_finish(*spins) -> None:
