@@ -196,6 +196,18 @@ def cmd_patterns(args) -> int:
     return 0
 
 
+def cmd_cache(args) -> int:
+    from . import render_cache as rc
+
+    if args.clear:
+        print(f"Freed {rc.clear() / 1024**2:.0f} MB")
+        return 0
+    limit = rc.limit_bytes()
+    state = f"limit {limit / 1024**3:g} GB" if limit else "off (EZMVM_RENDER_CACHE_GB=0)"
+    print(f"{rc.folder()}: {rc.size_bytes() / 1024**2:.0f} MB, {state}")
+    return 0
+
+
 def cmd_init(args) -> int:
     path = Path(args.project)
     if path.exists() and not args.force:
@@ -303,6 +315,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_init)
 
     sub.add_parser("plugins", help="list installed plugins").set_defaults(func=cmd_plugins)
+    p = sub.add_parser("cache", help="show or clear the render cache (reused shots and segments)")
+    p.add_argument("--clear", action="store_true", help="delete everything in it")
+    p.set_defaults(func=cmd_cache)
     p = sub.add_parser("patterns", help="list the patterns auto-fill can use ([variety] layouts)")
     p.add_argument("project", nargs="?", help="include this project's own patterns")
     p.add_argument("--where", action="store_true", help="print where your patterns library file lives")

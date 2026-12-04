@@ -178,6 +178,13 @@ to drag freely). In a project file, any shot length can be a fraction: `beats = 
   ```
   Every pick comes from the **Shuffle seed**, per section: same seed, same video; **Reshuffle** rolls a
   new one, and editing one section never changes another.
+- **Re-renders reuse unchanged work.** Every rendered shot, joined segment, soundtrack and final picture is
+  kept in a render cache, keyed by everything that goes into it (clip files by path, date and size; the
+  shot's layout, effects, timing and settings; the FFmpeg build). Rendering again after an edit redoes only
+  the shots you changed, the segments around them and the final passes; rendering with no changes just
+  re-wraps the file. Segment boundaries follow the content, so inserting a shot doesn't shift every
+  segment after it. The cache lives in `<cache folder>/renders`, drops the least recently used pieces past
+  10 GB (`EZMVM_RENDER_CACHE_GB`; 0 turns it off), and `ezmvm cache [--clear]` shows or empties it.
 - Clip details (length, size, rotation) and thumbnails are cached in your user cache folder
   (`~/Library/Caches/ezmvm`, `%LOCALAPPDATA%\ezmvm`, `~/.cache/ezmvm`; or `$EZMVM_CACHE_DIR`), keyed by
   each file's path, size and modification time, and switching back to an unchanged Timeline reuses it
