@@ -369,7 +369,12 @@ See `examples/choreography.toml`. Projects without sections work as before: one 
 - Cut every N beats, with a minimum shot length so fast songs don't turn into strobe lights.
 - 42 transitions out of the box: hard cut, FFmpeg's `xfade` family, eleven layout-aware column and split-screen transitions, and seven per-panel swaps.
 - Clips played in order or sampled at random; trim each clip with `start`/`end`.
-- Optional intro clip prepended to every video, image watermark, and scrolling credits, either after the video
+- Optional intro before the video: a clip, or a logo opener (a PNG or SVG logo that fades in from black on a
+  plain background, holds, and fades back to black; set `[intro] path = "logo.svg"`, or pick an image in the
+  GUI's Intro box).
+- Watermark image in the corner of your choice (or centred). PNG and SVG logos keep their transparency;
+  SVGs are drawn at the size they appear, so they stay sharp.
+- Scrolling credits, either after the video
   (over a color or an image) or rolling over its last seconds with the footage darkened behind them.
   With `duration = 0` (Auto) the credits scroll at a comfortable reading speed however many lines there are.
 - Crop-to-fill or letterbox framing, any resolution (including vertical), any frame rate.

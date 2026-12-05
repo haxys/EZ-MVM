@@ -259,12 +259,16 @@ end = 60.0
 
 # Optional extras, uncomment to use:
 # [intro]
-# path = "intro.mp4"
+# path = "intro.mp4"   # a clip, or a logo image (PNG/SVG, transparency kept) for a logo opener:
+# duration = 3.0       # logo opener: fades in from black, holds, fades to black; this long in all
+# fade = 1.0           # logo opener: seconds of fade in, and of fade out
+# scale = 0.5          # logo opener: the logo fits in this fraction of the frame
+# background = "black" # logo opener: color behind the logo
 #
 # [[overlays]]
 # type = "watermark"
-# path = "logo.png"
-# position = "bottom-right"
+# path = "logo.png"         # PNG or SVG keep their transparency
+# position = "bottom-right" # or bottom-left, top-right, top-left, center
 # opacity = 0.6
 # scale = 0.12
 #

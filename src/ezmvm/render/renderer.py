@@ -22,11 +22,11 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 from .. import render_cache
-from ..choreography import CreditsSettings, Project, credits_background_image
+from ..choreography import INTRO_BACKGROUND, INTRO_SCALE, CreditsSettings, Project, credits_background_image
 from ..credits import CreditsPlan, plan_credits
 from ..effects import frame_filter, make as make_effect, setpts_expr, shot_context
 from ..framing import Placement, changed_regions, timeline_placements
-from ..media import Cancelled, ProbeCatalog, default_font, filter_script_args, probe
+from ..media import Cancelled, ProbeCatalog, default_font, filter_script_args, probe, raster_image
 from ..plugins import Layout, OverlayContext, Registry, TransitionContext, default_registry
 from ..render_cache import RenderCache
 from ..song import detect_beats
@@ -536,6 +536,8 @@ class Renderer:
                          f"format=yuv420p,setsar=1,settb=AVTB[iv]")
             agraph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f},aformat=sample_fmts=fltp[ia]")
             return "iv", "ia", dur
+        if intro.is_image:
+            return self._logo_opener(path, inputs, graph, agraph)
         info = probe(path)
         idx = len(inputs)
         inputs.append(["-i", str(path)])
@@ -547,6 +549,28 @@ class Renderer:
             agraph.append(f"[{len(ainputs) - 1}:a]{AUDIO_FMT},apad,atrim=duration={dur:.3f},asetpts=PTS-STARTPTS[ia]")
         else:
             agraph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f},aformat=sample_fmts=fltp[ia]")
+        return "iv", "ia", dur
+
+    def _logo_opener(self, path: Path, inputs: list[list[str]], graph: list[str],
+                     agraph: list[str]) -> tuple[str, str, float]:
+        """A still image (a logo, transparency kept) centred on a plain background: fades in from black, holds,
+        and fades back to black, in silence."""
+        f = self.fmt
+        intro = self.p.intro
+        assert intro is not None
+        dur = intro.duration
+        scale = INTRO_SCALE if intro.scale is None else intro.scale
+        box_w, box_h = (max(2, int(n * scale) // 2 * 2) for n in (f.width, f.height))
+        idx = len(inputs)
+        inputs.append(["-i", str(raster_image(path, box_w))])
+        fade = intro.fade_seconds
+        fades = f",fade=t=in:st=0:d={fade:.3f},fade=t=out:st={dur - fade:.3f}:d={fade:.3f}" if fade > 0 else ""
+        graph.append(f"[{idx}:v]format=rgba,scale=w={box_w}:h={box_h}:force_original_aspect_ratio=decrease[ilogo]")
+        graph.append(f"color=c={intro.background or INTRO_BACKGROUND}:s={f.width}x{f.height}:r={f.fps}:d={dur:.3f}"
+                     f"[ibg]")
+        graph.append(f"[ibg][ilogo]overlay=x=(W-w)/2:y=(H-h)/2{fades},format=yuv420p,setsar=1,settb=AVTB,"
+                     f"setpts=PTS-STARTPTS[iv]")
+        agraph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f},aformat=sample_fmts=fltp[ia]")
         return "iv", "ia", dur
 
     @property
@@ -595,6 +619,7 @@ class Renderer:
         image = credits_background_image(self.p)
         if image and image.exists():
             idx = len(inputs)
+            image = raster_image(image, f.width)
             inputs.append(["-loop", "1", "-framerate", str(f.fps), "-t", f"{dur:.3f}", "-i", str(image)])
             bg = f"[{idx}:v]{scale_filter(f.width, f.height, f.fps, f.fit)},trim=duration={dur:.3f},setpts=PTS-STARTPTS"
         else:

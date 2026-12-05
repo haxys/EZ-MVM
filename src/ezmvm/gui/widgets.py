@@ -12,7 +12,9 @@ from ezmvm.choreography import Clip
 
 VIDEO_FILTER = "Video (*.mp4 *.mkv *.mov *.webm *.avi *.m4v);;All files (*)"
 AUDIO_FILTER = "Audio (*.mp3 *.wav *.flac *.ogg *.m4a *.aac *.opus);;All files (*)"
-IMAGE_FILTER = "Images (*.png *.webp *.jpg *.jpeg);;All files (*)"
+IMAGE_FILTER = "Images (*.png *.svg *.webp *.jpg *.jpeg);;All files (*)"
+INTRO_FILTER = ("Video or image (*.mp4 *.mkv *.mov *.webm *.avi *.m4v *.png *.svg *.webp *.jpg *.jpeg);;"
+                "All files (*)")
 PROJECT_FILTER = "EZ-MVM project (*.toml)"
 DROP_STYLE = "border: 2px dashed palette(highlight);"
 

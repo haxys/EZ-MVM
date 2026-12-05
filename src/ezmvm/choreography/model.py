@@ -169,10 +169,34 @@ class ClipSyncSettings:
     # Major beats (the first of each bar) come from beats.time_signature (or a section's own).
 
 
+INTRO_FADE = 1.0         # seconds a logo opener takes to fade in from black, and again to fade out
+INTRO_SCALE = 0.5        # a logo opener's logo fits in this fraction of the frame's width and height
+INTRO_BACKGROUND = "black"
+
+
 @dataclass
 class IntroSettings:
+    """Something played before the video: a video clip, or a still image (PNG, SVG, ...: a logo opener that
+    fades in from black, holds, and fades back to black before the video begins)."""
+
     path: str
-    duration: float = 3.0      # only used for the placeholder when the file is missing (animatics)
+    # Image: how long the whole opener lasts. Clip: only sizes the placeholder when the file is missing (animatics).
+    duration: float = 3.0
+    # Logo opener only (None = the INTRO_* defaults, so project files only carry what was changed).
+    fade: float | None = None        # seconds of fade in, and of fade out
+    scale: float | None = None       # the logo fits in this fraction of the frame
+    background: str | None = None    # color behind the logo (an FFmpeg color name or #RRGGBB)
+
+    @property
+    def fade_seconds(self) -> float:
+        """The fade in (and out), never longer than half the opener."""
+        fade = INTRO_FADE if self.fade is None else self.fade
+        return max(0.0, min(fade, self.duration / 2))
+
+    @property
+    def is_image(self) -> bool:
+        """True for a logo opener (a still image), False for an intro clip."""
+        return Path(self.path).suffix.lower() in IMAGE_SUFFIXES
 
 
 # ---------------------------------------------------------------- choreography
@@ -281,7 +305,7 @@ class CreditsSettings:
 
 
 CREDITS_PLACEMENTS = ("append", "overlap")
-IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".svg", ".svgz")  # PNG, WebP and SVG keep transparency
 
 
 def credits_background_image(project: "Project") -> Path | None:

@@ -109,6 +109,39 @@ def file_key(path: str | Path) -> str:
     return f"{os.path.abspath(p)}|{st.st_mtime_ns}|{st.st_size}"
 
 
+SVG_SUFFIXES = (".svg", ".svgz")
+
+
+def raster_image(path: str | Path, width: int) -> Path:
+    """A still image FFmpeg can read, sharp at `width` pixels wide.
+
+    SVGs are drawn (transparency kept) to a PNG in <cache_dir>/images, named by the SVG's file_key and the width,
+    so the same logo at the same size is drawn once and the render cache sees a stable input. FFmpeg can't be
+    relied on for SVG: only some builds include librsvg. Other images come back unchanged; FFmpeg reads PNG and
+    WebP transparency itself.
+    """
+    path = Path(path)
+    if path.suffix.lower() not in SVG_SUFFIXES:
+        return path
+    import hashlib
+
+    import resvg_py
+
+    width = max(2, int(width))
+    name = hashlib.sha1(f"{file_key(path)}|{width}".encode()).hexdigest()[:20] + ".png"
+    out = cache_dir() / "images" / name
+    if not out.exists():
+        try:
+            png = resvg_py.svg_to_bytes(svg_path=str(path), width=width)
+        except ValueError as e:
+            raise ValueError(f"Couldn't draw {path.name}: {e}") from None
+        out.parent.mkdir(parents=True, exist_ok=True)
+        tmp = out.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+        tmp.write_bytes(bytes(png))
+        os.replace(tmp, out)
+    return out
+
+
 class _ProbeCache:
     """probe() results by file_key, in memory and in <cache_dir>/probe.json (saved at exit).
 

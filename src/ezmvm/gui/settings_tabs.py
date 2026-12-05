@@ -9,20 +9,22 @@ import random
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox,
-                               QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton,
+                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton,
                                QSpinBox, QVBoxLayout, QWidget)
 
 from ezmvm.app import VARIETY_LABELS
-from ezmvm.choreography import VARIETY_TOGGLES, CreditsSettings, IntroSettings, OverlaySpec, Project, credits_background_image
+from ezmvm.choreography import (INTRO_BACKGROUND, INTRO_FADE, INTRO_SCALE, VARIETY_TOGGLES, CreditsSettings,
+                                IntroSettings, OverlaySpec, Project, credits_background_image)
 from ezmvm.credits import plan_credits
 from ezmvm.grid import TIME_SIGNATURES
-from ezmvm.gui.widgets import AUDIO_FILTER, IMAGE_FILTER, VIDEO_FILTER, ClipList, FilePicker
+from ezmvm.gui.widgets import AUDIO_FILTER, IMAGE_FILTER, INTRO_FILTER, ClipList, FilePicker
 from ezmvm.plugins import Registry
 
 RESOLUTIONS = {"1080p (1920x1080)": (1920, 1080), "720p (1280x720)": (1280, 720),
                "4K (3840x2160)": (3840, 2160), "Vertical 1080x1920": (1080, 1920),
                "Square 1080x1080": (1080, 1080)}
-POSITIONS = ["bottom-right", "bottom-left", "top-right", "top-left", "center"]
+POSITIONS = {"bottom-right": "Bottom right corner", "bottom-left": "Bottom left corner",
+             "top-right": "Top right corner", "top-left": "Top left corner", "center": "Center"}
 
 
 def seconds_box(special: str | None = None) -> QDoubleSpinBox:
@@ -258,16 +260,34 @@ class ExtrasTab(QWidget):
         super().__init__()
         self.frame_height = frame_height  # () -> output height in px, for the readability hint
         self._credits_extra = CreditsSettings()  # credits settings the tab doesn't show (font, color, ...)
-        self.intro_box = QGroupBox("Intro clip (played before every video)", checkable=True)
+        self.intro_box = QGroupBox("Intro (played before the video)", checkable=True)
         f = QFormLayout(self.intro_box)
-        self.intro_pick = FilePicker("Choose intro clip", VIDEO_FILTER)
-        f.addRow("Clip", self.intro_pick)
+        self.intro_pick = FilePicker("Choose an intro clip or logo image", INTRO_FILTER)
+        self.intro_pick.edit.setPlaceholderText("A video clip, or a logo image (PNG or SVG, transparency kept)")
+        self.intro_pick.edit.textChanged.connect(self.update_intro_fields)
+        self.intro_dur = QDoubleSpinBox(minimum=0.5, maximum=60, singleStep=0.5, suffix=" s")
+        self.intro_fade = QDoubleSpinBox(minimum=0, maximum=30, singleStep=0.25, suffix=" s")
+        self.intro_fade.setToolTip("Fade in from black, and back out to black, over this long.")
+        self.intro_scale = QSpinBox(minimum=5, maximum=100, suffix=" %")
+        self.intro_scale.setToolTip("The logo fits inside this much of the frame's width and height.")
+        self.intro_bg = QLineEdit(placeholderText=INTRO_BACKGROUND)
+        self.intro_bg.setToolTip("A color name (black, white, ...) or #RRGGBB.")
+        self.intro_hint = QLabel(wordWrap=True)
+        f.addRow("File", self.intro_pick)
+        f.addRow("Length", self.intro_dur)
+        f.addRow("Fade in/out", self.intro_fade)
+        f.addRow("Logo size", self.intro_scale)
+        f.addRow("Background", self.intro_bg)
+        f.addRow("", self.intro_hint)
+        self._intro_extra = IntroSettings("")  # what the tab doesn't show for a clip intro
 
         self.wm_box = QGroupBox("Watermark", checkable=True)
         f = QFormLayout(self.wm_box)
         self.wm_pick = FilePicker("Choose watermark image", IMAGE_FILTER)
+        self.wm_pick.edit.setPlaceholderText("PNG or SVG (transparency kept), WebP or JPEG")
         self.wm_pos = QComboBox()
-        self.wm_pos.addItems(POSITIONS)
+        for value, label in POSITIONS.items():
+            self.wm_pos.addItem(label, value)
         self.wm_opacity = QDoubleSpinBox(minimum=0.05, maximum=1, singleStep=0.05)
         self.wm_scale = QDoubleSpinBox(minimum=0.02, maximum=1, singleStep=0.01)
         f.addRow("Image", self.wm_pick)
@@ -307,6 +327,14 @@ class ExtrasTab(QWidget):
             lay.addWidget(box)
         lay.addStretch(1)
 
+    def update_intro_fields(self) -> None:
+        """The opener settings only apply to an image; a clip plays as it is."""
+        image = IntroSettings(self.intro_pick.text()).is_image
+        for w in (self.intro_dur, self.intro_fade, self.intro_scale, self.intro_bg):
+            w.setEnabled(image)
+        self.intro_hint.setText("Logo opener: fades in from black, holds, then fades to black before the video."
+                                if image else "The clip plays in full before the video.")
+
     def update_credits_hint(self) -> None:
         """Say how long the credits run and whether they'll be readable; grey out what doesn't apply."""
         overlap = self.credits_place.currentData() == "overlap"
@@ -327,13 +355,20 @@ class ExtrasTab(QWidget):
         self.credits_hint.setText(text)
 
     def load(self, p: Project) -> None:
+        intro = p.intro or IntroSettings("")
         self.intro_box.setChecked(p.intro is not None)
-        self.intro_pick.setText(p.intro.path if p.intro else "")
+        self.intro_pick.setText(intro.path)
+        self.intro_dur.setValue(intro.duration)
+        self.intro_fade.setValue(INTRO_FADE if intro.fade is None else intro.fade)
+        self.intro_scale.setValue(round(100 * (INTRO_SCALE if intro.scale is None else intro.scale)))
+        self.intro_bg.setText(intro.background or "")
+        self._intro_extra = intro
+        self.update_intro_fields()
         wm = next((o for o in p.overlays if o.type == "watermark"), None)
         self.wm_box.setChecked(wm is not None)
         wo = wm.options if wm else {}
         self.wm_pick.setText(wo.get("path", ""))
-        self.wm_pos.setCurrentText(wo.get("position", "bottom-right"))
+        select_data(self.wm_pos, wo.get("position", "bottom-right"))
         self.wm_opacity.setValue(float(wo.get("opacity", 0.6)))
         self.wm_scale.setValue(float(wo.get("scale", 0.12)))
         c = p.credits or CreditsSettings()
@@ -349,15 +384,27 @@ class ExtrasTab(QWidget):
 
     def store(self, p: Project, base: Project) -> None:
         p.intro = None
-        if self.intro_box.isChecked() and self.intro_pick.text():
-            # The GUI has no duration field; keep the project's (it sizes the animatic placeholder).
-            p.intro = IntroSettings(self.intro_pick.text(), *([base.intro.duration] if base.intro else []))
+        path = self.intro_pick.text()
+        if self.intro_box.isChecked() and path:
+            intro = IntroSettings(path)
+            if intro.is_image:
+                fade, scale = round(self.intro_fade.value(), 2), self.intro_scale.value() / 100
+                intro.duration = round(self.intro_dur.value(), 2)
+                # Defaults stay unset, so the project file only says what was changed.
+                intro.fade = None if fade == INTRO_FADE else fade
+                intro.scale = None if scale == INTRO_SCALE else scale
+                intro.background = self.intro_bg.text().strip() or None
+            else:
+                # A clip's length is its own; keep the project's settings (duration sizes the animatic placeholder).
+                ex = self._intro_extra
+                intro = IntroSettings(path, ex.duration, ex.fade, ex.scale, ex.background)
+            p.intro = intro
         # Keep any non-watermark overlays from the project file (e.g. from third-party plugins).
         p.overlays = [o for o in base.overlays if o.type != "watermark"]
         if self.wm_box.isChecked() and self.wm_pick.text():
             wm = next((o for o in base.overlays if o.type == "watermark"), OverlaySpec("watermark"))
             p.overlays.insert(0, OverlaySpec("watermark", {**wm.options, "path": self.wm_pick.text(),
-                                                           "position": self.wm_pos.currentText(),
+                                                           "position": self.wm_pos.currentData(),
                                                            "opacity": round(self.wm_opacity.value(), 2),
                                                            "scale": round(self.wm_scale.value(), 3)}))
         p.credits = None

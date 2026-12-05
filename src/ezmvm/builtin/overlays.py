@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ezmvm.media import raster_image
 from ezmvm.plugins import Overlay, Registry
 
 _POSITIONS = {
@@ -14,7 +15,7 @@ _POSITIONS = {
 
 
 class Watermark(Overlay):
-    """Options: path (image), position, opacity (0-1), scale (fraction of video width), margin (px)."""
+    """Options: path (image: PNG, SVG, WebP, JPEG), position (a corner or center), opacity (0-1), scale (fraction of video width), margin (px)."""
 
     name = "watermark"
     description = "Overlay an image (e.g. a logo) in a corner of the video."
@@ -37,7 +38,8 @@ class Watermark(Overlay):
                     .replace("w", str(width)).replace("h", str(h)) for e in (x, y))
             return (f"[{inp}]drawbox=x={x}:y={y}:w={width}:h={h}:color=white@{opacity * 0.6:.2f}:t=fill,"
                     f"drawbox=x={x}:y={y}:w={width}:h={h}:color=white:t=2[{out}]")
-        idx = ctx.add_input("-i", str(ctx.resolve(path)))
+        # PNG, WebP and SVG keep their transparency (SVGs are drawn at the watermark's size, so they stay sharp).
+        idx = ctx.add_input("-i", str(raster_image(ctx.resolve(path), width)))
         wm = f"wm{idx}"
         return (f"[{idx}:v]format=rgba,scale={width}:-2,colorchannelmixer=aa={opacity:.3f}[{wm}];"
                 f"[{inp}][{wm}]overlay=x={x}:y={y}:format=auto[{out}]")
