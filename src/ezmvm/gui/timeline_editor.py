@@ -8,6 +8,7 @@ it only through `ezmvm.edit`, and re-resolves the timeline after every edit.
 from __future__ import annotations
 
 import hashlib
+from contextlib import contextmanager
 import logging
 import os
 import tempfile
@@ -26,14 +27,13 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 
 from ezmvm.storage import project_to_dict
 from ezmvm import edit
-from ezmvm.app import SHAPE_FILTERS, clock, shot_summary, slot_notes, VARIETY_LABELS, WILD_CARD_LABEL, BinEntry, bin_entries, bin_rows
+from ezmvm.app import SHAPE_FILTERS, PreviewAudio, clock, shot_summary, slot_notes, VARIETY_LABELS, WILD_CARD_LABEL, BinEntry, bin_entries, bin_rows
 from ezmvm.choreography import Project, SectionVariety, SlotSpec
 from ezmvm.grid import SUBDIVISION_NAMES, SUBDIVISIONS, TIME_SIGNATURES, parse_meter, tidy
 from ezmvm.gui.effects_editor import EffectsEditor
 from ezmvm.gui.widgets import VIDEO_FILTER, FilePicker
 from ezmvm.media import ProbeCatalog, cache_dir, file_key, probe, thumbnail
 from ezmvm.plugins import Registry
-from ezmvm.render import clip_sounds, preview_mix
 from ezmvm.song import SongAnalysis, analyse_song, song_key
 from ezmvm.timeline import Timeline, build_timeline
 from ezmvm.timeline.model import Slot
@@ -784,6 +784,16 @@ class SlotEditor(QGroupBox):
         follow.currentIndexChanged.connect(lambda _i: emit(follow=follow.currentData()))
 
 
+@contextmanager
+def _wait_cursor():
+    from PySide6.QtWidgets import QApplication
+    QApplication.setOverrideCursor(Qt.WaitCursor)
+    try:
+        yield
+    finally:
+        QApplication.restoreOverrideCursor()
+
+
 def _commit_on_finish(*spins) -> None:
     """Make number fields report a value only when it is committed (Enter, Tab, leaving the field, the arrows),
     not on every keystroke: each value rebuilds the timeline, and typing "12" must not pass through 1."""
@@ -1026,7 +1036,7 @@ class TimelineEditor(QWidget):
         self._pending_seek: int | None = None
         self._media_offset: float | None = None
         self._built_from: str | None = None  # _state_key of the project self.tl was built from
-        self._mix_dir: tempfile.TemporaryDirectory | None = None
+        self._preview = PreviewAudio()
 
     # ------------------------------------------------------------ data
     def reload(self, force: bool = False) -> None:
@@ -1355,8 +1365,7 @@ class TimelineEditor(QWidget):
             self.status.setText("⚠ Add some clips first")
             return
         try:
-            footage_tl = build_timeline(current, self.analysis.beats, self.analysis.duration, self.registry,
-                                        footage=True, catalog=ProbeCatalog())
+            footage_tl = self._footage_timeline(current)
         except Exception as exc:
             self.status.setText(f"⚠ {exc}")
             return
@@ -1382,35 +1391,20 @@ class TimelineEditor(QWidget):
             return self._media_offset
         return max(0.0, self.current().audio.start)
 
+    def _footage_timeline(self, p: Project) -> Timeline:
+        """The project resolved with footage in every slot (as the final render and auto-fill see it)."""
+        assert self.analysis is not None
+        return build_timeline(p, self.analysis.beats, self.analysis.duration, self.registry, footage=True,
+                              catalog=ProbeCatalog())
+
     def _playback_source(self) -> tuple[str, float]:
         """The file to play and its offset: the song, or a mix with clip sound when any slot asks for it."""
         song = self.analysis.key[0]
         p = self.current()
-        if not any(sl.audio for sec in p.sections for sh in sec.shots for sl in sh.slots):
-            return song, max(0.0, p.audio.start)
         try:
-            tl = self.tl
-            if not p.animatic.use_clips:  # generated slots only get footage (and its sound) when resolved with it
-                tl = build_timeline(p, self.analysis.beats, self.analysis.duration, self.registry, footage=True, catalog=ProbeCatalog())
-            sounds = clip_sounds(tl)
-            if not sounds:
-                return song, max(0.0, p.audio.start)
-            key = repr((song, p.audio.start, p.audio.end, p.audio.fade_out, p.audio.duck,
-                        [tuple(vars(x).values()) for x in sounds]))
-            name = f"preview_{hashlib.sha1(key.encode()).hexdigest()[:16]}.wav"
-            if self._mix_dir is None:
-                self._mix_dir = tempfile.TemporaryDirectory(prefix="ezmvm-preview-")
-            out = Path(self._mix_dir.name) / name
-            if not out.exists():
-                from PySide6.QtWidgets import QApplication
-                QApplication.setOverrideCursor(Qt.WaitCursor)
-                try:
-                    for old in Path(self._mix_dir.name).glob("preview_*"):
-                        old.unlink(missing_ok=True)
-                    preview_mix(p, tl, out)
-                finally:
-                    QApplication.restoreOverrideCursor()
-            return str(out), 0.0
+            # Generated slots only get footage (and its sound) when resolved with it.
+            return self._preview.source(song, p, lambda: self.tl if p.animatic.use_clips else self._footage_timeline(p),
+                                        busy=_wait_cursor)
         except Exception as exc:
             log.warning("Could not mix clip sound for playback: %s", exc)
             self.status.setText(f"⚠ Playing the song only: {exc}")

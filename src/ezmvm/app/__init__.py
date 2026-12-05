@@ -4,6 +4,7 @@
     media_import.py  the clip list: which dropped files to add, duplicates, removal
     clip_bin.py      the Timeline tab's clip bin: labels, usage counts, listing order
     shot_notes.py    what the inspector says about a shot and its slots
+    preview_audio.py what the Timeline tab plays: the song, or a cached mix with clip sound
     labels.py        UI words for model settings (variety toggles)
 
 The GUI and CLI call these; the domain packages (choreography, timeline, autofill, ...) never import them.
@@ -12,8 +13,9 @@ The GUI and CLI call these; the domain packages (choreography, timeline, autofil
 from .clip_bin import SHAPE_FILTERS, BinEntry, BinRow, bin_entries, bin_rows
 from .document import ProjectDocument
 from .labels import VARIETY_LABELS, WILD_CARD_LABEL
+from .preview_audio import PreviewAudio, wants_clip_sound
 from .shot_notes import clock, shot_summary, slot_notes
 from .media_import import ClipImport, clip_index, clips_to_remove, collect_media, filter_exts, plan_clip_import
 
 __all__ = ["SHAPE_FILTERS", "BinEntry", "BinRow", "ClipImport", "ProjectDocument", "VARIETY_LABELS", "WILD_CARD_LABEL", "clip_index", "clips_to_remove",
-           "collect_media", "filter_exts", "bin_entries", "bin_rows", "clock", "plan_clip_import", "shot_summary", "slot_notes"]
+           "collect_media", "filter_exts", "bin_entries", "bin_rows", "clock", "plan_clip_import", "PreviewAudio", "wants_clip_sound", "shot_summary", "slot_notes"]
