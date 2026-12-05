@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 from .. import render_cache
-from ..choreography import Project, credits_background_image
+from ..choreography import CreditsSettings, Project, credits_background_image
 from ..credits import CreditsPlan, plan_credits
 from ..effects import frame_filter, make as make_effect, setpts_expr, shot_context
 from ..framing import Placement, changed_regions, timeline_placements
@@ -290,6 +290,7 @@ class Renderer:
         """The filter for the transition out of shot k, with times relative to `origin`."""
         f = self.fmt
         shot = tl.shots[k]
+        assert shot.transition is not None  # only called for shots that have one
         trans = self.reg.create("transitions", shot.transition)
         kw = {}
         if getattr(trans, "layout_aware", False):
@@ -373,8 +374,9 @@ class Renderer:
                     places: list[list[Placement | None]]) -> Path:
         """Run the join plan, checking every segment's frame count. Returns the joined picture: one file, or a
         concat listing of the segments."""
-        keys = [self.cache.keys.get(p.name) for p in shots] if self.cache is not None else None
-        steps = self.join_plan(tl, [p.name for p in shots], places, keys if keys and all(keys) else None)
+        found = [self.cache.keys.get(p.name) for p in shots] if self.cache is not None else []
+        keys = [k for k in found if k]
+        steps = self.join_plan(tl, [p.name for p in shots], places, keys if found and len(keys) == len(found) else None)
         total = sum(st.weight for st in steps) or 1
         done = [0.0] * len(steps)
         for j, st in enumerate(steps):
@@ -449,7 +451,8 @@ class Renderer:
             vgraph.append(ov.filter(ctx, cur, nxt))
             cur = nxt
         credits = self._credits_plan(tl) if p.credits else None
-        if credits and p.credits.placement == "overlap":  # roll over the ending footage, under the guides
+        placement = p.credits.placement if p.credits else None
+        if credits and placement == "overlap":  # roll over the ending footage, under the guides
             cur = self._credits_overlap(vgraph, files, cur, credits)
         if self.animatic:
             vgraph.append(f"[{cur}]{self._burn_ins(tl, files)}[anim]")
@@ -462,7 +465,7 @@ class Renderer:
             iv, ia, dur = self._intro(vin, vgraph, ain, agraph, files)
             parts.insert(0, (iv, ia))
             total += dur
-        if credits and p.credits.placement != "overlap":
+        if credits and placement != "overlap":
             cv, ca = self._credits(vin, vgraph, agraph, files, credits)
             parts.append((cv, ca))
             total += credits.duration
@@ -522,9 +525,11 @@ class Renderer:
     def _intro(self, inputs: list[list[str]], graph: list[str], ainputs: list[list[str]], agraph: list[str],
                files: dict[str, str]) -> tuple[str, str, float]:
         f = self.fmt
-        path = self.p.resolve(self.p.intro.path)
+        intro = self.p.intro
+        assert intro is not None
+        path = self.p.resolve(intro.path)
         if not path.exists():  # animatic without the file: a labelled placeholder
-            dur = self.p.intro.duration
+            dur = intro.duration
             draw = self._text(files, "intro.txt", f"INTRO ({path.name})", max(10, f.height // 14),
                               "(w-text_w)/2", "(h-text_h)/2")
             graph.append(f"color=c=#444444:s={f.width}x{f.height}:r={f.fps}:d={dur:.3f},{draw},"
@@ -544,8 +549,14 @@ class Renderer:
             agraph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f},aformat=sample_fmts=fltp[ia]")
         return "iv", "ia", dur
 
+    @property
+    def _credit_settings(self) -> CreditsSettings:
+        """The project's credits (only asked for when it has some)."""
+        assert self.p.credits is not None
+        return self.p.credits
+
     def _credits_plan(self, tl: Timeline) -> CreditsPlan:
-        c = self.p.credits
+        c = self._credit_settings
         if not self.font:
             raise ValueError("No font found for the credits. Set credits.font to a .ttf file.")
         plan = plan_credits(c, self.fmt.height, self.p.output.height, tl.duration)
@@ -558,7 +569,7 @@ class Renderer:
 
     def _credit_lines(self, files: dict[str, str], plan: CreditsPlan, offset: float = 0.0) -> list[str]:
         """One drawtext per line, each drawn only while it's on screen. Outlined so it reads over footage."""
-        c = self.p.credits
+        c = self._credit_settings
         t = f"t-{offset:.3f}" if offset else "t"
         border = max(1, plan.fontsize // 16)
         draws = []
@@ -578,7 +589,7 @@ class Renderer:
     def _credits(self, inputs: list[list[str]], graph: list[str], agraph: list[str], files: dict[str, str],
                  plan: CreditsPlan) -> tuple[str, str]:
         """Credits appended after the video, over a color or an image."""
-        f, c = self.fmt, self.p.credits
+        f, c = self.fmt, self._credit_settings
         dur = plan.duration
         fade = min(0.75, dur / 4)
         image = credits_background_image(self.p)
@@ -597,7 +608,7 @@ class Renderer:
 
     def _credits_overlap(self, graph: list[str], files: dict[str, str], cur: str, plan: CreditsPlan) -> str:
         """Credits rolling over the video's last seconds: darken the footage, then draw the lines."""
-        f, c = self.fmt, self.p.credits
+        f, c = self.fmt, self._credit_settings
         start, dur = plan.start, plan.duration
         if c.dim > 0:
             fade = min(1.0, dur / 4)

@@ -110,6 +110,7 @@ class AdaptiveSceneDetector(SceneDetector):
             pre = frames_by_idx.get(c - 1)
             if pre is None:
                 return True
+            assert flash_frames is not None  # set before any candidate is settled
             limit = scores[c] / self.threshold
             for j in range(c + 1, min(newest, c + flash_frames) + 1):
                 if j in frames_by_idx and frame_delta(pre, frames_by_idx[j]) < limit:

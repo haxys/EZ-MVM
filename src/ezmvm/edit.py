@@ -195,9 +195,7 @@ def remove_shot(project: Project, tl: Timeline, shot_index: int) -> int:
     keep, gone = (shot_index + 1, shot_index) if first else (shot_index - 1, shot_index)
     a, b = sorted((keep, gone))
 
-    def shown(k: int) -> int:
-        return beats_in(tl, k)
-    beats = shown(a) + shown(b)
+    beats = beats_in(tl, a) + beats_in(tl, b)
     if abs(tl.shots[b].end - sec.end) < 1e-6:
         beats += 1  # "to the end of the section", as pin_shot does
     sec_i, last_i = pin_shot(project, tl, b)
@@ -214,10 +212,12 @@ def remove_shot(project: Project, tl: Timeline, shot_index: int) -> int:
         after, before = kept, (shot_index - 1 if shot_index > 0 else None)
     else:
         after, before = None, keep
-        if b + 1 < len(tl.shots) and tl.shots[b + 1].spec_index is not None:
-            nxt = tl.shots[b + 1]
+        nxt = tl.shots[b + 1] if b + 1 < len(tl.shots) else None
+        if nxt is not None and nxt.spec_index is not None:
             shift = 1 if nxt.section == shot.section else 0  # one explicit shot fewer before it
-            after = project.sections[tl.sections[nxt.section].spec_index].shots[nxt.spec_index - shift]
+            nxt_sec = tl.sections[nxt.section].spec_index
+            assert nxt_sec is not None  # a pinned shot's section is in the project
+            after = project.sections[nxt_sec].shots[nxt.spec_index - shift]
     names = {sl.name for sl in tl.shots[before].slots} if before is not None else set()
     for sl in after.slots if after is not None else []:
         if sl.follow and sl.follow not in names:
