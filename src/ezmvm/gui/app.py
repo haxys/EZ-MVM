@@ -22,7 +22,7 @@ from ezmvm.choreography import Clip, Project
 from ezmvm.media import Cancelled
 from ezmvm.plugins import default_registry
 from ezmvm.gui.widgets import (AUDIO_FILTER, DROP_STYLE, IMAGE_FILTER, PROJECT_FILTER, VIDEO_FILTER,  # noqa: F401
-                               ClipList, DropLineEdit, FilePicker, local_paths)
+                               ClipList, DropLineEdit, FilePicker, local_paths, scrolling)
 from ezmvm.gui.settings_tabs import RESOLUTIONS, EditTab, ExtrasTab, MediaTab, OutputTab, select_data  # noqa: F401
 from ezmvm.scenes import VIDEO_EXTS
 
@@ -93,11 +93,11 @@ class MainWindow(QMainWindow):
         self.output.resolution_changed.connect(self.extras.update_credits_hint)
         self.settings_tabs = (self.media, self.edit, self.extras, self.output)
         self.clip_list = self.media.clip_list
-        tabs.addTab(self.media, "Music && clips")
+        tabs.addTab(scrolling(self.media), "Music && clips")
         tabs.addTab(self.timeline, "Timeline")
-        tabs.addTab(self.edit, "Beats && transitions")
-        tabs.addTab(self.extras, "Intro, watermark, credits")
-        tabs.addTab(self.output, "Output")
+        tabs.addTab(scrolling(self.edit), "Beats && transitions")
+        tabs.addTab(scrolling(self.extras), "Intro, watermark, credits")
+        tabs.addTab(scrolling(self.output), "Output")
 
         self.progress = QProgressBar()
         self.progress.setRange(0, 1000)
@@ -106,12 +106,15 @@ class MainWindow(QMainWindow):
         self.log_view.setMaximumBlockCount(500)
         self.log_view.setFixedHeight(110)
 
+        new_btn = QPushButton("New project", toolTip="Start an empty project with default settings")
+        new_btn.clicked.connect(lambda: self.new_project())
         open_btn, save_btn = QPushButton("Open project…"), QPushButton("Save project")
         save_as_btn = QPushButton("Save as…")
         open_btn.clicked.connect(lambda: self.open_project())
         save_btn.clicked.connect(self.save_project)
         save_as_btn.clicked.connect(self.save_project_as)
-        for keys, slot in ((QKeySequence.StandardKey.Open, lambda: self.open_project()), (QKeySequence.StandardKey.Save, self.save_project),
+        for keys, slot in ((QKeySequence.StandardKey.New, lambda: self.new_project()),
+                           (QKeySequence.StandardKey.Open, lambda: self.open_project()), (QKeySequence.StandardKey.Save, self.save_project),
                            (QKeySequence("Ctrl+Shift+S"), self.save_project_as)):  # Windows has no SaveAs default
             act = QAction(self, shortcut=QKeySequence(keys))
             act.triggered.connect(slot)
@@ -134,7 +137,7 @@ class MainWindow(QMainWindow):
         self.cancel_btn.clicked.connect(self.cancel_render)
 
         buttons = QHBoxLayout()
-        for b in (open_btn, save_btn, save_as_btn):
+        for b in (new_btn, open_btn, save_btn, save_as_btn):
             buttons.addWidget(b)
         buttons.addStretch(1)
         for b in (self.analyse_btn, self.animatic_btn, self.export_btn, self.render_btn, self.cancel_btn):
@@ -273,7 +276,42 @@ class MainWindow(QMainWindow):
     def project_path(self) -> Path | None:
         return self.document.path
 
-    def open_project(self, path: str | None = None) -> None:
+    def new_project(self, ask=None) -> bool:
+        """Start over with an empty project and default settings, after offering to save unsaved changes.
+        `ask` (for tests) stands in for the Save / Discard / Cancel question."""
+        if not self._changes_handled(ask):
+            return False
+        self.document.path = None
+        self.load_into_widgets(Project())
+        self.edit.bpm_label.setText("Not analysed yet.")
+        self._mark_clean()
+        self.status.setText("New project.")
+        return True
+
+    def _changes_handled(self, ask=None) -> bool:
+        """True if there are no unsaved changes, or the user saved or discarded them (False: cancelled)."""
+        if not self.document.is_modified(self._widgets_project()):
+            return True
+        answer = (ask or self._ask_unsaved)()
+        if answer == QMessageBox.StandardButton.Save:
+            return self.save_project()
+        return answer == QMessageBox.StandardButton.Discard
+
+    def _ask_unsaved(self) -> QMessageBox.StandardButton:
+        buttons = QMessageBox.StandardButton
+        return QMessageBox.question(self, "Unsaved changes", "Save the changes to this project first?",
+                                    buttons.Save | buttons.Discard | buttons.Cancel, buttons.Save)
+
+    def closeEvent(self, event) -> None:
+        if self._changes_handled():
+            event.accept()
+        else:
+            event.ignore()
+
+    def open_project(self, path: str | None = None, ask=None) -> None:
+        """Open a project file (asking which, unless `path` is given), after offering to save unsaved changes."""
+        if not self._changes_handled(ask):
+            return
         if not path:
             path, _ = QFileDialog.getOpenFileName(self, "Open project", str(self.base_dir), PROJECT_FILTER)
         if not path:

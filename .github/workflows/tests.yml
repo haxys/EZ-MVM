@@ -1,9 +1,9 @@
 name: tests
 
 on:
-  push:
-    branches: [main]
+  # CI runs only for pull requests into main (milestone merges from dev).
   pull_request:
+    branches: [main]
 
 jobs:
   test:

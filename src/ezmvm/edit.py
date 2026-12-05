@@ -70,7 +70,7 @@ def add_section(project: Project, tl: Timeline, at: float, name: str | None = No
                       first_beat=parent.first_beat, time_signature=parent.time_signature,
                       every=parent.every, layout=parent.layout,
                       transitions=list(parent.transitions) if parent.transitions else None,
-                      group=parent.group, energy=parent.energy)
+                      group=parent.group, energy=parent.energy, preset=parent.preset)
     project.sections.insert(parent_i + 1, new)
     if parent.end is not None and parent.end > at:
         parent.end = None
@@ -99,7 +99,8 @@ class SectionSuggestion(Protocol):
 
 
 # Settings a suggested section takes over from the section that covered its start before.
-_INHERITED = ("bpm", "first_beat", "time_signature", "every", "layout", "transitions", "pattern", "effects", "variety")
+_INHERITED = ("bpm", "first_beat", "time_signature", "every", "layout", "transitions", "pattern", "effects", "variety",
+              "preset")
 
 
 def pinned_shot_count(project: Project) -> int:

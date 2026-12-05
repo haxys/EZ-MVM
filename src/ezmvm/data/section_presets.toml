@@ -1,0 +1,88 @@
+# Built-in section style presets. Auto sections labels each section with a repeat group (A, B...) and an
+# energy level; applying presets gives every group one of the presets made for its energy, so repeats of a
+# group share a look (with different clips) and different groups get different looks where possible.
+#
+# `energy` lists the levels a preset suits. The other keys are section settings, as in a project file's
+# [[sections]]: every, layout, pattern, transitions, effects and variety (lengths, syncopation, layouts,
+# patterns). A preset decides all of those: a key it leaves out goes back to its default (the project's),
+# so applying one preset over another never leaves the old one's settings behind.
+
+# ---------------------------------------------------------------- low energy: slow cuts, one picture
+[[presets]]
+name = "Slow burn"
+description = "Long full-frame shots joined by crossfades."
+energy = ["low"]
+every = 8
+transitions = ["fade", "dissolve"]
+variety = { layouts = true, lengths = false, syncopation = false, patterns = ["Full frame hold", "Full frame"] }
+
+[[presets]]
+name = "Drift"
+description = "Unhurried shots with soft wipes and the odd mirrored frame."
+energy = ["low"]
+every = 8
+transitions = ["smoothleft", "smoothright", "fade"]
+variety = { layouts = true, lengths = false, syncopation = false, patterns = ["Full frame hold", "Mirror", "Split pair"] }
+
+[[presets]]
+name = "Afterglow"
+description = "Full-frame shots that dip through black: quiet, a little moody."
+energy = ["low", "mid"]
+every = 8
+transitions = ["fadeblack", "fade"]
+variety = { layouts = false, lengths = true, syncopation = false }
+
+# ---------------------------------------------------------------- mid energy: bar-length cuts, two-ups
+[[presets]]
+name = "Groove"
+description = "A cut every bar, mixed shot lengths, wipes and split screens."
+energy = ["mid"]
+every = 4
+transitions = ["wipeleft", "wiperight", "fade"]
+variety = { layouts = true, lengths = true, syncopation = false, patterns = ["Full frame", "Split pair", "Wide and tall", "Tall and wide"] }
+
+[[presets]]
+name = "Side by side"
+description = "Two halves; one side swaps to a new clip each bar while the other plays on."
+energy = ["mid"]
+every = 4
+layout = "split"
+pattern = "alternate"
+variety = { layouts = false, lengths = false, syncopation = false }
+
+[[presets]]
+name = "Build"
+description = "Panels join one by one (single, split, triptych) and collapse back."
+energy = ["mid", "high"]
+every = 4
+transitions = ["fade", "slideleft", "slideright"]
+variety = { layouts = true, lengths = false, syncopation = false, patterns = ["Build up", "Build up (from the right)", "Collapse", "Full frame"] }
+
+# ---------------------------------------------------------------- high energy: fast cuts, triptychs, pulses
+[[presets]]
+name = "Rapid fire"
+description = "Hard cuts every two beats, quick bursts, a pulse on every bar."
+energy = ["high"]
+every = 2
+transitions = ["cut"]
+effects = [{ type = "pulse", on = "major" }]
+variety = { layouts = true, lengths = true, syncopation = true, patterns = ["Quick cuts", "Full frame", "Triptych"] }
+
+[[presets]]
+name = "Triptych drive"
+description = "Three panels; the centre plays on while the sides take turns swapping, pulsing on every bar."
+energy = ["high"]
+every = 2
+layout = "triptych"
+pattern = "alternate"
+effects = [{ type = "pulse", on = "major" }]
+variety = { layouts = false, lengths = false, syncopation = false }
+
+[[presets]]
+name = "Flash"
+description = "White flashes and zooms between triptychs, mirrors and quick cuts."
+energy = ["high"]
+every = 2
+transitions = ["fadewhite", "zoomin", "cut"]
+effects = [{ type = "pulse", on = "beats" }]
+variety = { layouts = true, lengths = false, syncopation = true, patterns = ["Triptych", "Mirror", "Quick cuts", "Collapse"] }

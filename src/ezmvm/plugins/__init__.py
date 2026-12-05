@@ -19,6 +19,7 @@ from typing import Any, Literal, overload
 
 from .base import (BeatDetector, Effect, EffectContext, Exporter, Layout, LayoutChange, Param, Segment, TimeMap, Overlay, OverlayContext, Panel, Plugin, SceneDetector, Sequencer, Shot,
                    SourceClip, Transition, TransitionContext, VisualBeatDetector, pick_peaks)
+from .beat_fx import ON_CHOICES, beat_times, on_param, per_beat
 
 log = logging.getLogger(__name__)
 
@@ -126,4 +127,5 @@ def default_registry() -> Registry:
 __all__ = ["Registry", "default_registry", "PluginError", "GROUPS", "Plugin", "Transition", "BeatDetector",
            "Sequencer", "SceneDetector", "Overlay", "OverlayContext", "Shot", "SourceClip", "Layout", "LayoutChange", "Panel",
            "TransitionContext",
-           "VisualBeatDetector", "pick_peaks", "Effect", "EffectContext", "Exporter", "Param", "Segment", "TimeMap"]
+           "VisualBeatDetector", "pick_peaks", "Effect", "EffectContext", "Exporter", "Param", "Segment", "TimeMap",
+           "ON_CHOICES", "beat_times", "on_param", "per_beat"]

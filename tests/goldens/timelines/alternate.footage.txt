@@ -1,14 +1,14 @@
 == Swaps     0.00s -   10.00s  (120.0 BPM, 4/4, 20 beats, 5 bars)
-      0.00s   1.02s  triptych         tall.mp4@0.00 | tall.mp4@0.00 | tall.mp4@2.42  -> panel_drop 0.30s
-      1.02s   1.00s  triptych         tall.mp4@1.09 | ...tall.mp4@1.02 | ...tall.mp4@3.44  -> panel_drop 0.30s
-      2.02s   1.00s  triptych         ...tall.mp4@2.09 | ...tall.mp4@2.02 | tall.mp4@1.60  -> panel_drop 0.30s
-      3.02s   1.00s  triptych         tall.mp4@0.54 | ...tall.mp4@3.02 | ...tall.mp4@2.60  -> panel_drop 0.30s
-      4.02s   1.00s  triptych         ...tall.mp4@1.54 | ...tall.mp4@4.02 | tall.mp4@1.96  -> panel_drop 0.30s
-      5.02s   1.00s  triptych         tall.mp4@0.25 | ...tall.mp4@5.02 | ...tall.mp4@2.96  -> panel_drop 0.30s
-      6.02s   1.00s  triptych         ...tall.mp4@1.25 | ...tall.mp4@6.02 | tall.mp4@2.61  -> panel_drop 0.30s
-      7.02s   1.00s  triptych         tall.mp4@1.23 | ...tall.mp4@7.02 | ...tall.mp4@3.61  -> panel_drop 0.30s
-      8.02s   1.00s  triptych         ...tall.mp4@2.23 | ...tall.mp4@8.02 | tall.mp4@0.36  -> panel_drop 0.30s
-      9.02s   0.98s  triptych         tall.mp4@0.78 | ...tall.mp4@9.02 | ...tall.mp4@1.36  -> center_expand 0.49s
+      0.00s   1.02s  triptych         tall.mp4@0.00 | b.mp4@0.00 | a.mp4@2.35  -> panel_drop 0.30s
+      1.02s   1.00s  triptych         tall.mp4@1.09 | ...b.mp4@1.02 | ...a.mp4@3.37  -> panel_drop 0.30s
+      2.02s   1.00s  triptych         ...tall.mp4@2.09 | ...b.mp4@2.02 | a.mp4@0.34  -> panel_drop 0.30s
+      3.02s   1.00s  triptych         tall.mp4@0.54 | ...b.mp4@3.02 | ...a.mp4@1.34  -> panel_drop 0.30s
+      4.02s   1.00s  triptych         ...tall.mp4@1.54 | ...b.mp4@4.02 | a.mp4@2.70  -> panel_drop 0.30s
+      5.02s   1.00s  triptych         tall.mp4@0.25 | ...b.mp4@5.02 | ...a.mp4@3.70  -> panel_drop 0.30s
+      6.02s   1.00s  triptych         ...tall.mp4@1.25 | ...b.mp4@6.02 | a.mp4@0.68  -> panel_drop 0.30s
+      7.02s   1.00s  triptych         tall.mp4@1.23 | ...b.mp4@7.02 | ...a.mp4@1.68  -> panel_drop 0.30s
+      8.02s   1.00s  triptych         ...tall.mp4@2.23 | ...b.mp4@8.02 | a.mp4@1.58  -> panel_drop 0.30s
+      9.02s   0.98s  triptych         tall.mp4@0.78 | ...b.mp4@9.02 | ...a.mp4@2.58  -> center_expand 0.49s
 == Plain    10.00s -   16.00s  (120.0 BPM, 4/4, 12 beats, 3 bars)
      10.00s   1.02s  single           a.mp4@0.00  -> fade 0.30s
      11.02s   1.00s  single           a.mp4@3.62  -> fade 0.30s

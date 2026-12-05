@@ -305,9 +305,9 @@
     },
     {
      "name": "right",
-     "clip": "tall.mp4",
-     "start": 1.8017,
-     "label": "tall.mp4",
+     "clip": "a.mp4",
+     "start": 1.25,
+     "label": "a.mp4",
      "color": "#a1baed",
      "sync": true,
      "rate": 1.0,

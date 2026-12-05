@@ -41,8 +41,11 @@ def test_timeline_resolves_without_any_files_on_disk(tmp_path):
     cat = InMemoryCatalog({tmp_path / "wide.mp4": ClipFacts(30.0, shape="horizontal"),
                            tmp_path / "tall.mp4": ClipFacts(30.0, shape="vertical")})
     tl = build_timeline(p, BEATS, 8.0, REG, catalog=cat)
-    # Triptych columns are tall, so the vertical clip fills them.
-    assert {sl.clip.name for sh in tl.shots for sl in sh.slots} == {"tall.mp4"}
+    # Triptych columns are tall, so the vertical clip fills one; it can't fill two at once, so the wide clip
+    # takes another (with two clips for three columns, one has to show twice).
+    for sh in tl.shots:
+        names = [sl.clip.name for sl in sh.slots]
+        assert "tall.mp4" in names and "wide.mp4" in names
 
 
 def test_clip_trims_and_missing_files_come_from_the_catalog(tmp_path):

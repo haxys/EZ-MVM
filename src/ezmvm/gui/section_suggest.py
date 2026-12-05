@@ -13,6 +13,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QApplication,
     QComboBox,
     QDialog,
@@ -87,6 +88,11 @@ class SectionSuggestDialog(QDialog):
                       "Applying replaces the current sections. Their tempo, layout, transitions, effects and "
                       "variety settings carry over, and Undo brings them back.")
         warn.setWordWrap(True)
+        self.style_box = QCheckBox("Style each section with a preset for its energy", objectName="style_sections",
+                                   checked=True)
+        self.style_box.setToolTip("Low-energy sections get slower cuts and single panels, high-energy ones fast "
+                                  "cuts, triptychs and pulses. Repeats (A1, A2...) share a preset with different "
+                                  "clips. Change a group's preset later in the section's settings.")
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Apply | QDialogButtonBox.StandardButton.Cancel)
         self.apply_btn = self.buttons.button(QDialogButtonBox.StandardButton.Apply)
         self.apply_btn.setEnabled(False)
@@ -98,6 +104,7 @@ class SectionSuggestDialog(QDialog):
         lay.addWidget(self.table, 1)
         lay.addWidget(self.status)
         lay.addWidget(warn)
+        lay.addWidget(self.style_box)
         lay.addWidget(self.buttons)
 
         self.again.clicked.connect(self.run)
@@ -108,6 +115,11 @@ class SectionSuggestDialog(QDialog):
         self.buttons.rejected.connect(self.reject)
         if run:
             self.run()
+
+    @property
+    def style_sections(self) -> bool:
+        """Apply section style presets along with the sections (read by the timeline editor)."""
+        return self.style_box.isChecked()
 
     def options(self) -> SectionOptions:
         return SectionOptions(phrase=int(self.phrase.currentData()), min_bars=self.min_bars.value(),

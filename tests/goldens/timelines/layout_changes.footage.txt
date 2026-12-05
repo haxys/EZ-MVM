@@ -4,6 +4,6 @@
       4.00s   2.00s  single           a.mp4@0.00  -> split_close 0.50s
       6.00s   2.00s  wide_left        talk.mp4@0.00 | tall.mp4@2.41  -> seam_shift 0.50s
       8.00s   2.00s  wide_right       tall.mp4@1.35 | a.mp4@2.48  -> seam_shift 0.50s
-     10.00s   2.00s  split            tall.mp4@0.59 | tall.mp4@1.80  -> split_slide 0.50s
+     10.00s   2.00s  split            tall.mp4@0.59 | a.mp4@1.25  -> split_slide 0.50s
      12.00s   2.00s  split_mirror     tall.mp4@0.26  -> split_open 0.50s
      14.00s   2.00s  single           talk.mp4@3.74  

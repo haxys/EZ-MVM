@@ -570,3 +570,54 @@ def test_export_timeline_button(window, media, tmp_path):
     result = window.export_timeline(str(tmp_path / "cut.otio"))
     assert result is not None and result.path.exists() and result.format == "otio"
     assert "Exported" in window.status.text() and window.export_btn.isEnabled()
+
+
+def test_suggest_sections_with_style_presets(window, app):
+    from ezmvm.gui.section_suggest import SectionSuggestDialog
+    from ezmvm.song import SuggestedSection
+
+    found = [SuggestedSection(0.0, 4.0, 0, 2, "A", "low", 0.0, 1),
+             SuggestedSection(4.0, 6.0, 2, 1, "B", "high", 1.0, 1),
+             SuggestedSection(6.0, 8.0, 3, 1, "A", "low", 0.0, 2)]
+    dlg = SectionSuggestDialog(None, lambda o: found)
+    assert dlg.style_sections  # on by default
+    dlg.style_box.setChecked(False)
+    assert not dlg.style_sections
+
+    class Fake:
+        suggestions = found
+        style_sections = True
+
+        def exec(self):
+            return 1
+    ed = window.timeline
+    assert ed.suggest_sections(Fake())
+    secs = window._loaded.sections
+    assert secs[0].preset and secs[0].preset == secs[2].preset and secs[1].preset
+    assert secs[0].every > secs[1].every  # calm A cuts slower than intense B
+    before = [s.preset for s in secs]
+
+    # The inspector shows the group's preset; picking another restyles the whole group (one undo step).
+    ed.select_section(2)
+    box = ed.inspector.s_preset
+    assert box.currentData() == secs[2].preset
+    box.setCurrentIndex(box.findData("Rapid fire"))
+    box.activated.emit(box.currentIndex())
+    assert [s.preset for s in window._loaded.sections] == ["Rapid fire", before[1], "Rapid fire"]
+    assert window._loaded.sections[0].every == 2
+    ed.undo()
+    assert [s.preset for s in window._loaded.sections] == before
+
+
+def test_effects_editor_builds_controls_for_every_effect(app):
+    from ezmvm.config import EffectSpec
+    from ezmvm.gui.effects_editor import EffectsEditor
+    from ezmvm.plugins import default_registry
+
+    reg = default_registry()
+    ed = EffectsEditor(reg)
+    assert set(ed.boxes) == set(reg.names("effects"))
+    assert set(ed.controls["beat_shake"]) == {"on", "amount", "decay", "speed", "rotate"}
+    ed.set_specs([EffectSpec("beat_shake", {"amount": 0.025}), EffectSpec("beat_pop", {"bounce": 0.3})])
+    assert {s.type: s.options for s in ed.specs()} == {"beat_pop": {"bounce": 0.3},
+                                                        "beat_shake": {"amount": 0.025}}

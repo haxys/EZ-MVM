@@ -110,19 +110,85 @@ def cast_slots(project: Project, drafts: Sequence[ShotDraft], shots: list[Timeli
             sec = shots[k].section
             groups.setdefault((sec if getattr(sequencer_for(sec), "per_section", False) else -1, shape),
                               []).append((k, j))
+        # A repeat of a section (the second A) is told which stretches of footage its earlier repeats showed,
+        # so it can show other parts (or other clips): familiar, not a copy. Only sequencers that take `shown`.
+        shown: dict[str, dict[Path, list[float]]] = {}
+        specs = project.sections
         for (sec, shape), group in groups.items():
             pool = [c for c in clips if catalog.facts(c.path).shape == shape] or clips
+            repeat = specs[sections[sec].spec_index].group if 0 <= sec and sections[sec].spec_index < len(specs) else None
             sequencer = sequencer_for(sec) if sec >= 0 else fallback
             if sec >= 0:  # planned on its own: edits elsewhere never re-roll this section's footage
                 rng = section_rng(project, keys[sec], f"clips:{shape}")
-            picked = sequencer.plan(pool, [hold(k, j) for k, j in group], rng)
+            lengths = [hold(k, j) for k, j in group]
+            if getattr(sequencer, "takes_shown", False):
+                picked = sequencer.plan(pool, lengths, rng, shown=shown.get(repeat or "", {}))  # type: ignore[call-arg]
+            else:
+                picked = sequencer.plan(pool, lengths, rng)
             if len(picked) != len(group):
                 raise RuntimeError(f"Sequencer '{sequencer.name}' returned {len(picked)} shots, "
                                    f"expected {len(group)}")
             for (k, j), pick in zip(group, picked):
                 slot = shots[k].slots[j]
                 slot.clip, slot.start, slot.label = pick.path, pick.start, pick.path.name
+                if repeat is not None:
+                    shown.setdefault(repeat, {}).setdefault(pick.path, []).append(pick.start)
+        auto = {(k, j) for k, j in needs}
+        _no_clip_twice_on_screen(shots, auto, clips, catalog, hold)
     return follows
+
+
+def _no_clip_twice_on_screen(shots: list[TimelineShot], auto: set[tuple[int, int]], clips: list[SourceClip],
+                             catalog: FootageCatalog, hold) -> None:
+    """Never show one clip in two panels at once: a sequencer-picked slot whose clip another panel of the same
+    shot already shows (placed there, picked, or carried over from the shot before) gets another clip of the
+    same shape, the least-used one that is long enough. Clips you placed are never changed. If every clip is
+    already on screen, the repeat stays (there is not enough footage to avoid it)."""
+    uses: dict[Path, int] = {}
+    starts: dict[Path, list[float]] = {}
+    for sh in shots:
+        for sl in sh.slots:
+            if sl.clip is not None:
+                uses[sl.clip] = uses.get(sl.clip, 0) + 1
+                starts.setdefault(sl.clip, []).append(sl.start)
+
+    def fresh_start(c: SourceClip, need: float) -> float:
+        """The in-point furthest from the stretches of this clip already shown (its start if none were)."""
+        used, slack = starts.get(c.path, []), max(0.0, c.length - need)
+        if not used or slack <= 0:
+            return c.start
+        options = [round(c.start + slack * i / 8, 3) for i in range(9)]
+        return max(options, key=lambda t: min(abs(t - u) for u in used))
+
+    def showing(k: int, j: int) -> Path | None:
+        sl = shots[k].slots[j]
+        while sl.follows is not None and k > 0:  # a carried-over clip: whatever the slot it follows shows
+            k -= 1
+            sl = shots[k].slots[sl.follows]
+        return sl.clip
+
+    for k, sh in enumerate(shots):
+        on_screen: set[Path] = set()
+        order = sorted(range(len(sh.slots)), key=lambda j: (k, j) in auto)  # fixed content claims its clip first
+        for j in order:
+            path = showing(k, j)
+            if path is None:
+                continue
+            if path in on_screen and (k, j) in auto:
+                sl = sh.slots[j]
+                shape = catalog.facts(path).shape
+                need = hold(k, j)
+                spare = [c for c in clips if c.path not in on_screen]
+                spare = ([c for c in spare if catalog.facts(c.path).shape == shape] or spare)
+                spare = [c for c in spare if c.length >= need] or spare
+                if spare:
+                    pick = min(spare, key=lambda c: (uses.get(c.path, 0), str(c.path)))
+                    uses[path] -= 1
+                    uses[pick.path] = uses.get(pick.path, 0) + 1
+                    sl.clip, sl.start, sl.label = pick.path, fresh_start(pick, need), pick.path.name
+                    starts.setdefault(pick.path, []).append(sl.start)
+                    path = pick.path
+            on_screen.add(path)
 
 
 def clip_shape_of(path: Path, catalog: FootageCatalog) -> str:

@@ -28,8 +28,11 @@ def _project(media):
 def test_footage_matches_slot_shape(media):
     tl = build_timeline(_project(media), np.array([]), 8.0, REG, footage=True, catalog=ProbeCatalog())
     for shot in tl.shots:
-        want = "a.mp4" if shot.layout == "single" else "tall.mp4"
-        assert all(s.clip.name == want for s in shot.slots), (shot.layout, [s.clip.name for s in shot.slots])
+        names = [s.clip.name for s in shot.slots]
+        if shot.layout == "single":
+            assert names == ["a.mp4"]
+        else:  # the vertical clip fills a tall column; it can't fill every one at once, so a.mp4 takes one
+            assert "tall.mp4" in names and "a.mp4" in names, (shot.layout, names)
 
 
 def test_assign_and_autofill(media):

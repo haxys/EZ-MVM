@@ -101,7 +101,7 @@ include_external_packages = true
 name = "The core never depends on Qt, the GUI or the CLI"
 type = "forbidden"
 source_modules = [
-    "ezmvm.choreography", "ezmvm.storage", "ezmvm.config", "ezmvm.edit", "ezmvm.grid", "ezmvm.timeline", "ezmvm.autofill", "ezmvm.framing", "ezmvm.patterns",
+    "ezmvm.choreography", "ezmvm.storage", "ezmvm.config", "ezmvm.edit", "ezmvm.grid", "ezmvm.timeline", "ezmvm.autofill", "ezmvm.framing", "ezmvm.patterns", "ezmvm.presets",
     "ezmvm.clipsync", "ezmvm.effects", "ezmvm.credits", "ezmvm.plugins", "ezmvm.builtin",
     "ezmvm.render", "ezmvm.render_cache", "ezmvm.media", "ezmvm.scenes", "ezmvm.song", "ezmvm.app", "ezmvm.export",
 ]
@@ -133,7 +133,7 @@ name = "The application layer sits on top: the domain never imports it"
 type = "forbidden"
 source_modules = [
     "ezmvm.choreography", "ezmvm.footage", "ezmvm.timeline", "ezmvm.autofill", "ezmvm.song", "ezmvm.storage",
-    "ezmvm.clipsync", "ezmvm.effects", "ezmvm.edit", "ezmvm.grid", "ezmvm.framing", "ezmvm.patterns", "ezmvm.render",
+    "ezmvm.clipsync", "ezmvm.effects", "ezmvm.edit", "ezmvm.grid", "ezmvm.framing", "ezmvm.patterns", "ezmvm.presets", "ezmvm.render",
     "ezmvm.export",
 ]
 forbidden_modules = ["ezmvm.app"]

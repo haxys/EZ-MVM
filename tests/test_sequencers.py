@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from ezmvm.media import ProbeCatalog
 from ezmvm.builtin.sequencers import VariedSequencer, source_of
@@ -103,3 +104,16 @@ def test_varied_clips_on_by_default_even_for_projects_saved_as_sequential(media,
     assert all(a != b for a, b in zip(srcs(), srcs()[1:]))
     p.variety.clips = False  # back to the saved clip order: alpha_scene001, 002, 003 in a row
     assert srcs()[:3] == ["alpha"] * 3
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_one_clip_never_shows_in_two_panels_at_once(media, seed):
+    """Only one vertical clip for a triptych's two tall sides: the second side gets another clip, not a copy."""
+    p = Project(sections=[SectionSpec(name="S", start=0.0, layout="triptych", every=2)])
+    p.clips = [Clip(str(media / n)) for n in ("tall.mp4", "a.mp4", "bounce.mp4", "talk.mp4")]
+    p.sequencer.seed = seed
+    p.beats.min_shot = 0.25
+    tl = build_timeline(p, np.arange(0.0, 4.0, 0.5), 4.0, default_registry(), footage=True, catalog=ProbeCatalog())
+    for sh in tl.shots:
+        shown = [sl.clip for sl in sh.slots]
+        assert len(set(shown)) == len(shown) == 3, shown

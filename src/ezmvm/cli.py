@@ -117,8 +117,56 @@ def cmd_sections(args) -> int:
               "Add --force to apply anyway.", file=sys.stderr)
         return 1
     apply_section_suggestions(project, suggestions)
+    if args.presets:
+        from .presets import apply_presets
+        _print_picks(apply_presets(project))
     save_project(project, args.project)
     print(f"\nWrote {len(suggestions)} sections to {args.project}.")
+    return 0
+
+
+def _print_picks(picks) -> None:
+    print()
+    for group, preset in picks.items():
+        print(f"{group}: {preset.name} ({preset.summary()})")
+
+
+def cmd_presets(args) -> int:
+    from . import presets as ps
+
+    if args.list or not args.project:
+        for p in ps.builtin_presets():
+            print(f"{p.name:<16} {'/'.join(p.energy):<9} {p.summary()}")
+            if p.description:
+                print(f"{'':<27}{p.description}")
+        return 0
+    project = load_project(args.project)
+    if args.set:
+        group, _, name = args.set.partition("=")
+        idx = [i for i, s in enumerate(project.sections) if s.group == group.strip().upper()]
+        if not idx:
+            print(f"No section is in repeat group '{group}'.", file=sys.stderr)
+            return 1
+        ps.apply_preset_to_group(project, idx[0], name.strip() or None)
+        save_project(project, args.project)
+        print(f"Group {group.strip().upper()}: {name.strip() or 'style cleared'} ({len(idx)} section(s)).")
+        return 0
+    if not any(s.group and s.energy for s in project.sections):
+        print("No section has a repeat group and energy yet. Run `ezmvm sections PROJECT --apply` first, "
+              "or set them in the timeline editor.", file=sys.stderr)
+        return 1
+    seed = args.seed
+    if args.apply:
+        picks = ps.apply_presets(project, seed=seed)
+        _print_picks(picks)
+        save_project(project, args.project)
+        print(f"\nStyled {sum(1 for s in project.sections if s.group in picks)} sections in {args.project}.")
+        return 0
+    picks = ps.assign_presets(project, seed=seed)
+    for sec in project.sections:
+        pick = picks.get(sec.group or "")
+        print(f"{sec.name:<14} {sec.energy or '—':<5} {pick.name if pick else '(unchanged)'}")
+    print("\nAdd --apply to write these styles into the project file.")
     return 0
 
 
@@ -222,6 +270,29 @@ def cmd_plugins(args) -> int:
             print(f"  {name:<16} {desc}")
     for err in reg.load_errors:
         print(f"warning: {err}", file=sys.stderr)
+    return 0
+
+
+def cmd_effects(args) -> int:
+    """Every installed shot effect with its options, read from the plugins' own `params`."""
+    reg = default_registry()
+    names = [args.name] if args.name else reg.names("effects")
+    for name in names:
+        cls = reg.get("effects", name)
+        print(f"{name}: {cls.description}")
+        for prm in getattr(cls, "params", ()):
+            if prm.choices:
+                allowed = " | ".join(map(str, prm.choices))
+            elif isinstance(prm.default, bool):
+                allowed = "true | false"
+            else:
+                allowed = f"{prm.lo:g}..{prm.hi:g}" if prm.lo is not None and prm.hi is not None else "number"
+            default = f'"{prm.default}"' if isinstance(prm.default, str) else str(prm.default).lower()
+            print(f"  {prm.key:<10} = {default:<10} {allowed:<26} {prm.label}. {prm.help}")
+        example = ", ".join([f'type = "{name}"'] + [
+            f'{prm.key} = "{prm.default}"' if isinstance(prm.default, str) else f"{prm.key} = {str(prm.default).lower()}"
+            for prm in getattr(cls, "params", ())[:2]])
+        print(f"  e.g. effects = [{{ {example} }}]\n")
     return 0
 
 
@@ -335,7 +406,22 @@ def build_parser() -> argparse.ArgumentParser:
                    help="0-1, how alike sections must sound to share a letter (default 0.75)")
     p.add_argument("--apply", action="store_true", help="write the sections into the project file")
     p.add_argument("--force", action="store_true", help="with --apply: even if it drops pinned shots")
+    p.add_argument("--presets", action="store_true",
+                   help="with --apply: also style each section with a preset for its energy (see `ezmvm presets`)")
     p.set_defaults(func=cmd_sections)
+
+    p = sub.add_parser("presets", help="style sections with presets picked by energy and repeat group",
+                       description="Each repeat group (A, B...) gets a style preset made for its energy level: "
+                                   "pace, layouts, transitions, effects. Repeats of a group share a preset "
+                                   "(with different clips); groups at the same energy get different ones. "
+                                   "Picks follow the project's seed. Without --apply, shows the picks.")
+    p.add_argument("project", nargs="?")
+    p.add_argument("--list", action="store_true", help="list the presets")
+    p.add_argument("--apply", action="store_true", help="write the styles into the project file")
+    p.add_argument("--seed", help="pick with this seed instead of the project's (try another for other picks)")
+    p.add_argument("--set", metavar="GROUP=PRESET",
+                   help="give one repeat group a preset by name, e.g. --set \"B=Rapid fire\" (B= clears it)")
+    p.set_defaults(func=cmd_presets)
 
     p = sub.add_parser("split", help="split every video in a folder into one clip per scene",
                        description="Detect the hard cuts already in each video in INPUT and write each scene "
@@ -388,6 +474,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_init)
 
     sub.add_parser("plugins", help="list installed plugins").set_defaults(func=cmd_plugins)
+    p = sub.add_parser("effects", help="list the shot effects and their options (for `effects = [...]`)")
+    p.add_argument("name", nargs="?", help="show just this effect")
+    p.set_defaults(func=cmd_effects)
     p = sub.add_parser("cache", help="show or clear the render cache (reused shots and segments)")
     p.add_argument("--clear", action="store_true", help="delete everything in it")
     p.set_defaults(func=cmd_cache)

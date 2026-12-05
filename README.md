@@ -109,6 +109,23 @@ correct a section's repeat group or energy in its panel. From the CLI, `--apply`
 project file (`--force` if that drops pinned shots). When the song starts on a pickup, the beats before the
 first downbeat get a short `Lead-in` section, so every other section counts its bars from a real "one".
 
+**One clip, one panel at a time.** Auto-fill never shows the same clip in two panels at once: if a picked
+clip is already on screen in another panel of the shot (placed there, picked, or carried over), that panel gets
+another clip, preferably of the same shape, starting away from the parts of it already shown. Clips you place
+yourself are left as they are. Only when there are fewer clips than panels does a clip show twice.
+
+**Section style presets.** Suggest sections can also give each section a ready-made look for its energy
+(tick *Style each section with a preset*, on by default; CLI: `ezmvm sections project.toml --apply --presets`).
+Low-energy sections get slow cuts and single pictures with soft transitions; mid ones bar-length cuts, wipes
+and split screens; high ones fast cuts, triptychs, flashes and beat pulses. Every repeat of a group shares its
+preset (the second A looks like the first); auto-fill may reuse the earlier repeats' clips, but shows other
+parts of them; groups at the same energy get different presets where possible. Picks follow the
+project's seed. A preset just fills in the section's own settings (pace, layout, pattern, transitions, effects,
+varied layouts/lengths/syncopation), so you can edit them afterwards; pick another preset for a whole group in
+the section's panel (**Style preset**). `ezmvm presets --list` lists them, `ezmvm presets project.toml` shows
+the picks (`--apply` to write them, `--seed N` for other picks, `--set "B=Rapid fire"` for one group). The
+built-ins live in `ezmvm/data/section_presets.toml`.
+
 **Timeline editor.** The app's **Timeline** tab shows the song's waveform, its sections, the beat grid,
 every shot (with a small icon of its layout) and the transitions between them. You can:
 - right-click the section lane to add, rename or delete sections (or suggest them from the song), and drag the white handles to move them
@@ -267,7 +284,8 @@ slots = [{ clip = "clips/speech.mp4", start = 3.2, audio = true, volume = 0.8 }]
 
 **Shot effects.** Effects are plugins (`ezmvm.effects`), set per section (every shot) or per shot
 (overrides the section; `effects = []` turns them off). In the app: the **Effects** box in the section and
-shot inspectors. Two are built in:
+shot inspectors. `ezmvm effects` lists every installed effect with its options, defaults and ranges.
+Four are built in:
 
 - `speed_ramp`: the clip plays fast (`fast`, default 2x) up to a music beat, then in slow motion (`slow`,
   default 0.4x), with the clip's marked visual beat landing exactly on that beat. `land` picks the beat:
@@ -281,6 +299,17 @@ shot inspectors. Two are built in:
 - `pulse`: on each beat a copy of the frame zooms in and fades out over the picture, so the scene "jumps"
   with the music; the picture underneath is untouched. Options: `on` (`beats`, `major` or `half` for
   beats plus off-beats), `zoom` (0.12 = 12% bigger), `opacity` (0.5) and `decay` (0.3 s fade).
+- `beat_pop`: on each beat the picture itself pops bigger from the centre, then drops back to full frame
+  like something falling under gravity (slow at first, fastest as it lands). Options: `on`, `amount`
+  (0.06 = 6% bigger), `fall` (0.25 s back to full frame), `attack` (0 = already full size on the beat's
+  frame; raise it for a softer rise) and `bounce` (0 = none; 0.3 adds a small hop when it lands).
+- `beat_shake`: each beat jolts the picture with a screen shake that dies down before the next beat, like
+  a phone filming from on top of a bass speaker. Options: `on`, `amount` (how far it jumps, 0.015 = 1.5% of
+  the frame height), `decay` (0.35 s until it has settled), `speed` (14 shakes a second; lower is a heavy
+  wobble, higher a buzz) and `rotate` (0.4 degrees of twist; 0 = slide only). The few pixels it reveals at
+  the edges are filled with a mirror of the picture, so there are no black borders.
+
+Effects stack in the order listed, e.g. `[{ type = "beat_pop" }, { type = "beat_shake", on = "major" }]`.
 
 ```toml
 [[sections]]
@@ -476,7 +505,58 @@ Publish it through an entry point and EZ-MVM, including the app's dropdowns, pic
 blinds = "my_package:Blinds"
 ```
 
-`examples/ezmvm-example-plugin` is a complete, working template with a transition and an overlay.
+`examples/ezmvm-example-plugin` is a complete, working template with a transition, an overlay and a
+shot effect.
+
+### Adding a shot effect
+
+An effect is one class; nothing in the renderer, timeline or GUI changes. The render and the animatic (the app's
+**Preview animatic**, with or without footage) run the same per-shot filter, so a new effect works in both.
+
+1. Subclass `ezmvm.plugins.Effect`, give it a `name` (what goes in `type = "..."`) and a `description`
+   (the app's tooltip).
+2. List its options in `params` as `Param(key, label, default, lo=, hi=, step=, choices=, help=)`. Numbers
+   get a number box, `choices` a dropdown, `True`/`False` a checkbox, in the section and shot inspectors and
+   in `ezmvm effects`. Read them with `self.option("key")`, which checks the range.
+3. Implement `filter(ctx, inp, out)`: return an FFmpeg filtergraph fragment from `[inp]` to `[out]` (the
+   whole composed frame, `ctx.width` x `ctx.height` at `ctx.fps`), or `None` to leave the shot alone. Times in
+   expressions (`t`, `T`, `it`) run from the shot's first frame. To retime the clips instead, set
+   `retimes = True` and implement `retime` (see `speed_ramp`).
+4. For beat-driven effects, `ezmvm.plugins` has the building blocks the built-ins use: `on_param()` (the
+   shared beats / major / half option), `beat_times(ctx, on)` and `per_beat(times, term)`, which joins one
+   expression per beat into one.
+5. Register it: a built-in goes in `register()` at the bottom of `ezmvm/builtin/effects.py`; your own
+   package declares an entry point instead:
+
+```toml
+[project.entry-points."ezmvm.effects"]
+vignette_flash = "my_package:VignetteFlash"
+```
+
+A complete effect (from the example plugin), darkening the frame's edges on every beat:
+
+```python
+from ezmvm.plugins import Effect, Param, beat_times, on_param, per_beat
+
+
+class VignetteFlash(Effect):
+    name = "vignette_flash"
+    description = "Darkens the edges of the frame on each beat (example plugin)."
+    params = (
+        on_param("Flash on", default="major"),
+        Param("strength", "Strength", 0.6, lo=0.1, hi=1.0, step=0.05, help="How dark the edges get."),
+        Param("decay", "Fade time", 0.25, lo=0.05, hi=1.0, step=0.05, help="Seconds to fade back."),
+    )
+
+    def filter(self, ctx, inp, out):
+        times = beat_times(ctx, self.option("on"))
+        if not times:
+            return None
+        decay = self.option("decay")
+        k = per_beat(times, lambda b, _: f"gte(t,{b})*clip(1-(t-{b})/{decay},0,1)")
+        angle = f"PI/5*{self.option('strength')}*({k})"
+        return f"[{inp}]vignette=angle='{angle}':eval=frame[{out}]"
+```
 
 ## Development
 
