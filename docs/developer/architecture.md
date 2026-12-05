@@ -73,7 +73,7 @@ rules are enforced in CI; see [Architecture rules](import-rules.md).
 | `transitions` | Every cut's transition: the shot's own, a layout-aware pick, or the pool |
 | `cast` | Who plays in each slot: explicit clips and placeholders, then sequencer picks matched to slot shape |
 | `clip sync` | Moving in-points (and speed) so marked visual beats land on music beats |
-| `time effects` | Retiming effects such as `speed_ramp` |
+| `time effects` | Retiming effects such as `speed_ramp` and `beat_warp` |
 | `follows` | Continued clips pick up where the previous slot stopped |
 
 A test (or a tool) can stop after any stage (`run(..., until="cast")`) and inspect what it produced.

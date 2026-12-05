@@ -77,6 +77,9 @@ slower. A one-beat clip is only ever moved, never retimed. An impact that would 
 against a choice; one landing exactly between two beats counts half. Where nothing fits, the in-point stays
 as it was.
 
+To land *every* marked beat of a rhythmic clip (dancing, marching...), with the speed varying from beat
+to beat, add the [beat_warp](effects.md#beat_warp) shot effect.
+
 Per slot, untick **Line up marked beats with the music** in the shot inspector (`sync = false`) to keep its
 in-point exactly as set. Turn the whole feature off on *Music & clips*, or tune it in the project file:
 

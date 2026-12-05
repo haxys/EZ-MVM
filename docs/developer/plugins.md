@@ -85,8 +85,9 @@ without footage) run the same per-shot filter, so a new effect works in both.
    shot's music `beats`, its `strong` (major) beats, the incoming transition's length and whether this is an
    animatic.
 4. To retime the clips instead, set `retimes = True` and implement `retime(ctx, visual, lo, hi, hint)`,
-   returning a `TimeMap` (see `speed_ramp` in `src/ezmvm/builtin/effects.py`). Only one retiming effect
-   applies per shot; the core renders footage and sound from the map.
+   returning a `TimeMap` (see `speed_ramp` and `beat_warp` in `src/ezmvm/builtin/effects.py`). Only one
+   retiming effect applies per shot; the core renders footage and sound from the map. Set the map's `anchors`
+   to the output times where marked beats land, and the app reports them as beat hits.
 5. For beat-driven effects, `ezmvm.plugins` has the building blocks the built-ins use: `on_param()` (the
    shared beats / major / half option), `beat_times(ctx, on)` and `per_beat(times, term)`, which joins one
    expression per beat into one.

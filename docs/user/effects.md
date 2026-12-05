@@ -35,6 +35,37 @@ Slow motion from 24/30 fps footage repeats frames and stutters below about 0.5x:
 cross-fades frames (cheap, a bit soft); `smooth = "motion"` motion-interpolates them (smoothest, but those
 shots render several times slower; animatics always skip it).
 
+## beat_warp
+
+For rhythmic footage, such as dancing: the clip speeds up and slows down a little between its marked
+[visual beats](clips.md#visual-beats) so that each one lands on a music beat, not just one or two. Mark the
+steps (or claps, hits...) on the clip, then turn on **beat_warp** for the section or shot.
+
+- The shot starts from the marked beat nearest the moment it would have shown on its first beat anyway, and
+  lands that one on the first beat the viewer sees (the cut itself, or the first beat after an incoming
+  transition). So the shot keeps roughly the part of the clip the sequencer, beat sync or you picked.
+- From there each marked beat is paired with a later music beat, in order, at a speed between `1/limit` and
+  `limit` (default 1.33: 75% to 133%). A marked beat that would need more than that is skipped (it plays
+  through between two beats); a dancer stepping on every other beat lands on every other beat. It lands as
+  many beats as it can, with speeds as close to normal, and as steady from beat to beat, as possible.
+- Before the first landed beat and after the last, the clip keeps the nearest speed, slowed if the clip's
+  trim runs out of footage. If nothing fits, the shot plays as beat sync left it.
+- `ease` (0 to 1, default 0.5) smooths the speed changes: instead of jumping at each beat, the speed glides
+  from one stretch's speed to the next around the beat, and the middle of each stretch plays a touch faster
+  or slower to make up for it. Every landed beat still hits exactly on its music beat. 0 = the speed jumps
+  on each beat; 1 = it is always gliding. Easing never breaks `limit`: a stretch that can't make up the
+  difference within it eases less.
+- `smooth` works as for `speed_ramp`, for the slower parts.
+
+`ezmvm timeline P --with-clips` shows `warp 4 beats x0.88..x1.25` (slowest and fastest moment); the shot inspector shows how many marked
+beats land and the speed range. Clip sound, if on, follows the same speeds (pitch kept). It replaces beat sync
+for that shot, and only one retiming effect (this or `speed_ramp`) applies per shot. Exports to video editors
+get the shot's average speed.
+
+```toml
+effects = [{ type = "beat_warp", limit = 1.25, ease = 0.5 }]
+```
+
 ## pulse
 
 On each beat a copy of the frame zooms in and fades out over the picture, so the scene "jumps" with the music;

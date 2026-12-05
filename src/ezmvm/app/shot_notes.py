@@ -24,7 +24,7 @@ def shot_summary(tl: Timeline, index: int) -> str:
 
 
 def slot_notes(project: Project, slot: Slot | None) -> list[str]:
-    """How the resolved slot plays its clip: beat sync (when the clip has marked beats) or a speed ramp."""
+    """How the resolved slot plays its clip: beat sync (when the clip has marked beats), a speed ramp or a beat warp."""
     if slot is None:
         return []
     notes = []
@@ -36,7 +36,14 @@ def slot_notes(project: Project, slot: Slot | None) -> list[str]:
             if abs(slot.rate - 1.0) > 1e-3:
                 text += f" at {slot.rate * 100:.0f}% speed"
             notes.append(text)
-    if slot.time_map is not None:
+    if slot.time_map is not None and slot.time_map.anchors:
+        tm = slot.time_map
+        speeds = [s.speed for s in tm.segments]
+        n = len(tm.anchors)
+        pace = (f"at {speeds[0] * 100:.0f}% speed" if len(speeds) == 1
+                else f"at {min(speeds) * 100:.0f}% to {max(speeds) * 100:.0f}% speed")
+        notes.append(f"Beat warp: {n} marked beat{'s' if n != 1 else ''} on the beat; plays from {tm.start:.2f}s {pace}")
+    elif slot.time_map is not None:
         tm = slot.time_map
         text = f"Speed ramp: {tm.segments[0].speed:g}x, then {tm.segments[-1].speed:g}x"
         if tm.landing is not None:  # an effect that doesn't say where it lands just gets the speeds
