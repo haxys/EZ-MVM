@@ -137,6 +137,6 @@ name = "GUI editors and dialogs never import the main window (shared widgets liv
 type = "forbidden"
 source_modules = [
     "ezmvm.gui.widgets", "ezmvm.gui.settings_tabs", "ezmvm.gui.timeline_editor", "ezmvm.gui.effects_editor", "ezmvm.gui.pattern_editor",
-    "ezmvm.gui.clip_beats", "ezmvm.gui.scene_split",
+    "ezmvm.gui.clip_beats", "ezmvm.gui.scene_split", "ezmvm.gui.section_suggest",
 ]
 forbidden_modules = ["ezmvm.gui.app"]

@@ -8,14 +8,17 @@ take a resolved `Timeline` where they need to know what is currently on screen.
 from __future__ import annotations
 
 import copy
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Protocol
 
 import numpy as np
 
 from .choreography import Project, SectionSpec, ShotSpec, SlotSpec
 from .grid import SUBDIVISION_NAMES, tidy
 from .timeline import Timeline
+from .timeline.colors import SECTION_COLORS
 
 MIN_SECTION = 0.5  # seconds
 
@@ -66,7 +69,8 @@ def add_section(project: Project, tl: Timeline, at: float, name: str | None = No
     new = SectionSpec(name=name or _unique_name(project, "Section"), start=round(at, 3), bpm=parent.bpm,
                       first_beat=parent.first_beat, time_signature=parent.time_signature,
                       every=parent.every, layout=parent.layout,
-                      transitions=list(parent.transitions) if parent.transitions else None)
+                      transitions=list(parent.transitions) if parent.transitions else None,
+                      group=parent.group, energy=parent.energy)
     project.sections.insert(parent_i + 1, new)
     if parent.end is not None and parent.end > at:
         parent.end = None
@@ -81,6 +85,56 @@ def remove_section(project: Project, index: int) -> None:
     removed = project.sections.pop(index)
     if index == 0:
         project.sections[0].start = removed.start
+
+
+class SectionSuggestion(Protocol):
+    """What `apply_section_suggestions` needs of a suggestion (ezmvm.song.SuggestedSection has it)."""
+
+    start: float
+    group: str | None
+    energy: str
+
+    @property
+    def name(self) -> str: ...
+
+
+# Settings a suggested section takes over from the section that covered its start before.
+_INHERITED = ("bpm", "first_beat", "time_signature", "every", "layout", "transitions", "pattern", "effects", "variety")
+
+
+def pinned_shot_count(project: Project) -> int:
+    """How many shots the project's sections pin (shots that replacing the sections would drop)."""
+    return sum(len(sec.shots) for sec in project.sections)
+
+
+def apply_section_suggestions(project: Project, suggestions: Sequence[SectionSuggestion]) -> int:
+    """Replace the project's sections with suggested ones. Returns how many pinned shots were dropped.
+
+    Each new section keeps the tempo, meter, pacing, layout, transitions, effects and variety of the old
+    section its start fell in, so settings made for the whole song survive. Pinned shots don't: they were
+    timed against the old boundaries. Sections in the same repeat group share a color.
+    """
+    if not suggestions:
+        raise ValueError("There are no suggested sections to apply")
+    old = list(project.sections) or [SectionSpec(name="Song", start=0.0)]
+    dropped = pinned_shot_count(project)
+    colors: dict[str, str] = {}
+    new: list[SectionSpec] = []
+    for s in sorted(suggestions, key=lambda s: s.start):
+        before = [sec for sec in old if sec.start <= s.start + 1e-6]
+        parent = before[-1] if before else old[0]
+        spec = SectionSpec(name=s.name, start=round(float(s.start), 3), group=s.group,
+                           energy=s.energy if s.group is not None else None)
+        for attr in _INHERITED:
+            setattr(spec, attr, copy.deepcopy(getattr(parent, attr)))
+        if s.group is not None:
+            spec.color = colors.setdefault(s.group, SECTION_COLORS[len(colors) % len(SECTION_COLORS)])
+        else:
+            spec.color = "#555555"  # a lead-in: neutral
+        new.append(spec)
+    new[0].start = 0.0
+    project.sections = new
+    return dropped
 
 
 def move_section_start(project: Project, index: int, t: float, duration: float) -> float:

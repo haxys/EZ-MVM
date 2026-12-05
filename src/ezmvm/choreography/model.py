@@ -100,6 +100,8 @@ class VarietySettings:
     patterns: list[str] | None = None  # patterns auto-fill may use (default: all of them)
 
 
+ENERGY_LEVELS = ("low", "mid", "high")  # a section's energy, as auto sections measures it
+
 # What Wild Card turns on. Not swing: that is the song's (or section's) feel, not a creative variation.
 VARIETY_TOGGLES = ("clips", "transitions", "lengths", "syncopation", "layouts")
 
@@ -258,6 +260,10 @@ class SectionSpec:
     shots: list[ShotSpec] = field(default_factory=list)  # explicit shots; the rest are generated
     effects: list[EffectSpec] | None = None  # effects for every shot that doesn't set its own
     variety: SectionVariety | None = None    # overrides of the project's [variety] for this section
+    # What auto sections found (ezmvm/song/sections.py): sections that sound alike share a letter ("A", "B"...),
+    # and each has an energy level, "low", "mid" or "high", relative to the rest of the song.
+    group: str | None = None
+    energy: str | None = None
 
 
 def effective_variety(project: "Project", spec: SectionSpec | None = None) -> VarietySettings:

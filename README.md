@@ -95,9 +95,22 @@ shape, so the `wide` 2/3 takes widescreen clips and the `narrow` third vertical 
 centred in its panel, so moves between layouts (halves to 2/3, 2/3 to three columns) stay smooth. Later panels
 in a layout are drawn on top of earlier ones, so a layout plugin can overlap panels.
 
+**Suggest sections.** Rather than marking sections by ear, let the app find them: **Suggest sections…** on
+the Timeline tab (or `ezmvm sections project.toml`) measures every bar of the song (loudness, brightness, how
+busy it is, its timbre and which notes play), marks a boundary where the music stops resembling what came
+before, and snaps it to a 4- or 8-bar phrase. Sections that sound alike share a letter and a color (`A1`,
+`B1`, `A2`...), and each gets an energy level, low, mid or high, relative to the rest of the song. It doesn't
+guess at "verse" or "chorus": repetition and energy can be measured, song-part names can't. Review the list,
+tune the phrase length, shortest section, sensitivity and repeat similarity, then **Apply**: the suggestions
+replace the sections, keeping their tempo, layout, transitions, effects and variety settings (pinned shots
+are dropped; Undo brings everything back). Drag boundaries, rename or delete sections afterwards as usual, and
+correct a section's repeat group or energy in its panel. From the CLI, `--apply` writes them into the
+project file (`--force` if that drops pinned shots). When the song starts on a pickup, the beats before the
+first downbeat get a short `Lead-in` section, so every other section counts its bars from a real "one".
+
 **Timeline editor.** The app's **Timeline** tab shows the song's waveform, its sections, the beat grid,
 every shot (with a small icon of its layout) and the transitions between them. You can:
-- right-click the section lane to add, rename or delete sections, and drag the white handles to move them
+- right-click the section lane to add, rename or delete sections (or suggest them from the song), and drag the white handles to move them
   (**S** adds a section at the playhead);
 - click a section to set its tempo, time signature, cut pacing, layout, transition pool and color;
 - click a shot to change its length in beats (fractions too: 2.5 ends on a half beat), layout, outgoing
