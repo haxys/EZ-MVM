@@ -77,6 +77,33 @@ def cmd_beats(args) -> int:
     return 0
 
 
+def cmd_sections(args) -> int:
+    from .app import SUGGESTION_COLUMNS, suggestion_rows
+    from .edit import apply_section_suggestions, pinned_shot_count
+    from .song import SectionOptions, suggest_song_sections
+
+    project = load_project(args.project)
+    opts = SectionOptions(phrase=args.phrase, min_bars=args.min_bars, sensitivity=args.sensitivity,
+                          similarity=args.similarity)
+    suggestions = suggest_song_sections(project, options=opts)
+    rows = [SUGGESTION_COLUMNS, *suggestion_rows(suggestions)]
+    widths = [max(len(r[i]) for r in rows) for i in range(len(SUGGESTION_COLUMNS))]
+    for r in rows:
+        print("  ".join(c.ljust(w) for c, w in zip(r, widths)).rstrip())
+    if not args.apply:
+        print("\nThese are suggestions. Add --apply to write them into the project file.")
+        return 0
+    pinned = pinned_shot_count(project)
+    if pinned and not args.force:
+        print(f"\nNot applied: the project has {pinned} pinned shot(s), which new sections would drop. "
+              "Add --force to apply anyway.", file=sys.stderr)
+        return 1
+    apply_section_suggestions(project, suggestions)
+    save_project(project, args.project)
+    print(f"\nWrote {len(suggestions)} sections to {args.project}.")
+    return 0
+
+
 def cmd_split(args) -> int:
     from .scenes import SplitOptions, batch_split
 
@@ -266,6 +293,21 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-d", "--detector", default="spectral")
     p.add_argument("--list", action="store_true", help="print every beat time")
     p.set_defaults(func=cmd_beats)
+
+    p = sub.add_parser("sections", help="suggest the song's sections (where it changes, what repeats, energy)",
+                       description="Find where the music changes, snapped to 4- or 8-bar phrases. Sections that "
+                                   "sound alike share a letter (A1, B1, A2...), and each gets an energy level "
+                                   "(low, mid, high) relative to the rest of the song. Prints suggestions; "
+                                   "--apply replaces the project's sections with them (keeping their settings).")
+    p.add_argument("project")
+    p.add_argument("--phrase", type=int, choices=(4, 8), default=4, help="snap boundaries to N-bar phrases (default 4)")
+    p.add_argument("--min-bars", type=int, default=8, help="shortest section in bars (default 8)")
+    p.add_argument("--sensitivity", type=float, default=0.5, help="0-1, higher finds more boundaries (default 0.5)")
+    p.add_argument("--similarity", type=float, default=0.75,
+                   help="0-1, how alike sections must sound to share a letter (default 0.75)")
+    p.add_argument("--apply", action="store_true", help="write the sections into the project file")
+    p.add_argument("--force", action="store_true", help="with --apply: even if it drops pinned shots")
+    p.set_defaults(func=cmd_sections)
 
     p = sub.add_parser("split", help="split every video in a folder into one clip per scene",
                        description="Detect the hard cuts already in each video in INPUT and write each scene "

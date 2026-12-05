@@ -2,6 +2,7 @@
 
 from .model import (
     AnimaticSettings,
+    ENERGY_LEVELS,
     AudioSettings,
     BeatSettings,
     CREDITS_PLACEMENTS,
@@ -34,6 +35,7 @@ from .rules import problems
 
 __all__ = [
     "AnimaticSettings",
+    "ENERGY_LEVELS",
     "AudioSettings",
     "BeatSettings",
     "CREDITS_PLACEMENTS",

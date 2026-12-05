@@ -12,8 +12,10 @@ from pathlib import Path
 import numpy as np
 
 from ..choreography import Project
+from ..grid import parse_meter
 from ..media import decode_audio, probe
 from ..plugins import BeatDetector, Registry, default_registry
+from .sections import SectionOptions, SuggestedSection, suggest_sections
 
 ANALYSIS_SR = 22050
 PEAKS_PER_SECOND = 100
@@ -91,3 +93,20 @@ def detect_beats(project: Project, registry: Registry | None = None) -> tuple[np
     """Beat times relative to the audio window's start, and the window's duration."""
     a = analyse_song(project, registry)
     return a.beats, a.duration
+
+
+def suggest_song_sections(project: Project, registry: Registry | None = None,
+                          options: SectionOptions | None = None) -> list[SuggestedSection]:
+    """Suggested sections for the project's audio window, on its detected beats and time signature.
+
+    Bars count in the project's [beats] time_signature; sections' own meters are ignored, since the
+    suggestions are meant to replace those sections.
+    """
+    registry = registry or default_registry()
+    path, start, duration = audio_window(project)
+    samples = decode_audio(path, ANALYSIS_SR, start, duration)
+    a = analyse_samples(samples, ANALYSIS_SR, duration, make_beat_detector(project, registry))
+    if len(a.beats) < 8:
+        raise ValueError("Too few beats were found to suggest sections")
+    bpb = parse_meter(project.beats.time_signature).beats_per_bar
+    return suggest_sections(samples, ANALYSIS_SR, a.beats, bpb, options)
