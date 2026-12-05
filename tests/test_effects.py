@@ -162,8 +162,8 @@ def test_smoothed_ramp_with_clip_sound_renders(media, clock, tmp_path, smooth):
 WARP = EffectSpec("beat_warp")
 
 
-def _warp(visual, hint=0.0, lo=0.0, hi=20.0, limit=None, **kw):
-    spec = EffectSpec("beat_warp", {"limit": limit} if limit else {})
+def _warp(visual, hint=0.0, lo=0.0, hi=20.0, limit=None, ease=0.0, **kw):
+    spec = EffectSpec("beat_warp", {"ease": ease, **({"limit": limit} if limit else {})})
     return make(spec, REG).retime(_ctx(**kw), visual, lo, hi, hint)
 
 
@@ -184,6 +184,27 @@ def test_warp_varies_speed_per_beat_for_uneven_steps():
     assert [tm.source_at(t) for t in tm.anchors] == pytest.approx(marks)
     assert [s.speed for s in tm.segments] == pytest.approx([0.9, 1.2, 0.9])
     assert tm.source_at(2.0) == pytest.approx(3.95)  # the last speed carries on to the end of the shot
+
+
+@pytest.mark.parametrize("ease", [0.25, 0.5, 1.0])
+def test_eased_warp_glides_between_speeds_and_still_lands_every_beat(ease):
+    marks = [2.0, 2.45, 3.05, 3.5]               # hard steps would be 0.9x, 1.2x, 0.9x
+    tm = _warp(marks, hint=2.0, length=2.0, ease=ease)
+    assert tm.anchors == (0.0, 0.5, 1.0, 1.5)
+    assert [tm.source_at(t) for t in tm.anchors] == pytest.approx(marks, abs=1e-4)
+    assert tm.source_at(2.0) == pytest.approx(3.95, abs=1e-4)
+    speeds = [s.speed for s in tm.segments]
+    assert len(speeds) > 3 and all(0.75 <= v <= 1.33 for v in speeds)
+    # No step is anywhere near the 0.3x jump of the hard version.
+    assert max(abs(a - b) for a, b in zip(speeds, speeds[1:])) < (0.2 if ease < 0.5 else 0.08)  # one step a frame at 25 fps
+    assert all(b.at > a.at and b.src > a.src for a, b in zip(tm.segments, tm.segments[1:]))
+
+
+def test_eased_warp_eases_less_rather_than_break_the_speed_limit():
+    marks = [2.0, 2.4, 3.0, 3.4]                 # 0.8x, 1.2x, 0.8x with a 1.25 limit
+    tm = _warp(marks, hint=2.0, length=2.0, ease=1.0, limit=1.25)
+    assert [tm.source_at(t) for t in tm.anchors] == pytest.approx(marks, abs=1e-4)
+    assert all(0.8 - 1e-6 <= s.speed <= 1.25 + 1e-6 for s in tm.segments)
 
 
 def test_warp_skips_marks_out_of_reach_of_the_speed_limit():
@@ -235,6 +256,34 @@ def test_warp_on_timeline_and_render_follows_the_map(media, clock, tmp_path):
     assert abs(probe(out).duration - 2.0) < 0.1
     for t in (0.2, 0.5, 1.0, 1.5, 1.8):
         assert (_luma(out, t).mean() - 16) / 40 == pytest.approx(tm.source_at(t), abs=0.1), t
+
+
+def test_eased_warp_renders_beats_on_time_with_clip_sound(media, clock, tmp_path):
+    marks = [0.5, 0.95, 1.55, 2.0, 2.6]          # uneven steps: speeds change at every beat
+    warp = EffectSpec("beat_warp", {"ease": 0.5})
+    p = _project(media, [ShotSpec(beats=4, effects=[warp], slots=[SlotSpec(clip="clock.mp4")])], beats=marks)
+    p.audio.end = 2.0
+    tl = _timeline(p)
+    tm = tl.shots[0].slots[0].time_map
+    assert len(tm.segments) > 4 and len(tm.anchors) == 4
+    p.output.path = str(tmp_path / "warp_eased.mp4")
+    p.output.width, p.output.height, p.output.fps, p.output.preset, p.output.crf = 64, 36, 25, "ultrafast", 0
+    out = render(p)
+    assert [tm.source_at(t) for t in tm.anchors] == pytest.approx(marks[:4], abs=1e-3)
+    for t in tm.anchors + (0.3, 1.8):
+        assert (_luma(out, t).mean() - 16) / 40 == pytest.approx(tm.source_at(t), abs=0.1), t
+
+    # The clip's own sound follows the same curve, in the render and in the animatic.
+    p = _project(media, [ShotSpec(beats=4, effects=[warp], slots=[SlotSpec(clip="talk.mp4", audio=True)])])
+    p.clips = [Clip("talk.mp4", beats=marks)]
+    p.audio.end = 2.0
+    sounds = clip_sounds(_timeline(p))
+    assert len(sounds) == 1 and sounds[0].time_map is not None and len(sounds[0].time_map.segments) > 4
+    p.output.path = str(tmp_path / "warp_sound.mp4")
+    p.output.width, p.output.height, p.output.fps, p.output.preset = 64, 36, 25, "ultrafast"
+    for path in (render(p), render_animatic(p)):
+        info = probe(path)
+        assert info.has_audio and abs(info.duration - 2.0) < 0.1
 
 
 # ----------------------------------------------------------------------------- pulse

@@ -92,6 +92,9 @@ class BeatWarp(Effect):
     params = (
         Param("limit", "Speed limit", 1.33, lo=1.05, hi=3.0, step=0.05,
               help="How far the speed may change between two beats, either way: 1.33 = from 75% to 133% speed."),
+        Param("ease", "Ease", 0.5, lo=0.0, hi=1.0, step=0.1,
+              help="How gently the speed changes from beat to beat: 0 = a jump on each beat, 1 = always gliding. "
+                   "Marked beats land on the beat either way."),
         SMOOTH,
     )
 
@@ -110,7 +113,7 @@ class BeatWarp(Effect):
         # the clip the sequencer (or beat sync, or the user) picked; the nearest marked beat lands on it.
         natural = hint + music[0]
         for first in sorted(range(len(marks)), key=lambda i: abs(marks[i] - natural)):
-            segs = warp_segments(marks[first:], music, limit, lo, hi, ctx.length)
+            segs = warp_segments(marks[first:], music, limit, lo, hi, ctx.length, self.option("ease"), ctx.fps)
             if segs is not None:
                 segments, anchors = segs
                 return TimeMap(segments, smooth=smooth, landing=anchors[0], anchors=anchors)
@@ -119,7 +122,7 @@ class BeatWarp(Effect):
 
 
 def warp_segments(marks: list[float], music: list[float], limit: float, lo: float, hi: float,
-                  length: float) -> tuple[tuple[Segment, ...], tuple[float, ...]] | None:
+                  length: float, ease: float = 0.0, fps: int = 30) -> tuple[tuple[Segment, ...], tuple[float, ...]] | None:
     """Pair marked beats (marks[0] first) with music beats (music[0] first), in order, at speeds within
     1/limit..limit, landing as many as possible with the gentlest speed changes. Returns (segments,
     output times of the landed beats), or None when the footage can't cover the shot."""
@@ -164,13 +167,60 @@ def warp_segments(marks: list[float], music: list[float], limit: float, lo: floa
                 continue
         raw = [(0.0, v0 - head * m0, head)] if m0 > 0 else []
         raw += [(music[j], marks[i], r) for (i, j), r in zip(chain, speeds + [tail])]
+        pieces = eased(raw, length, ease, limit, fps)
         segments: list[Segment] = []
-        for at, src, speed in raw:
+        for at, src, speed in pieces:
             if segments and abs(segments[-1].speed - speed) < 1e-3:
                 continue  # same speed: one segment
-            segments.append(Segment(round(at, 4), round(src, 4), round(speed, 4)))
+            segments.append(Segment(round(at, 5), round(src, 5), round(speed, 4)))
         return tuple(segments), tuple(round(music[j], 4) for _, j in chain)
     return None
+
+
+def eased(stretches: list[tuple[float, float, float]], length: float, ease: float, limit: float,
+          fps: int) -> list[tuple[float, float, float]]:
+    """Smooth the jumps between constant-speed stretches without moving any stretch's ends.
+
+    `stretches` are (output time, clip time, speed), each running to the next (the last to `length`).
+    Around each joint the speed glides from one stretch's speed to the other's: it is the average of the
+    two at the joint, and each stretch ramps to it over `ease` / 2 of its length. The middle of the stretch
+    plays a little faster or slower to make up for the ramps, so the stretch still covers exactly the same
+    footage and every landed beat stays on its music beat. A stretch whose make-up speed would break the
+    speed limit eases less. Ramps are played as short constant-speed steps (0.04x apart, at least a frame
+    long), each at the ramp's speed halfway through it, which covers exactly the ramp's footage.
+    """
+    n = len(stretches)
+    if ease <= 0 or n < 2:
+        return stretches
+    ends = [s[0] for s in stretches[1:]] + [length]
+    joint = [stretches[0][2]] + [(stretches[k - 1][2] + stretches[k][2]) / 2 for k in range(1, n)] + [stretches[-1][2]]
+    lo_r, hi_r = 1 / limit - 1e-9, limit + 1e-9
+    out: list[tuple[float, float, float]] = []
+    for k, (t0, src, r) in enumerate(stretches):
+        span = ends[k] - t0
+        b_in, b_out = joint[k], joint[k + 1]
+        e = ease / 2
+        while e > 1e-3:
+            plateau = (r - e * (b_in + b_out) / 2) / (1 - e)
+            if lo_r <= plateau <= hi_r:
+                break
+            e /= 2
+        else:
+            e, plateau = 0.0, r
+        ramp = e * span
+        parts = [(ramp, b_in, plateau), (span - 2 * ramp, plateau, plateau), (ramp, plateau, b_out)]
+        t, c = t0, src
+        for dur, a, b in parts:
+            if dur <= 1e-6:
+                continue
+            # Steps of at most 0.04x, but none shorter than a frame (it couldn't show).
+            steps = 1 if a == b else max(1, min(math.ceil(abs(b - a) / 0.04), int(dur * fps)))
+            for q in range(steps):
+                speed = a + (b - a) * (q + 0.5) / steps
+                out.append((t, c, speed))
+                t += dur / steps
+                c += speed * dur / steps
+    return out
 
 
 class Pulse(Effect):

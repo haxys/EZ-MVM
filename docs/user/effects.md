@@ -50,15 +50,20 @@ steps (or claps, hits...) on the clip, then turn on **beat_warp** for the sectio
   many beats as it can, with speeds as close to normal, and as steady from beat to beat, as possible.
 - Before the first landed beat and after the last, the clip keeps the nearest speed, slowed if the clip's
   trim runs out of footage. If nothing fits, the shot plays as beat sync left it.
+- `ease` (0 to 1, default 0.5) smooths the speed changes: instead of jumping at each beat, the speed glides
+  from one stretch's speed to the next around the beat, and the middle of each stretch plays a touch faster
+  or slower to make up for it. Every landed beat still hits exactly on its music beat. 0 = the speed jumps
+  on each beat; 1 = it is always gliding. Easing never breaks `limit`: a stretch that can't make up the
+  difference within it eases less.
 - `smooth` works as for `speed_ramp`, for the slower parts.
 
-`ezmvm timeline P --with-clips` shows `warp 4 beats x0.90..x1.20`; the shot inspector shows how many marked
+`ezmvm timeline P --with-clips` shows `warp 4 beats x0.88..x1.25` (slowest and fastest moment); the shot inspector shows how many marked
 beats land and the speed range. Clip sound, if on, follows the same speeds (pitch kept). It replaces beat sync
 for that shot, and only one retiming effect (this or `speed_ramp`) applies per shot. Exports to video editors
 get the shot's average speed.
 
 ```toml
-effects = [{ type = "beat_warp", limit = 1.25 }]
+effects = [{ type = "beat_warp", limit = 1.25, ease = 0.5 }]
 ```
 
 ## pulse
