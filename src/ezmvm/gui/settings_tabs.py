@@ -111,8 +111,8 @@ class EditTab(QWidget):
         self.every = QSpinBox(minimum=1, maximum=64)
         self.time_sig = QComboBox(editable=True)
         self.time_sig.addItems(TIME_SIGNATURES)
-        self.time_sig.setToolTip("Beats per bar, so the app knows which beats are downbeats (bars count from "
-                                 "each section's first beat). 6/8, 9/8 and 12/8 count dotted-quarter beats: "
+        self.time_sig.setToolTip("Beats per bar, so the app knows which beats are downbeats (bars run on "
+                                 "across sections, so a section boundary doesn't move them). 6/8, 9/8 and 12/8 count dotted-quarter beats: "
                                  "6/8 is two beats a bar, each split in three. Sections can set their own.")
         self.min_shot = QDoubleSpinBox(minimum=0.1, maximum=30, singleStep=0.25, suffix=" s")
         self.bpm_label = QLabel("Not analysed yet.")

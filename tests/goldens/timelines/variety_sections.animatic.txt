@@ -2,7 +2,7 @@
       0.00s   2.02s  single           [Verse 1]  -> wipeleft 0.30s
       2.02s   2.00s  single           [Verse 2]  -> cut 0.00s
       4.02s   0.98s  single           [Verse 3]  -> wipeleft 0.30s
-== Chorus     5.00s -   10.00s  (120.0 BPM, 4/4, 10 beats, 3 bars)
+== Chorus     5.00s -   10.00s  (120.0 BPM, 4/4, 10 beats, 2 bars)
       5.00s   1.77s  single           [Chorus 1]  -> cut 0.00s
       6.77s   1.00s  single           [Chorus 2]  -> cut 0.00s
       7.77s   0.75s  single           [Chorus 3]  -> wipeleft 0.25s

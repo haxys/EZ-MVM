@@ -1,8 +1,8 @@
 """Musical grid: time signatures, bars, and beats divided into halves, thirds and quarters.
 
 Beat trackers find beats, not bars. A time signature says how many of those beats make a bar (so which
-of them are downbeats) and how a beat naturally divides. Bars are counted from a section's first beat,
-so start a section on a "one" to line the bars up with the music.
+of them are downbeats) and how a beat naturally divides. Bars run on across sections in the same time
+signature (see ezmvm.timeline.sections.number_bars), so a section boundary never shifts the downbeats.
 
 Simple meters (2/4, 3/4, 4/4, 5/4, 7/8...) count every note of the bottom number as a beat. Compound
 meters (6/8, 9/8, 12/8) are felt, and tracked, in dotted-quarter beats of three eighths each: 6/8 has
@@ -183,6 +183,6 @@ class BeatGrid:
             return t
         return float(ticks[np.argmin(np.abs(ticks - t))])
 
-    def downbeats(self, beats_per_bar: int) -> np.ndarray:
-        """The first beat of each bar, counting bars from the first beat."""
-        return self.beats[::beats_per_bar] if beats_per_bar > 0 else self.beats
+    def downbeats(self, beats_per_bar: int, phase: int = 0) -> np.ndarray:
+        """The first beat of each bar, the first bar starting `phase` beats after the first beat."""
+        return self.beats[phase::beats_per_bar] if beats_per_bar > 0 else self.beats

@@ -213,7 +213,7 @@ class TimelineCanvas(QWidget):
             downs = np.asarray(sec.downbeats, dtype=float)
             numbered = len(downs) > 1 and np.median(np.diff(downs)) * self.pps >= 28
             p.setFont(QFont(self.font().family(), 7))
-            for n, b in enumerate(downs, start=1):
+            for n, b in enumerate(downs, start=sec.first_bar):
                 x = self.x_at(float(b))
                 p.setPen(QPen(color, 2))
                 p.drawLine(QPointF(x, y0 + 1), QPointF(x, y0 + BEATS - 1))
@@ -437,7 +437,8 @@ class Inspector(QStackedWidget):
         self.s_meter.addItem("", None)  # placeholder text shows the project's
         for ts in TIME_SIGNATURES:
             self.s_meter.addItem(ts, ts)
-        self.s_meter.setToolTip("Beats per bar for this section (bars count from its first beat). Leave empty "
+        self.s_meter.setToolTip("Beats per bar for this section. Bars run on from the section before unless this changes the "
+                                "time signature, which starts a new bar on its first beat. Leave empty "
                                 "for the project's time signature (Beats & transitions tab). 6/8, 9/8 and 12/8 count dotted-"
                                 "quarter beats, so 6/8 has two beats a bar, each split in three.")
         self.s_every = QSpinBox(minimum=0, maximum=64)

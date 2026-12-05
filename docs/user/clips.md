@@ -69,8 +69,8 @@ the main way in. From the CLI: `ezmvm clipbeats CLIP... [--project P]`.
 
 **How sync works.** When a slot shows a clip with marked beats, its in-point moves (by up to 2 s, within the
 clip's trim) so the marked beats on screen land on beats of the music. The limit keeps shots cut from one
-long clip from all jumping to its single best moment. Major beats (the first beat of each bar, counted from
-the section's first beat) are preferred, so a clip with a single marked beat lands it on a bar start
+long clip from all jumping to its single best moment. Major beats (the first beat of each bar, on the song's
+bar grid) are preferred, so a clip with a single marked beat lands it on a bar start
 whenever one is on screen; a major beat hidden under the incoming transition doesn't count. Only a clip
 with two or more marked beats can change speed: if that lands one more beat, it plays up to 10% faster or
 slower. A one-beat clip is only ever moved, never retimed. An impact that would land off the beat counts

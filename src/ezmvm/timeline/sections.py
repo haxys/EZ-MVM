@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..choreography import Project, SectionSpec
-from ..grid import section_meter
+from ..grid import BEAT_TOLERANCE, section_meter
 from .colors import SECTION_COLORS
 from .model import TimelineSection
 
@@ -58,4 +58,54 @@ def resolve_sections(project: Project, detected: np.ndarray, duration: float
     for spec, sec in zip(kept_specs, sections):
         sec.beats = section_grid(spec, sec.start, sec.end, detected)
         sec.bpm = spec.bpm or (float(60 / np.median(np.diff(sec.beats))) if len(sec.beats) > 2 else None)
+    number_bars(sections)
     return kept_specs, sections
+
+
+def number_bars(sections: list[TimelineSection]) -> None:
+    """Lay one bar grid over the whole song, setting each section's `bar_phase` and `first_bar`.
+
+    Bars run on across consecutive sections in the same time signature, so a section boundary never moves
+    the downbeats, even when it sits a hair after a beat (that beat then belongs to the section before) or
+    the section has its own BPM grid. Within such a run, the grid is anchored on the first section that
+    starts on a beat (within BEAT_TOLERANCE) and holds at least a bar of beats: a short pickup section
+    before it can't anchor it. With no such section the run counts from its first beat. A section that
+    changes the time signature starts a new bar on its first beat. Bar numbers run on through the song.
+    """
+    runs: list[list[TimelineSection]] = []
+    for sec in sections:
+        if runs and runs[-1][-1].meter == sec.meter:
+            runs[-1].append(sec)
+        else:
+            runs.append([sec])
+    bars_so_far = 0
+    for r, run in enumerate(runs):
+        bpb = max(1, run[0].meter.beats_per_bar)
+        # Run-wide beat index of each section's first beat, counting beats missing between two grids.
+        bases, idx, prev_last, period = [], 0, None, None
+        for sec in run:
+            b = sec.beats
+            if len(b) and prev_last is not None and period:
+                idx += max(0, round((b[0] - prev_last) / period) - 1)
+            bases.append(idx)
+            if len(b):
+                idx += len(b)
+                prev_last = float(b[-1])
+                if len(b) > 1:
+                    period = float(np.median(np.diff(b)))
+        times = np.concatenate([s.beats for s in run]) if any(len(s.beats) for s in run) else np.array([])
+        index = np.concatenate([base + np.arange(len(s.beats)) for s, base in zip(run, bases)]) \
+            if len(times) else np.array([], dtype=int)
+        anchor = next((base for s, base in zip(run, bases) if len(s.beats)), 0)
+        if r == 0:  # a meter change anchors on its first beat; the song's first run on its first true "one"
+            for sec in run:
+                if len(sec.beats) < bpb:
+                    continue
+                near = np.flatnonzero(np.abs(times - sec.start) <= BEAT_TOLERANCE)
+                if len(near):
+                    anchor = int(index[near[0]])
+                    break
+        for sec, base in zip(run, bases):
+            sec.bar_phase = (anchor - base) % bpb
+            sec.first_bar = bars_so_far + 1
+            bars_so_far += len(sec.downbeats)
