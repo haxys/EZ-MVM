@@ -47,12 +47,12 @@ def test_new_project_asks_once_then_reuses_file(window, dialog, tmp_path):
     assert len(calls) == 1 and target.exists()
     assert window.windowTitle().startswith("mine.toml") and not window.isWindowModified()
 
-    window.every.setValue(window.every.value() + 1)
+    window.edit.every.setValue(window.edit.every.value() + 1)
     window._check_modified()
     assert window.isWindowModified()
     assert window.save_project()
     assert len(calls) == 1  # no second prompt
-    assert load_project(target).beats.every == window.every.value()
+    assert load_project(target).beats.every == window.edit.every.value()
     assert not window.isWindowModified()
 
 
@@ -62,7 +62,7 @@ def test_opened_project_saves_back_to_its_file(window, dialog, tmp_path):
     save_project(Project(), path)
     window.open_project(str(path))
     assert window.windowTitle().startswith("opened.toml")
-    window.min_shot.setValue(1.5)
+    window.edit.min_shot.setValue(1.5)
     assert window.save_project()
     assert calls == [] and load_project(path).beats.min_shot == 1.5
 
@@ -71,7 +71,7 @@ def test_opened_project_saves_back_to_its_file(window, dialog, tmp_path):
     answers.append(str(other))
     assert window.save_project_as()
     assert len(calls) == 1 and window.project_path == other
-    window.min_shot.setValue(2.0)
+    window.edit.min_shot.setValue(2.0)
     window.save_project()
     assert load_project(other).beats.min_shot == 2.0 and load_project(path).beats.min_shot == 1.5
 
@@ -90,10 +90,10 @@ def test_shuffle_seed_round_trip_and_reshuffle(window, tmp_path):
     p.sequencer.seed = 42
     save_project(p, path)
     window.open_project(str(path))
-    assert window.seq_seed.value() == 42
+    assert window.edit.seq_seed.value() == 42
     window.findChild(QtWidgets.QPushButton, "reshuffle").click()
-    assert window.seq_seed.value() != 42
-    assert window.project_from_widgets().sequencer.seed == window.seq_seed.value()
+    assert window.edit.seq_seed.value() != 42
+    assert window.project_from_widgets().sequencer.seed == window.edit.seq_seed.value()
 
 
 def test_wild_card_keeps_toggle_values(window, tmp_path):
@@ -102,10 +102,10 @@ def test_wild_card_keeps_toggle_values(window, tmp_path):
     p.variety.lengths = True
     save_project(p, path)
     window.open_project(str(path))
-    boxes = window.variety_boxes
+    boxes = window.edit.variety_boxes
     assert boxes["lengths"].isChecked() and not boxes["swing"].isChecked()
-    window.wild_box.setChecked(True)
-    assert not boxes["lengths"].isEnabled() and not window.sequencer.isEnabled()
+    window.edit.wild_box.setChecked(True)
+    assert not boxes["lengths"].isEnabled() and not window.edit.sequencer.isEnabled()
     assert boxes["swing"].isEnabled()  # Wild Card doesn't decide swing
     out = window.project_from_widgets().variety
     assert out.wild and out.lengths and not out.swing  # saved toggles unchanged

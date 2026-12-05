@@ -1039,6 +1039,13 @@ class TimelineEditor(QWidget):
         self._preview = PreviewAudio()
 
     # ------------------------------------------------------------ data
+    def reset(self) -> None:
+        """Forget the last project: its undo history, song analysis and selection (a new one was opened)."""
+        self.history = edit.History()
+        self.analysis = None
+        self.inspector.clear()
+        self.canvas.selected_shot = self.canvas.selected_section = None
+
     def reload(self, force: bool = False) -> None:
         """Re-analyse the song if it changed, then re-resolve and redraw."""
         p = self.current()

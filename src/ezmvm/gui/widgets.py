@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QAbstractItemView, QFileDialog, QHBoxLayout, QLineEdit, QListWidget, QPushButton, QWidget
+from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
+                               QPushButton, QWidget)
 
 from ezmvm.app import collect_media, filter_exts
+from ezmvm.choreography import Clip
 
 
 VIDEO_FILTER = "Video (*.mp4 *.mkv *.mov *.webm *.avi *.m4v);;All files (*)"
@@ -96,6 +98,44 @@ class ClipList(QListWidget):
         event.setDropAction(Qt.CopyAction)
         event.accept()
         self.on_drop(paths, self._drop_row(event.position().toPoint()))
+
+    # The items carry the Clip itself, so trims and marked beats the list doesn't show are kept.
+    @staticmethod
+    def _show(item: QListWidgetItem, clip: Clip) -> None:
+        n = len(clip.beats)
+        item.setText(clip.path + (f"    ♪ {n} beat{'s' if n != 1 else ''}" if n else ""))
+        item.setData(Qt.UserRole, clip)
+
+    def _item(self, clip: Clip) -> QListWidgetItem:
+        item = QListWidgetItem()
+        self._show(item, clip)
+        return item
+
+    def clips(self) -> list[Clip]:
+        return [self.clip_at(i) for i in range(self.count())]
+
+    def clip_at(self, row: int) -> Clip:
+        return self.item(row).data(Qt.UserRole)
+
+    def set_clips(self, clips: list[Clip]) -> None:
+        self.clear()
+        for c in clips:
+            self.addItem(self._item(c))
+
+    def set_clip(self, row: int, clip: Clip) -> None:
+        self._show(self.item(row), clip)
+
+    def insert_clips(self, clips: list[Clip], row: int | None = None) -> None:
+        """Insert at `row` (None: at the end)."""
+        for i, c in enumerate(clips):
+            if row is None:
+                self.addItem(self._item(c))
+            else:
+                self.insertItem(row + i, self._item(c))
+
+    def remove_rows(self, rows) -> None:
+        for r in sorted(rows, reverse=True):
+            self.takeItem(r)
 
 
 class FilePicker(QWidget):
