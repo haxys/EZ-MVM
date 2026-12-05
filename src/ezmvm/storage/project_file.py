@@ -229,7 +229,7 @@ end = 60.0
 
 # Choreography (optional): split the song into sections with their own tempo, pacing and
 # layout, and place shots by hand. Preview it with `ezmvm animatic` before you have any footage.
-# See examples/choreography.toml for a full example.
+# See docs/examples/projects/choreography.toml for a full example.
 #
 # [[sections]]
 # name = "Verse"

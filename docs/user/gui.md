@@ -1,0 +1,97 @@
+# The desktop app
+
+![The Timeline tab](../images/timeline.png)
+
+The window has five tabs and a row of buttons along the bottom:
+
+| Button | What it does |
+|---|---|
+| **New project** (Ctrl+N; Cmd on a Mac) | Start an empty project with default settings |
+| **Open project…** (Ctrl+O), **Save project** (Ctrl+S), **Save as…** (Ctrl+Shift+S) | Project files are plain TOML, so the CLI opens them too. The app asks before Open, New or closing throws away unsaved changes. |
+| **Detect beats** | Analyse the song and show its tempo |
+| **Preview animatic** | Quick low-res render with color fields instead of footage, with beats, sections and transitions marked. Needs only the song. |
+| **Export to editor…** | Save the timeline for Kdenlive or Resolve; see [Export to Kdenlive](export.md) |
+| **Render video** / **Cancel** | Render the final video |
+
+Below the buttons are a progress bar, a status line and a log.
+
+## Music & clips
+
+- **Song**, with **Start at** / **End at** to trim it.
+- **Video clips**: drop videos or folders onto the list, drag to reorder, **Add clips…** / **Remove**.
+- **Mark beats / split…** (or double-click a clip): mark the clip's visual beats, or cut it in two at a
+  scene change the splitter missed. See [Preparing clips](clips.md).
+- **Split videos into scenes…**: pre-process a folder of long videos into one clip per scene.
+- **Line up marked beats with the music**: turns visual beat sync on or off for the whole project.
+
+## Timeline
+
+The Timeline tab shows the song's waveform, its sections, the beat grid, every shot (with a small icon of
+its layout) and the transitions between them. Generated shots are drawn dashed and pinned (hand-edited)
+shots solid; orange ticks are cuts and diamonds are transitions. Ctrl+wheel zooms.
+
+Toolbar: **Play**, **+ Section at playhead**, **Suggest sections…**, **Tap tempo**, **Zoom + / −**,
+**Undo**, **Redo**, **Re-detect beats** (rebuilds the cached analysis) and **Grid** (beat, ½, ⅓ or ¼).
+
+| Key | Action |
+|---|---|
+| Space | Play / pause the song with a moving playhead |
+| T | Tap tempo: four or more taps on the beat set the current section's BPM and phase |
+| S | Add a section at the playhead |
+| Delete | Remove the selected shot |
+| Ctrl+Z / Ctrl+Y | Undo / redo every edit (Cmd on a Mac) |
+
+**Sections.** Right-click the section lane to add, rename or delete sections, or to suggest them from the
+song. Drag the white handles to move a boundary; it snaps to the grid (hold **Alt** to drag freely). Click a
+section to edit it in the inspector: name, tempo, time signature, cut pacing, layout, pattern, repeat
+group, energy, style preset, transition pool, variety overrides, allowed patterns, effects and color.
+In the variety boxes a partly-checked box means "same as the project".
+
+**Shots.** Click a shot to set its length in beats (fractions too: 2.5 ends on a half beat), layout,
+outgoing transition and its length, effects, and what goes in each slot: a label, or a clip and its
+in-point, whether it continues a clip from the previous shot, whether to line up its marked beats, and
+whether to play the clip's own sound. Editing a generated shot **pins** it: it becomes explicit and stops
+following the section's rules (**Unpin** hands it back).
+
+Right-click a shot to:
+- **split** it at the nearest downbeat (or the nearest beat when it holds no downbeat, or the nearest grid
+  point). The second half carries on the same footage across a plain cut until you give it other clips;
+- **remove** a clip from the slot under the cursor, or from every slot of the shot;
+- **remove** the shot: the previous shot in its section grows to cover its time and takes over its outgoing
+  transition (for a section's first shot, the next shot starts earlier). A section's only shot can't be
+  removed; delete the section instead;
+- **pin** it, or **unpin** from here.
+
+**Clip bin.** Below the timeline, every clip with a thumbnail, its length, its shape (vertical, horizontal
+or square; phone rotation metadata is respected) and how often it's used.
+- With a shot selected, clips too short to fill it are dimmed and listed last; click a panel of the shot to
+  check against that slot. The shape menu shows only vertical, square (within 5% of 1:1) or horizontal clips.
+- Drag a clip from the bin, or files from Explorer/Finder, onto a slot. Dropping several clips fills that
+  slot and the ones after it. Dropped files are added to the clip list.
+- **Fill empty slots** writes the footage auto-fill would choose into every empty slot and pins every shot,
+  so you can then swap clips one at a time.
+- **Show footage** draws thumbnails in the shots and makes **Preview animatic** use real footage where a
+  slot has it.
+
+## Beats & transitions
+
+![The Beats & transitions tab](../images/beats-and-transitions.png)
+
+- **Beat sync**: the beat **Detector**, **Cut every** N beats, **Time signature**, **Shortest shot**, and
+  the detected **Tempo**.
+- **Transitions**: tick the ones to use; **Order** (cycle or random), **Length**, **Clip order** (used when
+  Varied clips is off) and **Shuffle seed** with **Reshuffle**.
+- **Auto-fill variety**: Varied clips, Mix transitions, Mixed shot lengths, Syncopation, Varied layouts,
+  Swing and Swing amount, Wild Card, and **Patterns…** to open the patterns editor.
+  See [Auto-fill, variety and patterns](auto-fill.md).
+
+## Intro, watermark, credits
+
+Three boxes, each with a checkbox to turn it on: the **Intro** (a clip or a logo opener), the
+**Watermark** and the **Credits**. See [Intro, watermark and credits](intro-watermark-credits.md).
+
+## Output
+
+**Save to**, **Resolution** (1080p, 720p, 4K, vertical 1080x1920, square 1080x1080), **Frame rate**,
+**Framing** (crop to fill, or letterbox), **Quality (CRF)**, **Music fade-out** and **Music under clip
+sound** (how far the song dips while a clip's own sound plays).

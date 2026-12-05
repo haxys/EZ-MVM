@@ -1,0 +1,124 @@
+# Preparing clips
+
+## Split long videos into scene clips
+
+`ezmvm split INPUT OUTPUT` (or **Split videos into scenes…** on the app's *Music & clips* tab) finds the cuts
+already in each video in INPUT and writes every scene as its own clip in OUTPUT, as `<video>_scene001.mp4`
+and so on. OUTPUT must be a different folder; `OUTPUT/scenes.csv` records where each clip came from, and
+videos that already have clips are skipped, so an interrupted run picks up where it left off. The app can
+also add the new clips to the open project.
+
+How cuts are found (the `adaptive` scene detector): each frame is compared with the one before on both a
+small HSV copy of the picture and its color histogram, and a cut is called only when that change jumps well
+above the frames around it. So pans and shaky footage, where every frame changes, don't split; a flash that
+returns to the same picture within about 0.35 s doesn't split; and scenes shorter than 0.6 s merge into the
+next. Slow fades and dissolves have no single frame that jumps, so they stay inside one clip.
+
+| Option | Default | Effect |
+|---|---|---|
+| `--threshold` | 3 | How many times above nearby frames a change must be; lower finds more cuts |
+| `--min-length` | 0.6 s | Shortest scene; shorter ones merge into the next |
+| `--min-score` | 12 | Smallest change (0-255) that can count as a cut |
+| `--fast` | off | Stream copy instead of re-encoding (see below) |
+| `-r` | off | Include sub-folders, mirrored in OUTPUT |
+| `--overwrite` | off | Redo videos that already have clips in OUTPUT |
+| `-n` / `--dry-run` | off | Only print the cuts found, to tune the options |
+| `-d` / `--detector` | `adaptive` | Scene detector plugin; `threshold` is the simple fixed-cutoff version |
+
+By default clips are re-encoded (x264, CRF 17) with a keyframe forced at each cut, so every clip starts on
+exactly the right frame. `--fast` copies the streams instead: lossless and many times quicker, but a copy
+can only start on a keyframe, so each cut moves to the next keyframe and a clip can start late and carry the
+first frames of the next scene.
+
+### Missed a cut?
+
+Split a clip by hand: double-click it on the *Music & clips* tab (or in the Timeline's clip bin), step to the
+first frame of the new scene with ←/→, and press **✂ Split here** (**C**). The two parts are saved next to
+the clip as `<clip>_a.mp4` and `<clip>_b.mp4` (frame-accurate, re-encoded as above) and take its place in
+the clip list; the original file is kept, and its marked beats go with the part they fall in. The dialog
+moves on to the second part, so you can keep going.
+
+From the CLI: `ezmvm cut CLIP SECONDS... [--project P] [--fast]`.
+
+## Visual beats
+
+A clip often has its own rhythm: a foot landing, a punch, a head turn, a door slam. Mark those moments and
+EZ-MVM lines them up with the music's beats wherever the clip is used.
+
+**Marking.** On *Music & clips*, select a clip and press **Mark beats / split…** (or double-click it, here or
+in the Timeline's clip bin).
+
+| Key | Action |
+|---|---|
+| Space | Play / pause (slow it to ½× or ¼× if you like) |
+| B | Mark a beat |
+| ← / → | Step one frame |
+| , / . | Nudge the selected marker a frame |
+| Delete / Backspace | Remove the selected marker |
+| PgUp / PgDn | Previous / next clip, to work through a folder of scenes |
+| C | Split the clip here |
+
+Drag markers to move them. **Snap taps to motion** (on by default) moves a tap, which lands a little late
+when made while watching, back to the strongest moment of impact in the quarter second before it, when
+there is a clear one.
+
+**Suggest beats** adds the impacts the `motion` detector finds, as a starting point to review. It looks for
+sudden stops and reversals of movement (and flashes) from a coarse motion field. It does well on dance,
+fight and sports footage and poorly on slow, smooth or shaky handheld shots; that's why marking by hand is
+the main way in. From the CLI: `ezmvm clipbeats CLIP... [--project P]`.
+
+**How sync works.** When a slot shows a clip with marked beats, its in-point moves (by up to 2 s, within the
+clip's trim) so the marked beats on screen land on beats of the music. The limit keeps shots cut from one
+long clip from all jumping to its single best moment. Major beats (the first beat of each bar, counted from
+the section's first beat) are preferred, so a clip with a single marked beat lands it on a bar start
+whenever one is on screen; a major beat hidden under the incoming transition doesn't count. Only a clip
+with two or more marked beats can change speed: if that lands one more beat, it plays up to 10% faster or
+slower. A one-beat clip is only ever moved, never retimed. An impact that would land off the beat counts
+against a choice; one landing exactly between two beats counts half. Where nothing fits, the in-point stays
+as it was.
+
+Per slot, untick **Line up marked beats with the music** in the shot inspector (`sync = false`) to keep its
+in-point exactly as set. Turn the whole feature off on *Music & clips*, or tune it in the project file:
+
+```toml
+[[clips]]
+path = "clips/fight_scene004.mp4"
+beats = [0.733, 1.9, 2.467]   # seconds into the file
+
+[clip_sync]
+enabled = true
+max_speed = 0.1    # largest speed change, 0.1 = 90%..110%; 0 = never change speed
+tolerance = 0.06   # seconds; about two frames at 30 fps
+half_beats = true  # an impact halfway between two beats counts half
+max_shift = 2.0    # seconds the in-point may move from where the sequencer (or you) put it
+```
+
+`ezmvm timeline P --with-clips` shows the result per slot: `clip.mp4@1.23 ♪2 x1.04` is in-point 1.23 s,
+two marked beats on the beat, 104% speed.
+
+## Clip sound
+
+By default only the song plays. For a shot where the footage's own sound matters (a line of dialogue, a
+crowd roar), tick **Play the clip's own sound with the music** on that slot in the shot inspector and set
+its level (100% = as recorded). The sound follows beat sync's speed change with `atempo`, so it stays in sync
+and keeps its pitch, and it fades with the transitions into and out of the shot. Clips without an audio
+stream are skipped with a warning. **Music under clip sound** on the Output tab dips the song while clip
+sound plays (100% = no dip). Timeline playback and the animatic both include it.
+
+```toml
+[audio]
+duck = 0.5   # music at 50% while a clip's own sound plays (1.0 = off)
+
+[[sections.shots]]
+slots = [{ clip = "clips/speech.mp4", start = 3.2, audio = true, volume = 0.8 }]
+```
+
+## Clip shapes and caches
+
+Footage is matched to slot shape: vertical clips go to tall slots (triptych columns), widescreen clips to
+full-frame shots. If no clip of the right shape exists, any clip is used. Phone rotation metadata is
+respected.
+
+Clip details (length, size, rotation) and thumbnails are cached in your user cache folder
+(`~/Library/Caches/ezmvm`, `%LOCALAPPDATA%\ezmvm`, `~/.cache/ezmvm`; or `$EZMVM_CACHE_DIR`), keyed by each
+file's path, size and modification time. **Re-detect beats** on the Timeline rebuilds everything.
