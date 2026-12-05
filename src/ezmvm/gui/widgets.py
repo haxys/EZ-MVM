@@ -62,8 +62,8 @@ class ClipList(QListWidget):
     def __init__(self, on_drop) -> None:
         super().__init__()
         self.on_drop = on_drop  # on_drop(paths, row): row is where they were dropped, or None for the end
-        self.setDragDropMode(QAbstractItemView.InternalMove)  # external file drops are handled below
-        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)  # external file drops are handled below
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
 
     def _drop_row(self, pos) -> int | None:
         item = self.itemAt(pos)
@@ -95,7 +95,7 @@ class ClipList(QListWidget):
         if not paths:
             super().dropEvent(event)
             return
-        event.setDropAction(Qt.CopyAction)
+        event.setDropAction(Qt.DropAction.CopyAction)
         event.accept()
         self.on_drop(paths, self._drop_row(event.position().toPoint()))
 
@@ -104,7 +104,7 @@ class ClipList(QListWidget):
     def _show(item: QListWidgetItem, clip: Clip) -> None:
         n = len(clip.beats)
         item.setText(clip.path + (f"    ♪ {n} beat{'s' if n != 1 else ''}" if n else ""))
-        item.setData(Qt.UserRole, clip)
+        item.setData(Qt.ItemDataRole.UserRole, clip)
 
     def _item(self, clip: Clip) -> QListWidgetItem:
         item = QListWidgetItem()
@@ -115,7 +115,7 @@ class ClipList(QListWidget):
         return [self.clip_at(i) for i in range(self.count())]
 
     def clip_at(self, row: int) -> Clip:
-        return self.item(row).data(Qt.UserRole)
+        return self.item(row).data(Qt.ItemDataRole.UserRole)
 
     def set_clips(self, clips: list[Clip]) -> None:
         self.clear()

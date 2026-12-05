@@ -97,10 +97,10 @@ class SceneSplitDialog(QDialog):
         self.log = QPlainTextEdit(readOnly=True)
 
         self.buttons = QDialogButtonBox()
-        self.preview_btn = self.buttons.addButton("Preview cuts", QDialogButtonBox.ActionRole)
-        self.run_btn = self.buttons.addButton("Split", QDialogButtonBox.AcceptRole)
-        self.cancel_btn = self.buttons.addButton("Cancel", QDialogButtonBox.ActionRole)
-        self.close_btn = self.buttons.addButton(QDialogButtonBox.Close)
+        self.preview_btn = self.buttons.addButton("Preview cuts", QDialogButtonBox.ButtonRole.ActionRole)
+        self.run_btn = self.buttons.addButton("Split", QDialogButtonBox.ButtonRole.AcceptRole)
+        self.cancel_btn = self.buttons.addButton("Cancel", QDialogButtonBox.ButtonRole.ActionRole)
+        self.close_btn = self.buttons.addButton(QDialogButtonBox.StandardButton.Close)
         self.cancel_btn.setEnabled(False)
         self.preview_btn.clicked.connect(lambda: self.start(dry_run=True))
         self.run_btn.clicked.connect(lambda: self.start())
@@ -149,7 +149,7 @@ class SceneSplitDialog(QDialog):
         self._worker.finished.connect(self._on_finished)
         self._worker.failed.connect(self._on_failed)
         for sig in (self._worker.finished, self._worker.failed):
-            sig.connect(self._thread.quit, Qt.DirectConnection)  # stop even while the GUI thread is blocked
+            sig.connect(self._thread.quit, Qt.ConnectionType.DirectConnection)  # stop even while the GUI thread is blocked
         self._busy(True)
         self._thread.start()
 

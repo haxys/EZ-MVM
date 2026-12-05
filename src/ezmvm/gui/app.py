@@ -52,12 +52,17 @@ class RenderWorker(QObject):
             self.failed.emit(str(exc))
 
 
-class LogHandler(logging.Handler, QObject):
+class _LogSignals(QObject):
     message = Signal(str)
 
+
+class LogHandler(logging.Handler):
+    """Hands log records to the window's log view (through a signal, so any thread may log)."""
+
     def __init__(self) -> None:
-        logging.Handler.__init__(self)
-        QObject.__init__(self)
+        super().__init__()
+        self._signals = _LogSignals()
+        self.message = self._signals.message
 
     def emit(self, record: logging.LogRecord) -> None:
         self.message.emit(self.format(record))
@@ -106,9 +111,9 @@ class MainWindow(QMainWindow):
         open_btn.clicked.connect(lambda: self.open_project())
         save_btn.clicked.connect(self.save_project)
         save_as_btn.clicked.connect(self.save_project_as)
-        for keys, slot in ((QKeySequence.Open, lambda: self.open_project()), (QKeySequence.Save, self.save_project),
+        for keys, slot in ((QKeySequence.StandardKey.Open, lambda: self.open_project()), (QKeySequence.StandardKey.Save, self.save_project),
                            (QKeySequence("Ctrl+Shift+S"), self.save_project_as)):  # Windows has no SaveAs default
-            act = QAction(self, shortcut=keys)
+            act = QAction(self, shortcut=QKeySequence(keys))
             act.triggered.connect(slot)
             self.addAction(act)
         self.analyse_btn = QPushButton("Detect beats")
@@ -161,7 +166,7 @@ class MainWindow(QMainWindow):
         from ezmvm.gui.pattern_editor import PatternsDialog
 
         dlg = dialog or PatternsDialog(self._loaded, self.registry, self)
-        if dialog is None and dlg.exec() != PatternsDialog.Accepted:
+        if dialog is None and dlg.exec() != PatternsDialog.DialogCode.Accepted:
             return False
         try:
             dlg.save_library()
@@ -324,7 +329,7 @@ class MainWindow(QMainWindow):
         from ezmvm.song import analyse_song
         p = self.project_from_widgets()
         try:
-            QApplication.setOverrideCursor(Qt.WaitCursor)
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
             song = analyse_song(p, self.registry)
         except Exception as exc:
             QMessageBox.warning(self, "Beat detection failed", str(exc))

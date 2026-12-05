@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from contextlib import contextmanager
+from functools import partial
 import logging
 import os
 import tempfile
@@ -42,8 +43,9 @@ log = logging.getLogger(__name__)
 
 try:  # Playback is optional: the editor works without a multimedia backend.
     from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+    HAS_PLAYBACK = True
 except Exception:  # pragma: no cover
-    QMediaPlayer = None
+    HAS_PLAYBACK = False
 
 RULER, SECTIONS, WAVE, BEATS, SHOTS = 22, 30, 56, 16, 86
 LANE_Y = {"ruler": 0, "sections": RULER, "wave": RULER + SECTIONS, "beats": RULER + SECTIONS + WAVE,
@@ -83,20 +85,26 @@ class TimelineCanvas(QWidget):
         self.setAcceptDrops(True)
         self.setMinimumHeight(HEIGHT)
         self.setMouseTracking(True)
-        self.setFocusPolicy(Qt.StrongFocus)
-        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
     # ------------------------------------------------------------ geometry
-    def x(self, t: float) -> float:
+    @property
+    def _shown(self) -> Timeline:
+        """The timeline being drawn (only asked for while there is one)."""
+        assert self.tl is not None
+        return self.tl
+
+    def x_at(self, t: float) -> float:
         return 8 + t * self.pps
 
-    def t(self, x: float) -> float:
+    def t_at(self, x: float) -> float:
         return max(0.0, (x - 8) / self.pps)
 
     def set_data(self, tl: Timeline | None, analysis: SongAnalysis | None) -> None:
         self.tl, self.analysis = tl, analysis
         duration = tl.duration if tl else 0
-        self.setFixedSize(int(self.x(duration) + 40), HEIGHT)
+        self.setFixedSize(int(self.x_at(duration) + 40), HEIGHT)
         self.update()
 
     def set_zoom(self, pps: float) -> None:
@@ -113,26 +121,26 @@ class TimelineCanvas(QWidget):
         if not self.tl:
             return None
         for i, sec in enumerate(self.tl.sections[1:], start=1):
-            if abs(self.x(sec.start) - x) <= HANDLE:
+            if abs(self.x_at(sec.start) - x) <= HANDLE:
                 return i
         return None
 
     # ------------------------------------------------------------ painting
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         pal = self.palette()
         p.fillRect(self.rect(), pal.base())
         if not self.tl:
             p.setPen(pal.text().color())
-            p.drawText(self.rect().adjusted(16, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, self.message)
+            p.drawText(self.rect().adjusted(16, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.message)
             return
         self._paint_ruler(p)
         self._paint_sections(p)
         self._paint_wave(p)
         self._paint_beats(p)
         self._paint_shots(p)
-        x = self.x(self.playhead)
+        x = self.x_at(self.playhead)
         p.setPen(QPen(QColor("#e53935"), 2))
         p.drawLine(QPointF(x, 0), QPointF(x, HEIGHT))
 
@@ -142,24 +150,24 @@ class TimelineCanvas(QWidget):
         p.setFont(QFont(self.font().family(), 8))
         step = next(s for s in (0.5, 1, 2, 5, 10, 15, 30, 60, 120) if s * self.pps >= 60)
         t = 0.0
-        while t <= self.tl.duration:
-            x = self.x(t)
+        while t <= self._shown.duration:
+            x = self.x_at(t)
             p.drawLine(QPointF(x, RULER - 6), QPointF(x, RULER))
             p.drawText(QPointF(x + 2, RULER - 8), _fmt_time(t))
             t += step
 
     def _paint_sections(self, p: QPainter) -> None:
         y = LANE_Y["sections"]
-        p.setFont(QFont(self.font().family(), 9, QFont.Bold))
-        for i, sec in enumerate(self.tl.sections):
-            r = QRectF(self.x(sec.start), y + 2, (sec.end - sec.start) * self.pps, SECTIONS - 4)
+        p.setFont(QFont(self.font().family(), 9, QFont.Weight.Bold))
+        for i, sec in enumerate(self._shown.sections):
+            r = QRectF(self.x_at(sec.start), y + 2, (sec.end - sec.start) * self.pps, SECTIONS - 4)
             p.fillRect(r, QColor(sec.color))
             if i == self.selected_section:
                 p.setPen(QPen(self.palette().highlight().color(), 3))
                 p.drawRect(r.adjusted(1, 1, -1, -1))
-            p.setPen(Qt.white)
+            p.setPen(Qt.GlobalColor.white)
             bpm = f"  {sec.bpm:.0f} BPM" if sec.bpm else ""
-            p.drawText(r.adjusted(6, 0, -4, 0), Qt.AlignVCenter | Qt.AlignLeft, f"{sec.name}{bpm}  {sec.meter}")
+            p.drawText(r.adjusted(6, 0, -4, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, f"{sec.name}{bpm}  {sec.meter}")
             if i > 0:  # drag handle
                 p.fillRect(QRectF(r.left() - 2, y, 4, SECTIONS), QColor("white"))
 
@@ -168,7 +176,7 @@ class TimelineCanvas(QWidget):
         y0, h = LANE_Y["wave"], WAVE
         mid = y0 + h / 2
         p.setPen(QPen(self.palette().mid().color(), 1))
-        p.drawLine(QPointF(self.x(0), mid), QPointF(self.x(self.tl.duration), mid))
+        p.drawLine(QPointF(self.x_at(0), mid), QPointF(self.x_at(self._shown.duration), mid))
         if a is None or not len(a.peaks):
             return
         scale = (h / 2 - 3) / max(1e-6, float(a.peaks.max()))
@@ -176,8 +184,8 @@ class TimelineCanvas(QWidget):
         color.setAlpha(150)
         p.setPen(QPen(color, 1))
         bins_per_px = a.sr_peaks / self.pps
-        for px in range(int(self.x(0)), int(self.x(a.duration))):
-            t0 = self.t(px)
+        for px in range(int(self.x_at(0)), int(self.x_at(a.duration))):
+            t0 = self.t_at(px)
             i0 = int(t0 * a.sr_peaks)
             i1 = max(i0 + 1, int(i0 + bins_per_px))
             v = float(a.peaks[i0:i1].max()) * scale if i0 < len(a.peaks) else 0
@@ -188,33 +196,33 @@ class TimelineCanvas(QWidget):
         color = self.palette().text().color()
         faint = QColor(color)
         faint.setAlpha(90)
-        for sec in self.tl.sections:
+        for sec in self._shown.sections:
             # Subdivisions: short faint ticks, only when zoomed in far enough to tell them apart.
             beats = np.asarray(sec.beats, dtype=float)
             if self.subdivision > 1 and len(beats) > 1 and np.median(np.diff(beats)) * self.pps / self.subdivision >= 5:
                 p.setPen(QPen(faint, 1))
                 for t in sec.grid.ticks(self.subdivision):
-                    x = self.x(float(t))
+                    x = self.x_at(float(t))
                     p.drawLine(QPointF(x, y0 + BEATS / 2), QPointF(x, y0 + BEATS - 3))
             p.setPen(QPen(color, 1))
             for b in beats:
-                x = self.x(float(b))
+                x = self.x_at(float(b))
                 p.drawLine(QPointF(x, y0 + 5), QPointF(x, y0 + BEATS - 3))
             # Downbeats (the first beat of each bar): full height, thicker, numbered when there's room.
             downs = np.asarray(sec.downbeats, dtype=float)
             numbered = len(downs) > 1 and np.median(np.diff(downs)) * self.pps >= 28
             p.setFont(QFont(self.font().family(), 7))
             for n, b in enumerate(downs, start=1):
-                x = self.x(float(b))
+                x = self.x_at(float(b))
                 p.setPen(QPen(color, 2))
                 p.drawLine(QPointF(x, y0 + 1), QPointF(x, y0 + BEATS - 1))
                 if numbered:
                     p.setPen(color)
                     p.drawText(QPointF(x + 3, y0 + 8), str(n))
-        cuts = {round(s.start, 3) for s in self.tl.shots}
+        cuts = {round(s.start, 3) for s in self._shown.shots}
         p.setPen(QPen(QColor("#e5a400"), 2))
         for c in cuts:
-            x = self.x(c)
+            x = self.x_at(c)
             p.drawLine(QPointF(x, y0), QPointF(x, y0 + BEATS))
 
     def _layout_icon(self, p: QPainter, layout: str, rect: QRectF) -> None:
@@ -227,7 +235,7 @@ class TimelineCanvas(QWidget):
         p.setBrush(QColor(0, 0, 0, 60))
         for pn in panels:
             p.drawRect(QRectF(rect.left() + pn.x * sx, rect.top() + pn.y * sy, pn.w * sx, pn.h * sy))
-        p.setBrush(Qt.NoBrush)
+        p.setBrush(Qt.BrushStyle.NoBrush)
 
     def _panel_rects(self, layout: str, r: QRectF):
         try:
@@ -261,9 +269,9 @@ class TimelineCanvas(QWidget):
         """(shot, slot) under a point in the shots lane, or None."""
         if not self.tl or self.lane_at(y) != "shots":
             return None
-        k = edit.shot_at(self.tl, self.t(x))
-        shot = self.tl.shots[k]
-        r = QRectF(self.x(shot.start) + 1, LANE_Y["shots"] + 4, (shot.end - shot.start) * self.pps - 2, SHOTS - 30)
+        k = edit.shot_at(self._shown, self.t_at(x))
+        shot = self._shown.shots[k]
+        r = QRectF(self.x_at(shot.start) + 1, LANE_Y["shots"] + 4, (shot.end - shot.start) * self.pps - 2, SHOTS - 30)
         for pn, pr in reversed(self._panel_rects(shot.layout, r)):  # the topmost panel wins
             if pr.contains(QPointF(x, min(max(y, pr.top() + 1), pr.bottom() - 1))):
                 return k, pn.slot
@@ -300,15 +308,15 @@ class TimelineCanvas(QWidget):
         y0 = LANE_Y["shots"] + 4
         h = SHOTS - 30
         p.setFont(QFont(self.font().family(), 8))
-        for k, shot in enumerate(self.tl.shots):
-            r = QRectF(self.x(shot.start) + 1, y0, (shot.end - shot.start) * self.pps - 2, h)
-            color = QColor(shot.slots[0].color if shot.slots else self.tl.sections[shot.section].color)
+        for k, shot in enumerate(self._shown.shots):
+            r = QRectF(self.x_at(shot.start) + 1, y0, (shot.end - shot.start) * self.pps - 2, h)
+            color = QColor(shot.slots[0].color if shot.slots else self._shown.sections[shot.section].color)
             p.fillRect(r, color)
             self._paint_panels(p, k, shot, r)
             pinned = shot.spec_index is not None
             pen = QPen(QColor("white") if pinned else QColor(255, 255, 255, 120), 2 if pinned else 1)
             if not pinned:
-                pen.setStyle(Qt.DashLine)
+                pen.setStyle(Qt.PenStyle.DashLine)
             if k == self.selected_shot:
                 pen = QPen(self.palette().highlight().color(), 3)
             p.setPen(pen)
@@ -318,22 +326,22 @@ class TimelineCanvas(QWidget):
             if r.width() > 48 and shot.effects:
                 fx = QRectF(r.right() - 40, r.top() + 4, 18, 16)  # this shot has effects
                 p.fillRect(fx, QColor(0, 0, 0, 150))
-                p.setPen(Qt.white)
-                p.drawText(fx, Qt.AlignCenter, "fx")
+                p.setPen(Qt.GlobalColor.white)
+                p.drawText(fx, Qt.AlignmentFlag.AlignCenter, "fx")
             if r.width() > 24 and any(s.audio and s.clip for s in shot.slots):
                 badge = QRectF(r.right() - 20, r.top() + 4, 16, 16)  # this shot plays clip sound
                 p.fillRect(badge, QColor(0, 0, 0, 150))
-                p.setPen(Qt.white)
-                p.drawText(badge, Qt.AlignCenter, "♪")
+                p.setPen(Qt.GlobalColor.white)
+                p.drawText(badge, Qt.AlignmentFlag.AlignCenter, "♪")
             if r.width() > 50 and not any(s.clip and str(s.clip) in self.thumbs for s in shot.slots):
-                p.setPen(Qt.white)
+                p.setPen(Qt.GlobalColor.white)
                 labels = " | ".join(s.clip.name if s.clip else s.label for s in shot.slots)
-                p.drawText(r.adjusted(5, 26, -4, -2), Qt.AlignTop | Qt.AlignLeft | Qt.TextWordWrap, labels)
+                p.drawText(r.adjusted(5, 26, -4, -2), Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap, labels)
         # Transitions: a band as long as the transition, a diamond on the cut, and its name.
         ty = y0 + h + 4
         metrics = p.fontMetrics()
-        for k, shot in enumerate(self.tl.shots[:-1]):
-            x = self.x(shot.end)
+        for k, shot in enumerate(self._shown.shots[:-1]):
+            x = self.x_at(shot.end)
             if shot.transition_duration > 0:
                 band = QRectF(x, y0, shot.transition_duration * self.pps, h)
                 p.fillRect(band, QColor(255, 255, 255, 70))
@@ -345,8 +353,8 @@ class TimelineCanvas(QWidget):
             path.closeSubpath()
             p.fillPath(path, QColor("#e5a400"))
             # Name, shortened to fit before the next transition's diamond.
-            room = self.x(self.tl.shots[k + 1].end) - x - 14 if k + 2 < len(self.tl.shots) else 200
-            name = metrics.elidedText(shot.transition or "", Qt.ElideRight, int(room))
+            room = self.x_at(self._shown.shots[k + 1].end) - x - 14 if k + 2 < len(self._shown.shots) else 200
+            name = metrics.elidedText(shot.transition or "", Qt.TextElideMode.ElideRight, int(room))
             if room > 18:
                 p.setPen(self.palette().text().color())
                 p.drawText(QPointF(x + 7, ty + 9), name)
@@ -356,8 +364,8 @@ class TimelineCanvas(QWidget):
         if not self.tl:
             return
         pos = e.position()
-        lane, t = self.lane_at(pos.y()), self.t(pos.x())
-        if e.button() == Qt.RightButton:
+        lane, t = self.lane_at(pos.y()), self.t_at(pos.x())
+        if e.button() == Qt.MouseButton.RightButton:
             self.context_slot = self.slot_at(pos.x(), pos.y())
             self.context_requested.emit(lane, t, e.globalPosition().toPoint())
             return
@@ -377,19 +385,19 @@ class TimelineCanvas(QWidget):
     def mouseMoveEvent(self, e) -> None:
         pos = e.position()
         if self._drag is not None:
-            self.boundary_dragged.emit(self._drag, self.t(pos.x()), False)
+            self.boundary_dragged.emit(self._drag, self.t_at(pos.x()), False)
             return
         near = self.lane_at(pos.y()) == "sections" and self.boundary_near(pos.x()) is not None
-        self.setCursor(Qt.SizeHorCursor if near else Qt.ArrowCursor)
+        self.setCursor(Qt.CursorShape.SizeHorCursor if near else Qt.CursorShape.ArrowCursor)
 
     def mouseReleaseEvent(self, e) -> None:
         if self._drag is not None:
-            self.boundary_dragged.emit(self._drag, self.t(e.position().x()), True)
+            self.boundary_dragged.emit(self._drag, self.t_at(e.position().x()), True)
             self._drag = None
 
     def mouseDoubleClickEvent(self, e) -> None:
         if self.tl and self.lane_at(e.position().y()) == "sections":
-            self.context_requested.emit("rename", self.t(e.position().x()), None)
+            self.context_requested.emit("rename", self.t_at(e.position().x()), None)
 
     def wheelEvent(self, e) -> None:
         self.wheeled.emit(e)
@@ -412,7 +420,7 @@ class Inspector(QStackedWidget):
         empty = QLabel("Click a section or a shot to edit it.\n\nRight-click the section lane to add "
                        "or remove sections. Drag the white handles to move them.")
         empty.setWordWrap(True)
-        empty.setAlignment(Qt.AlignTop)
+        empty.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.addWidget(empty)
         self.addWidget(self._build_section_page())
         self.addWidget(self._build_shot_page())
@@ -446,8 +454,8 @@ class Inspector(QStackedWidget):
         self.s_trans.setMaximumHeight(140)
         for name in self.registry.names("transitions"):
             item = QListWidgetItem(name)
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Unchecked)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Unchecked)
             self.s_trans.addItem(item)
         self.s_color = QPushButton("Color…")
         self.s_info = QLabel()
@@ -486,13 +494,16 @@ class Inspector(QStackedWidget):
         self.s_name.editingFinished.connect(setter("name", lambda: self.s_name.text().strip() or "Section"))
         self.s_bpm.valueChanged.connect(setter("bpm", lambda: self.s_bpm.value() or None))
         self.s_every.valueChanged.connect(setter("every", lambda: self.s_every.value() or None))
-        self.s_meter.lineEdit().editingFinished.connect(self._meter_edited)
+        meter_edit = self.s_meter.lineEdit()
+        assert meter_edit is not None  # the combo is editable
+        self._meter_edit = meter_edit
+        meter_edit.editingFinished.connect(self._meter_edited)
         self.s_meter.activated.connect(lambda _i: self._meter_edited())
         self.s_layout.currentTextChanged.connect(setter("layout", self.s_layout.currentText))
         self.s_pattern.currentIndexChanged.connect(setter("pattern", self.s_pattern.currentData))
         self.s_trans.itemChanged.connect(setter("transitions", lambda: [
             self.s_trans.item(i).text() for i in range(self.s_trans.count())
-            if self.s_trans.item(i).checkState() == Qt.Checked] or None))
+            if self.s_trans.item(i).checkState() == Qt.CheckState.Checked] or None))
         self.s_patterns.itemChanged.connect(lambda _i: self._patterns_edited())
         self.s_color.clicked.connect(self._pick_color)
         self.s_effects.edited.connect(setter("effects", lambda: self.s_effects.specs() or None))
@@ -500,7 +511,7 @@ class Inspector(QStackedWidget):
 
     def _patterns_edited(self) -> None:
         ticked = [self.s_patterns.item(i).text() for i in range(self.s_patterns.count())
-                  if self.s_patterns.item(i).checkState() == Qt.Checked] or None
+                  if self.s_patterns.item(i).checkState() == Qt.CheckState.Checked] or None
 
         def apply(spec):
             v = spec.variety or SectionVariety()
@@ -510,7 +521,7 @@ class Inspector(QStackedWidget):
 
     def _variety_edited(self, name: str) -> None:
         state = self.s_variety[name].checkState()
-        value = None if state == Qt.PartiallyChecked else state == Qt.Checked
+        value = None if state == Qt.CheckState.PartiallyChecked else state == Qt.CheckState.Checked
 
         def apply(spec):
             v = spec.variety or SectionVariety()
@@ -550,7 +561,7 @@ class Inspector(QStackedWidget):
         self.s_bpm.setValue(spec.bpm or 0)
         self._meter_shown = spec.time_signature
         self.s_meter.setCurrentText(spec.time_signature or "")
-        self.s_meter.lineEdit().setPlaceholderText(f"project ({project.beats.time_signature})")
+        self._meter_edit.setPlaceholderText(f"project ({project.beats.time_signature})")
         self.s_meter.setStyleSheet("")
         self.s_every.setValue(spec.every or 0)
         self.s_layout.setCurrentText(spec.layout)
@@ -558,19 +569,20 @@ class Inspector(QStackedWidget):
         pool = set(spec.transitions or [])
         for i in range(self.s_trans.count()):
             it = self.s_trans.item(i)
-            it.setCheckState(Qt.Checked if it.text() in pool else Qt.Unchecked)
+            it.setCheckState(Qt.CheckState.Checked if it.text() in pool else Qt.CheckState.Unchecked)
         self.s_effects.set_specs(spec.effects or [])
         from ezmvm.patterns import available
         own = set(spec.variety.patterns or []) if spec.variety else set()
         self.s_patterns.clear()
         for name in available(project):
             it = QListWidgetItem(name)
-            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-            it.setCheckState(Qt.Checked if name in own else Qt.Unchecked)
+            it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            it.setCheckState(Qt.CheckState.Checked if name in own else Qt.CheckState.Unchecked)
             self.s_patterns.addItem(it)
         for name, box in self.s_variety.items():
-            own = getattr(spec.variety, name, None) if spec.variety else None
-            box.setCheckState(Qt.PartiallyChecked if own is None else Qt.Checked if own else Qt.Unchecked)
+            setting = getattr(spec.variety, name, None) if spec.variety else None
+            box.setCheckState(Qt.CheckState.PartiallyChecked if setting is None else
+                              Qt.CheckState.Checked if setting else Qt.CheckState.Unchecked)
         pinned = len(spec.shots)
         detected = f"{sec.bpm:.1f} BPM" if sec.bpm else "no beat found"
         self.s_info.setText(f"{_fmt_time(sec.start)} to {_fmt_time(sec.end)}, {len(sec.beats)} beats in "
@@ -678,7 +690,7 @@ class Inspector(QStackedWidget):
 
         while self.h_slots.count():
             item = self.h_slots.takeAt(0)
-            old = item.widget()
+            old = item.widget() if item is not None else None
             if old is not None:
                 old.hide()  # deleteLater alone leaves it painted until the next event loop
                 old.setParent(None)
@@ -695,7 +707,7 @@ class Inspector(QStackedWidget):
         if refocus:
             target = self.findChild(QWidget, refocus)
             if target is not None and target.isEnabled():
-                target.setFocus(Qt.OtherFocusReason)
+                target.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _focused_slot_field(self) -> str | None:
         """The name of the slot field that has keyboard focus, so it can get it back after a rebuild."""
@@ -778,9 +790,11 @@ class SlotEditor(QGroupBox):
         following = follow.currentData() is not None
         for w in (clip, start, sync):
             w.setEnabled(not following)
-        for name, w in (("label", label), ("follow", follow), ("clip", clip.edit), ("start", start),
-                        ("sync", sync), ("sound", sound), ("volume", vol)):
-            w.setObjectName(f"slot{j}.{name}")
+        fields: tuple[tuple[str, QWidget], ...] = (
+            ("label", label), ("follow", follow), ("clip", clip.edit), ("start", start), ("sync", sync),
+            ("sound", sound), ("volume", vol))
+        for name, field in fields:
+            field.setObjectName(f"slot{j}.{name}")
         follow.currentIndexChanged.connect(lambda _i: emit(follow=follow.currentData()))
 
 
@@ -850,15 +864,15 @@ class ClipBin(QListWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        self.setViewMode(QListWidget.IconMode)
+        self.setViewMode(QListWidget.ViewMode.IconMode)
         self.setIconSize(QSize(128, 72))
         self.setGridSize(QSize(150, 118))
-        self.setResizeMode(QListWidget.Adjust)
-        self.setMovement(QListWidget.Static)
+        self.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.setMovement(QListWidget.Movement.Static)
         self.setWordWrap(True)
         self.setDragEnabled(True)
-        self.setDragDropMode(QAbstractItemView.DragOnly)
-        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
 
     def mimeData(self, items):
         data = QMimeData()
@@ -868,15 +882,15 @@ class ClipBin(QListWidget):
     def populate(self, entries: list[BinEntry], thumbs: dict[str, QPixmap], need: float | None = None,
                  shape: str = "all") -> None:
         """Show the clips of one shape, in app.bin_rows order: placed clips in bold, too-short ones dimmed."""
-        selected = {it.data(Qt.UserRole) for it in self.selectedItems()}
+        selected = {it.data(Qt.ItemDataRole.UserRole) for it in self.selectedItems()}
         self.clear()
         dim = self.palette().text().color()
         dim.setAlpha(110)
         for row in bin_rows(entries, need, shape):
             e = row.entry
             item = QListWidgetItem(e.label)
-            item.setData(Qt.UserRole, e.path)
-            item.setData(Qt.UserRole + 2, e.placed)
+            item.setData(Qt.ItemDataRole.UserRole, e.path)
+            item.setData(Qt.ItemDataRole.UserRole + 2, e.placed)
             item.setToolTip(row.tooltip(need))
             if e.placed:
                 font = item.font()
@@ -886,9 +900,9 @@ class ClipBin(QListWidget):
                 item.setIcon(QIcon(thumbs[e.path]))
             if row.too_short:
                 item.setForeground(dim)
-                item.setData(Qt.UserRole + 1, True)
+                item.setData(Qt.ItemDataRole.UserRole + 1, True)
                 if e.path in thumbs:  # a faded thumbnail too
-                    item.setIcon(QIcon(QIcon(thumbs[e.path]).pixmap(self.iconSize(), QIcon.Disabled)))
+                    item.setIcon(QIcon(QIcon(thumbs[e.path]).pixmap(self.iconSize(), QIcon.Mode.Disabled)))
             self.addItem(item)
             item.setSelected(e.path in selected)
 
@@ -945,7 +959,7 @@ class TimelineEditor(QWidget):
         bar.addStretch(1)
         bar.addWidget(self.status)
 
-        right = QSplitter(Qt.Horizontal)
+        right = QSplitter(Qt.Orientation.Horizontal)
         top = QWidget()
         tl_lay = QVBoxLayout(top)
         tl_lay.setContentsMargins(0, 0, 0, 0)
@@ -958,8 +972,8 @@ class TimelineEditor(QWidget):
         bin_bar.addWidget(QLabel("<b>Clips</b> (drag onto a shot; vertical clips suit the columns of a triptych; "
                                  "double-click to mark beats)"))
         bin_bar.addStretch(1)
-        add_clips = QPushButton("Add clips…")
-        rm_clips = QPushButton("Remove")
+        add_clips_btn = QPushButton("Add clips…")
+        rm_clips_btn = QPushButton("Remove")
         fill = QPushButton("Fill empty slots")
         fill.setToolTip("Put footage into every slot that has none, matching vertical clips to tall slots and "
                         "widescreen clips to wide ones. This pins every shot.")
@@ -970,15 +984,16 @@ class TimelineEditor(QWidget):
             self.shape_filter.addItem(text, value)
         self.shape_filter.setToolTip("Show only clips of one shape (as displayed). Square means within 5% of 1:1; "
                                      "vertical is taller than that, horizontal wider.")
-        for wdg in (self.shape_filter, add_clips, rm_clips, fill, self.footage_box):
-            bin_bar.addWidget(wdg)
+        bin_widgets: list[QWidget] = [self.shape_filter, add_clips_btn, rm_clips_btn, fill, self.footage_box]
+        for bw in bin_widgets:
+            bin_bar.addWidget(bw)
         tl_lay.addLayout(bin_bar)
         self.bin = ClipBin()
         tl_lay.addWidget(self.bin, 1)
-        add_clips.clicked.connect(self._browse_clips)
-        rm_clips.clicked.connect(lambda: self._remove_selected_clips())
+        add_clips_btn.clicked.connect(self._browse_clips)
+        rm_clips_btn.clicked.connect(lambda: self._remove_selected_clips())
         fill.clicked.connect(self.fill_empty_slots)
-        self.bin.itemDoubleClicked.connect(lambda it: self.mark_beats_cb(it.data(Qt.UserRole)))
+        self.bin.itemDoubleClicked.connect(lambda it: self.mark_beats_cb(it.data(Qt.ItemDataRole.UserRole)))
         self.footage_box.toggled.connect(self._toggle_footage)
         self.shape_filter.currentIndexChanged.connect(lambda _i: self._show_bin())
         self._bin_entries: list[BinEntry] = []
@@ -1013,15 +1028,15 @@ class TimelineEditor(QWidget):
         refresh.clicked.connect(lambda: self.reload(force=True))
         self.grid_box.currentIndexChanged.connect(self._grid_changed)
         for key, fn in (("Space", self.toggle_play), ("T", self.tap), ("S", lambda: self.add_section(self.canvas.playhead)),
-                        (QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
-                        (QKeySequence.Delete, lambda: self.remove_shot())):
+                        (QKeySequence.StandardKey.Undo, self.undo), (QKeySequence.StandardKey.Redo, self.redo),
+                        (QKeySequence.StandardKey.Delete, lambda: self.remove_shot())):
             sc = QShortcut(QKeySequence(key), self)
-            sc.setContext(Qt.WidgetWithChildrenShortcut)
+            sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             sc.activated.connect(fn)
         self.canvas.wheeled.connect(self._wheel)
 
-        self.player = None
-        if QMediaPlayer is not None:
+        self.player: QMediaPlayer | None = None
+        if HAS_PLAYBACK:
             try:
                 self.player = QMediaPlayer(self)
                 self._audio_out = QAudioOutput(self)
@@ -1060,7 +1075,7 @@ class TimelineEditor(QWidget):
             return  # nothing changed since the timeline was last built (e.g. switching tabs back and forth)
         if force or self.analysis is None or self.analysis.key != key:
             from PySide6.QtWidgets import QApplication
-            QApplication.setOverrideCursor(Qt.WaitCursor)
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
             try:
                 self.analysis = analyse_song(p, self.registry)
                 duration = self.analysis.duration
@@ -1118,7 +1133,7 @@ class TimelineEditor(QWidget):
         elif self.canvas.selected_section is not None and self.canvas.selected_section < len(self.tl.sections):
             self.inspector.show_section(self.base(), self.tl, self.canvas.selected_section)
 
-    def apply(self, fn: Callable[[Project, Timeline], None]) -> bool:
+    def apply(self, fn: Callable[[Project, Timeline], object]) -> bool:
         """Run one edit against the live project, with undo, then refresh. Returns success."""
         if self.tl is None:
             return False
@@ -1134,6 +1149,12 @@ class TimelineEditor(QWidget):
         self.refresh()
         return True
 
+    @property
+    def _built(self) -> Timeline:
+        """The resolved timeline. Editing actions only run once there is one (the canvas is empty before)."""
+        assert self.tl is not None
+        return self.tl
+
     # ------------------------------------------------------------ actions
     def select_shot(self, k: int, slot: int | None = None) -> None:
         if slot is not None:
@@ -1142,41 +1163,41 @@ class TimelineEditor(QWidget):
         self.canvas.update()
         self._show_bin()
         edit.ensure_sections(self.base())
-        self.inspector.show_shot(self.base(), self.tl, k)
+        self.inspector.show_shot(self.base(), self._built, k)
 
     def select_section(self, i: int) -> None:
         self.canvas.selected_section, self.canvas.selected_shot, self.canvas.selected_slot = i, None, None
         self.canvas.update()
         self._show_bin()
         edit.ensure_sections(self.base())
-        self.inspector.show_section(self.base(), self.tl, i)
+        self.inspector.show_section(self.base(), self._built, i)
 
     def add_section(self, at: float) -> None:
         if self.apply(lambda p, tl: edit.add_section(p, tl, at)):
-            self.select_section(edit.section_at(self.tl, at))
+            self.select_section(edit.section_at(self._built, at))
 
     def remove_section(self, i: int) -> None:
-        idx = self.tl.sections[i].spec_index
+        idx = self._built.sections[i].spec_index
         if self.apply(lambda p, tl: edit.remove_section(p, idx)):
             self.inspector.clear()
             self.canvas.selected_section = None
 
     def rename_section(self, i: int) -> None:
-        spec_i = self.tl.sections[i].spec_index
-        name, ok = QInputDialog.getText(self, "Rename section", "Name", text=self.tl.sections[i].name)
+        spec_i = self._built.sections[i].spec_index
+        name, ok = QInputDialog.getText(self, "Rename section", "Name", text=self._built.sections[i].name)
         if ok and name.strip():
             self.apply(lambda p, tl: setattr(p.sections[spec_i], "name", name.strip()))
 
     def _drag_boundary(self, i: int, t: float, finished: bool) -> None:
-        spec_i = self.tl.sections[i].spec_index
+        spec_i = self._built.sections[i].spec_index
         project = self.base()
         if not self._dragging:
             self.history.record(project)
             self._dragging = True
         from PySide6.QtWidgets import QApplication
-        if not QApplication.keyboardModifiers() & Qt.AltModifier:
+        if not QApplication.keyboardModifiers() & Qt.KeyboardModifier.AltModifier:
             t = self.snap(t)
-        edit.move_section_start(project, spec_i, t, self.tl.duration)
+        edit.move_section_start(project, spec_i, t, self._built.duration)
         self.refresh()
         if finished:
             self._dragging = False
@@ -1190,7 +1211,7 @@ class TimelineEditor(QWidget):
         if self.tl is None:
             return t
         sub = self.base().beats.subdivision
-        ticks = np.concatenate([sec.grid.ticks(sub) for sec in self.tl.sections] or [np.array([])])
+        ticks = np.concatenate([sec.grid.ticks(sub) for sec in self._built.sections] or [np.array([])])
         if not len(ticks):
             return t
         near = float(ticks[np.argmin(np.abs(ticks - t))])
@@ -1201,25 +1222,25 @@ class TimelineEditor(QWidget):
 
     def _context(self, lane: str, t: float, pos) -> None:
         if lane == "rename":
-            self.rename_section(edit.section_at(self.tl, t))
+            self.rename_section(edit.section_at(self._built, t))
             return
         self.context_menu(lane, t).exec(pos)
 
     def context_menu(self, lane: str, t: float) -> QMenu:
         """The right-click menu for a lane at time t (the shots lane also uses canvas.context_slot)."""
-        i = edit.section_at(self.tl, t)
+        i = edit.section_at(self._built, t)
         menu = QMenu(self)
         if lane in ("sections", "ruler", "wave", "beats"):
             menu.addAction(f"Add section at {_fmt_time(t)}", lambda: self.add_section(t))
-            menu.addAction(f"Rename '{self.tl.sections[i].name}'…", lambda: self.rename_section(i))
-            act = menu.addAction(f"Delete '{self.tl.sections[i].name}'", lambda: self.remove_section(i))
-            act.setEnabled(len(self.tl.sections) > 1)
+            menu.addAction(f"Rename '{self._built.sections[i].name}'…", lambda: self.rename_section(i))
+            act = menu.addAction(f"Delete '{self._built.sections[i].name}'", lambda: self.remove_section(i))
+            act.setEnabled(len(self._built.sections) > 1)
         elif lane == "shots":
-            k = edit.shot_at(self.tl, t)
-            shot = self.tl.shots[k]
+            k = edit.shot_at(self._built, t)
+            shot = self._built.shots[k]
             at = None
             try:
-                at, kind = edit.split_point(self.base(), self.tl, k, t)
+                at, kind = edit.split_point(self.base(), self._built, k, t)
                 split = menu.addAction(f"Split shot at {'downbeat' if kind == 'downbeat' else 'beat'} "
                                        f"{_fmt_time(at)}", lambda: self.split_shot(k, t))
             except ValueError:
@@ -1227,14 +1248,14 @@ class TimelineEditor(QWidget):
                 split.setEnabled(False)
             sub = self.base().beats.subdivision
             try:  # also offer the nearest point of the grid when it isn't the same place
-                g_at, g_kind = edit.split_point(self.base(), self.tl, k, t, snap=sub)
+                g_at, g_kind = edit.split_point(self.base(), self._built, k, t, snap=sub)
                 if at is None or abs(g_at - at) > 1e-3:
                     menu.addAction(f"Split shot at nearest {g_kind} {_fmt_time(g_at)}",
                                    lambda: self.split_shot(k, t, snap=sub))
             except ValueError:
                 pass
-            in_section = sum(1 for x in self.tl.shots if x.section == shot.section)
-            first = k == 0 or self.tl.shots[k - 1].section != shot.section
+            in_section = sum(1 for x in self._built.shots if x.section == shot.section)
+            first = k == 0 or self._built.shots[k - 1].section != shot.section
             rm = menu.addAction("Remove shot (the next one takes its time)" if first else
                                 "Remove shot (the previous one takes its time)", lambda: self.remove_shot(k))
             if in_section < 2:
@@ -1243,10 +1264,11 @@ class TimelineEditor(QWidget):
             self._add_clear_actions(menu, k)
             menu.addSeparator()
             menu.addAction("Pin this shot", lambda: self.apply(lambda p, tl: edit.pin_shot(p, tl, k)))
-            if shot.spec_index is not None:
-                si = self.tl.sections[shot.section].spec_index
+            spec_i = shot.spec_index
+            if spec_i is not None:
+                si = self._built.sections[shot.section].spec_index
                 menu.addAction("Unpin from here", lambda: self.apply(
-                    lambda p, tl: edit.unpin_shots_from(p, si, shot.spec_index)))
+                    lambda p, tl: edit.unpin_shots_from(p, si, spec_i)))
         return menu
 
     def split_shot(self, k: int, at: float, snap: int | None = None) -> None:
@@ -1255,7 +1277,7 @@ class TimelineEditor(QWidget):
         result: list = []
         if self.apply(lambda p, tl: result.append(edit.split_shot(p, tl, k, at, snap))):
             t, kind = result[0]
-            self.select_shot(edit.shot_at(self.tl, t))
+            self.select_shot(edit.shot_at(self._built, t))
             note = (f" (on the {kind} grid)" if snap else
                     "" if kind == "downbeat" else " (no downbeat inside the shot, so on the nearest beat)")
             self.status.setText(f"Split at {_fmt_time(t)}{note}")
@@ -1276,10 +1298,10 @@ class TimelineEditor(QWidget):
 
     def _add_clear_actions(self, menu: QMenu, k: int) -> None:
         """'Remove clip' for the slot under the cursor, every other slot holding one, and all at once."""
-        shot = self.tl.shots[k]
+        shot = self._built.shots[k]
         spec = None
         if shot.spec_index is not None:
-            spec = self.base().sections[self.tl.sections[shot.section].spec_index].shots[shot.spec_index]
+            spec = self.base().sections[self._built.sections[shot.section].spec_index].shots[shot.spec_index]
         # Only clips the user put there (or a slot set to continue one) can be removed; generated footage
         # is the sequencer's pick and comes back on its own.
         assigned = [j for j in range(len(shot.slots))
@@ -1295,7 +1317,7 @@ class TimelineEditor(QWidget):
             sl = shot.slots[j]
             what = sl.clip.name if sl.clip is not None else (sl.label or "clip")
             where = f" from '{sl.name}'" if len(shot.slots) > 1 else ""
-            menu.addAction(f"Remove {what}{where}", lambda j=j: self.clear_slot(k, j))
+            menu.addAction(f"Remove {what}{where}", partial(self.clear_slot, k, j))
         if len(assigned) > 1:
             menu.addAction("Remove all clips from this shot", lambda: self.clear_slot(k, None))
 
@@ -1308,10 +1330,10 @@ class TimelineEditor(QWidget):
             self.refresh()
 
     def _wheel(self, e) -> None:
-        if e.modifiers() & Qt.ControlModifier:
-            t = self.canvas.t(e.position().x())
+        if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            t = self.canvas.t_at(e.position().x())
             self.canvas.set_zoom(self.canvas.pps * (1.25 if e.angleDelta().y() > 0 else 0.8))
-            self.scroll_area.horizontalScrollBar().setValue(int(self.canvas.x(t) - e.position().x()
+            self.scroll_area.horizontalScrollBar().setValue(int(self.canvas.x_at(t) - e.position().x()
                                                            + self.scroll_area.horizontalScrollBar().value()))
         else:
             bar = self.scroll_area.horizontalScrollBar()
@@ -1319,7 +1341,7 @@ class TimelineEditor(QWidget):
 
     # ------------------------------------------------------------ clips
     def _populate_bin(self, project: Project) -> None:
-        self._bin_entries = bin_entries(project, self.tl, ProbeCatalog())
+        self._bin_entries = bin_entries(project, self._built, ProbeCatalog())
         for e in self._bin_entries:
             if e.readable:
                 self.loader.request(e.path)
@@ -1331,7 +1353,7 @@ class TimelineEditor(QWidget):
         if self.tl is None or k is None or k >= len(self.tl.shots):
             return None
         j = self.canvas.selected_slot
-        return edit.footage_needed(self.tl, k, j if j is not None and j < len(self.tl.shots[k].slots) else None)
+        return edit.footage_needed(self._built, k, j if j is not None and j < len(self._built.shots[k].slots) else None)
 
     def _show_bin(self) -> None:
         self.bin.populate(self._bin_entries, self.thumbs, self._bin_need(), self.shape_filter.currentData())
@@ -1340,7 +1362,7 @@ class TimelineEditor(QWidget):
         self.thumbs[path] = QPixmap(image)
         for i in range(self.bin.count()):
             item = self.bin.item(i)
-            if item.data(Qt.UserRole) == path:
+            if item.data(Qt.ItemDataRole.UserRole) == path:
                 item.setIcon(QIcon(self.thumbs[path]))
         self.canvas.update()
 
@@ -1352,7 +1374,7 @@ class TimelineEditor(QWidget):
             self.refresh()
 
     def _remove_selected_clips(self) -> None:
-        paths = [it.data(Qt.UserRole) for it in self.bin.selectedItems()]
+        paths = [it.data(Qt.ItemDataRole.UserRole) for it in self.bin.selectedItems()]
         if paths:
             self.remove_clips_cb(paths)
             self.refresh()
@@ -1406,11 +1428,12 @@ class TimelineEditor(QWidget):
 
     def _playback_source(self) -> tuple[str, float]:
         """The file to play and its offset: the song, or a mix with clip sound when any slot asks for it."""
+        assert self.analysis is not None  # nothing plays before the song is analysed
         song = self.analysis.key[0]
         p = self.current()
         try:
             # Generated slots only get footage (and its sound) when resolved with it.
-            return self._preview.source(song, p, lambda: self.tl if p.animatic.use_clips else self._footage_timeline(p),
+            return self._preview.source(song, p, lambda: self._built if p.animatic.use_clips else self._footage_timeline(p),
                                         busy=_wait_cursor)
         except Exception as exc:
             log.warning("Could not mix clip sound for playback: %s", exc)
@@ -1420,7 +1443,7 @@ class TimelineEditor(QWidget):
     def toggle_play(self) -> None:
         if self.player is None or self.tl is None:
             return
-        if self.player.playbackState() == QMediaPlayer.PlayingState:
+        if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self.player.pause()
             self._timer.stop()
             self.play_btn.setText("▶ Play")
@@ -1437,18 +1460,20 @@ class TimelineEditor(QWidget):
         self.play_btn.setText("❚❚ Pause")
 
     def _media_status(self, status) -> None:
-        if self._pending_seek is not None and status in (QMediaPlayer.LoadedMedia, QMediaPlayer.BufferedMedia):
+        if self._pending_seek is not None and status in (QMediaPlayer.MediaStatus.LoadedMedia, QMediaPlayer.MediaStatus.BufferedMedia):
+            assert self.player is not None
             self.player.setPosition(self._pending_seek)
             self._pending_seek = None
 
     def _tick(self) -> None:
+        assert self.player is not None  # the timer only runs while playing
         t = self.player.position() / 1000 - self._audio_start()
         if self.tl and t >= self.tl.duration:
             self.toggle_play()
             return
         self.canvas.playhead = max(0.0, t)
         self.canvas.update()
-        x = self.canvas.x(self.canvas.playhead)
+        x = self.canvas.x_at(self.canvas.playhead)
         bar = self.scroll_area.horizontalScrollBar()
         view = self.scroll_area.viewport().width()
         if not bar.value() + 40 < x < bar.value() + view - 40:
@@ -1461,14 +1486,15 @@ class TimelineEditor(QWidget):
         if self._taps and (t - self._taps[-1] > 2.0 or t < self._taps[-1]):
             self._taps = []
         if not self._taps:
-            self._tap_section = edit.section_at(self.tl, t)
+            self._tap_section = edit.section_at(self._built, t)
         self._taps.append(t)
         result = edit.tap_tempo(self._taps)
         if result is None:
             self.status.setText(f"Tap {len(self._taps)}… keep tapping on the beat")
             return
         bpm, beat = result
-        spec_i = self.tl.sections[self._tap_section].spec_index
+        assert self._tap_section is not None  # set by the first tap
+        spec_i = self._built.sections[self._tap_section].spec_index
         project = self.base()
         if len(self._taps) == 4:
             self.history.record(project)
