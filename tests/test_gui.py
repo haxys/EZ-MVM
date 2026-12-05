@@ -488,3 +488,27 @@ def test_section_variety_override(window):
     assert window._loaded.sections[0].variety.lengths is True
     box.setCheckState(Qt.PartiallyChecked)
     assert window._loaded.sections[0].variety is None
+
+
+def test_logo_opener_and_watermark_settings_round_trip(window, tmp_path):
+    ex = window.extras
+    ex.intro_box.setChecked(True)
+    ex.intro_pick.setText("intro.mp4")
+    assert not ex.intro_fade.isEnabled()  # a clip plays as it is
+    ex.intro_pick.setText("logo.svg")
+    assert ex.intro_fade.isEnabled() and "Logo opener" in ex.intro_hint.text()
+    ex.intro_dur.setValue(4)
+    ex.intro_scale.setValue(30)
+    ex.intro_bg.setText("#101010")
+    ex.wm_box.setChecked(True)
+    ex.wm_pick.setText("logo.png")
+    window._select(ex.wm_pos, "top-left")
+
+    p = window.project_from_widgets()
+    assert (p.intro.path, p.intro.duration, p.intro.fade, p.intro.scale, p.intro.background) == \
+        ("logo.svg", 4.0, None, 0.3, "#101010")  # an unchanged fade stays at its default
+    assert p.overlays[0].options["position"] == "top-left"
+    save_project(p, tmp_path / "logo.toml")
+    window.open_project(str(tmp_path / "logo.toml"))
+    assert ex.intro_scale.value() == 30 and ex.intro_dur.value() == 4 and ex.intro_bg.text() == "#101010"
+    assert ex.wm_pos.currentData() == "top-left" and ex.wm_pos.currentText() == "Top left corner"
