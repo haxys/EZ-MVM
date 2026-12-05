@@ -145,3 +145,26 @@ def test_new_project_resets_and_asks_about_unsaved_changes(window, dialog, tmp_p
     # Cmd-N / Ctrl-N is bound to it.
     keys = [a.shortcut() for a in window.actions()]
     assert QKeySequence(QKeySequence.StandardKey.New) in keys
+
+
+def test_open_and_close_ask_about_unsaved_changes(window, dialog, tmp_path):
+    buttons = QtWidgets.QMessageBox.StandardButton
+    path = tmp_path / "other.toml"
+    p = Project()
+    p.beats.every = 7
+    save_project(p, path)
+
+    window.edit.every.setValue(9)
+    window.open_project(str(path), ask=lambda: buttons.Cancel)
+    assert window.edit.every.value() == 9 and window.project_path is None
+    window.open_project(str(path), ask=lambda: buttons.Discard)
+    assert window.edit.every.value() == 7 and window.project_path == path
+
+    # Closing: Cancel keeps the window open; a clean project closes without asking.
+    window.show()
+    window.edit.every.setValue(3)
+    asked = []
+    window._ask_unsaved = lambda: asked.append(1) or buttons.Cancel
+    assert not window.close() and window.isVisible() and asked == [1]
+    window.save_project()
+    assert window.close() and asked == [1]

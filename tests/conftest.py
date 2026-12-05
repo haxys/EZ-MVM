@@ -37,6 +37,20 @@ def media(tmp_path_factory):
     return d
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _no_unsaved_changes_prompt():
+    """GUI tests: closing or replacing an edited project answers Discard instead of blocking on a dialog
+    (for the whole session, as some windows are closed when their module finishes)."""
+    import sys
+
+    if "PySide6" in sys.modules:
+        from PySide6.QtWidgets import QMessageBox
+
+        from ezmvm.gui.app import MainWindow
+        MainWindow._ask_unsaved = lambda self: QMessageBox.StandardButton.Discard  # type: ignore[method-assign]
+    yield
+
+
 def pytest_addoption(parser):
     parser.addoption("--update-goldens", action="store_true", default=False,
                      help="Rewrite tests/goldens/*/ expected files from the current behaviour.")

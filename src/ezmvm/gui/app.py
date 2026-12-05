@@ -292,17 +292,26 @@ class MainWindow(QMainWindow):
         """True if there are no unsaved changes, or the user saved or discarded them (False: cancelled)."""
         if not self.document.is_modified(self._widgets_project()):
             return True
-        buttons = QMessageBox.StandardButton
-        if ask is None:
-            def ask():
-                return QMessageBox.question(self, "Unsaved changes", "Save the changes to this project first?",
-                                            buttons.Save | buttons.Discard | buttons.Cancel, buttons.Save)
-        answer = ask()
-        if answer == buttons.Save:
+        answer = (ask or self._ask_unsaved)()
+        if answer == QMessageBox.StandardButton.Save:
             return self.save_project()
-        return answer == buttons.Discard
+        return answer == QMessageBox.StandardButton.Discard
 
-    def open_project(self, path: str | None = None) -> None:
+    def _ask_unsaved(self) -> QMessageBox.StandardButton:
+        buttons = QMessageBox.StandardButton
+        return QMessageBox.question(self, "Unsaved changes", "Save the changes to this project first?",
+                                    buttons.Save | buttons.Discard | buttons.Cancel, buttons.Save)
+
+    def closeEvent(self, event) -> None:
+        if self._changes_handled():
+            event.accept()
+        else:
+            event.ignore()
+
+    def open_project(self, path: str | None = None, ask=None) -> None:
+        """Open a project file (asking which, unless `path` is given), after offering to save unsaved changes."""
+        if not self._changes_handled(ask):
+            return
         if not path:
             path, _ = QFileDialog.getOpenFileName(self, "Open project", str(self.base_dir), PROJECT_FILTER)
         if not path:
