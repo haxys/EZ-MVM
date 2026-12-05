@@ -20,7 +20,7 @@ jobs:
         run: uv run ruff check src tests
       - name: Architecture rules
         run: uv run lint-imports
-      - name: Types (everything but the GUI)
+      - name: Types
         run: uv run mypy
       - name: Tests
         env:

@@ -84,7 +84,7 @@ def test_drop_clips_on_slots(window, media):
     # The canvas maps a point in the right third of the shot to slot 2.
     from ezmvm.gui.timeline_editor import LANE_Y
     shot = ed.tl.shots[0]
-    x = ed.canvas.x(shot.start + 0.9 * (shot.end - shot.start))
+    x = ed.canvas.x_at(shot.start + 0.9 * (shot.end - shot.start))
     assert ed.canvas.slot_at(x, LANE_Y["shots"] + 20) == (0, 2)
 
 

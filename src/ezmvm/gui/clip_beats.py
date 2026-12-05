@@ -34,8 +34,9 @@ log = logging.getLogger(__name__)
 try:
     from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
     from PySide6.QtMultimediaWidgets import QVideoWidget
+    HAS_PLAYBACK = True
 except Exception:  # pragma: no cover - Qt built without multimedia
-    QMediaPlayer = None
+    HAS_PLAYBACK = False
 
 SPEEDS = {"1× speed": 1.0, "½× speed": 0.5, "¼× speed": 0.25}
 
@@ -53,7 +54,7 @@ class BeatStrip(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.setMinimumHeight(70)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setMouseTracking(True)
         self.duration = 1.0
         self.beats: list[float] = []
@@ -62,41 +63,41 @@ class BeatStrip(QWidget):
         self.trim: tuple[float, float | None] = (0.0, None)
         self.curve: MotionCurve | None = None
         self._drag: int | None = None
-        self.setContextMenuPolicy(Qt.DefaultContextMenu)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.DefaultContextMenu)
 
-    def x(self, t: float) -> float:
+    def x_at(self, t: float) -> float:
         return 8 + (self.width() - 16) * t / max(self.duration, 1e-6)
 
-    def t(self, x: float) -> float:
+    def t_at(self, x: float) -> float:
         return max(0.0, min(self.duration, (x - 8) / max(1, self.width() - 16) * self.duration))
 
     def marker_at(self, x: float) -> int | None:
         best = None
         for i, b in enumerate(self.beats):
-            d = abs(self.x(b) - x)
-            if d <= 6 and (best is None or d < abs(self.x(self.beats[best]) - x)):
+            d = abs(self.x_at(b) - x)
+            if d <= 6 and (best is None or d < abs(self.x_at(self.beats[best]) - x)):
                 best = i
         return best
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         h = self.height()
         p.fillRect(self.rect(), QColor("#1e1f24"))
-        bar = QRectF(self.x(0), 18, self.x(self.duration) - self.x(0), h - 30)
+        bar = QRectF(self.x_at(0), 18, self.x_at(self.duration) - self.x_at(0), h - 30)
         p.fillRect(bar, QColor("#2d2f36"))
         lo, hi = self.trim
         hi = self.duration if hi is None else hi
         shade = QColor(0, 0, 0, 120)
         if lo > 0:
-            p.fillRect(QRectF(bar.left(), bar.top(), self.x(lo) - bar.left(), bar.height()), shade)
+            p.fillRect(QRectF(bar.left(), bar.top(), self.x_at(lo) - bar.left(), bar.height()), shade)
         if hi < self.duration:
-            p.fillRect(QRectF(self.x(hi), bar.top(), bar.right() - self.x(hi), bar.height()), shade)
+            p.fillRect(QRectF(self.x_at(hi), bar.top(), bar.right() - self.x_at(hi), bar.height()), shade)
         if self.curve is not None and len(self.curve.times):
             top = max(1e-6, float(self.curve.strength.max()))
             path = QPainterPath()
             for k, (t, s) in enumerate(zip(self.curve.times, self.curve.strength)):
-                pt = QPointF(self.x(float(t)), bar.bottom() - (bar.height() - 4) * float(s) / top)
+                pt = QPointF(self.x_at(float(t)), bar.bottom() - (bar.height() - 4) * float(s) / top)
                 path.moveTo(pt) if k == 0 else path.lineTo(pt)
             p.setPen(QPen(QColor(120, 170, 255, 150), 1))
             p.drawPath(path)
@@ -104,42 +105,42 @@ class BeatStrip(QWidget):
         step = 1 if self.duration <= 30 else 5
         p.setPen(QColor("#888"))
         for s in range(0, int(self.duration) + 1, step):
-            p.drawLine(QPointF(self.x(s), 12), QPointF(self.x(s), 17))
-            p.drawText(QPointF(self.x(s) + 2, 11), f"{s}s")
+            p.drawLine(QPointF(self.x_at(s), 12), QPointF(self.x_at(s), 17))
+            p.drawText(QPointF(self.x_at(s) + 2, 11), f"{s}s")
         for i, b in enumerate(self.beats):
             col = QColor("#ffcc33") if i == self.selected else QColor("#ff8a1f")
             p.setPen(QPen(col, 3 if i == self.selected else 2))
-            p.drawLine(QPointF(self.x(b), bar.top()), QPointF(self.x(b), bar.bottom()))
+            p.drawLine(QPointF(self.x_at(b), bar.top()), QPointF(self.x_at(b), bar.bottom()))
             p.setBrush(col)
             tri = QPainterPath()
-            tri.moveTo(self.x(b) - 5, bar.bottom() + 8)
-            tri.lineTo(self.x(b) + 5, bar.bottom() + 8)
-            tri.lineTo(self.x(b), bar.bottom() + 1)
+            tri.moveTo(self.x_at(b) - 5, bar.bottom() + 8)
+            tri.lineTo(self.x_at(b) + 5, bar.bottom() + 8)
+            tri.lineTo(self.x_at(b), bar.bottom() + 1)
             tri.closeSubpath()
             p.drawPath(tri)
         p.setPen(QPen(QColor("white"), 1.5))
-        p.drawLine(QPointF(self.x(self.playhead), 12), QPointF(self.x(self.playhead), h - 2))
+        p.drawLine(QPointF(self.x_at(self.playhead), 12), QPointF(self.x_at(self.playhead), h - 2))
 
     def mousePressEvent(self, e) -> None:
-        if e.button() != Qt.LeftButton:
+        if e.button() != Qt.MouseButton.LeftButton:
             return
         i = self.marker_at(e.position().x())
         self.selected = i
         self._drag = i
         self.selected_changed.emit()
         if i is None:
-            self.seek.emit(self.t(e.position().x()))
+            self.seek.emit(self.t_at(e.position().x()))
         else:
             self.seek.emit(self.beats[i])
         self.update()
 
     def mouseMoveEvent(self, e) -> None:
-        if self._drag is not None and e.buttons() & Qt.LeftButton:
-            self.beats[self._drag] = round(self.t(e.position().x()), 3)
+        if self._drag is not None and e.buttons() & Qt.MouseButton.LeftButton:
+            self.beats[self._drag] = round(self.t_at(e.position().x()), 3)
             self.seek.emit(self.beats[self._drag])  # show the frame under the marker
             self.update()
         else:
-            self.setCursor(Qt.SizeHorCursor if self.marker_at(e.position().x()) is not None else Qt.ArrowCursor)
+            self.setCursor(Qt.CursorShape.SizeHorCursor if self.marker_at(e.position().x()) is not None else Qt.CursorShape.ArrowCursor)
 
     def mouseReleaseEvent(self, _e) -> None:
         if self._drag is not None:
@@ -152,7 +153,7 @@ class BeatStrip(QWidget):
 
     def mouseDoubleClickEvent(self, e) -> None:
         if self.marker_at(e.position().x()) is None:
-            t = round(self.t(e.position().x()), 3)
+            t = round(self.t_at(e.position().x()), 3)
             self.beats = sorted(self.beats + [t])
             self.selected = self.beats.index(t)
             self.edited.emit()
@@ -232,7 +233,7 @@ class ClipBeatsDialog(QDialog):
         self._want_suggest: str | None = None
         self.analyser = _Analyser()
         self.analyser.ready.connect(self._analysed)
-        self.analyser.failed.connect(lambda _p, msg: self.status.setText(f"Motion analysis failed: {msg}"))
+        self.analyser.failed.connect(lambda _p, msg: self._say(f"Motion analysis failed: {msg}"))
         self.on_split = on_split
         self.cutter = _Cutter()
         self.cutter.done.connect(self._cut_done)
@@ -240,10 +241,10 @@ class ClipBeatsDialog(QDialog):
         self.splitting = False
 
         self.title = QLabel()
-        self.title.setTextFormat(Qt.RichText)
-        self.player = None
+        self.title.setTextFormat(Qt.TextFormat.RichText)
+        self.player: QMediaPlayer | None = None
         self.video: QWidget
-        if QMediaPlayer is not None:
+        if HAS_PLAYBACK:
             try:
                 self.player = QMediaPlayer(self)
                 self._audio = QAudioOutput(self)
@@ -254,10 +255,10 @@ class ClipBeatsDialog(QDialog):
                 log.warning("Video playback unavailable: %s", exc)
                 self.player = None
         if self.player is None:
-            self.video = QLabel("Video playback is not available on this system.", alignment=Qt.AlignCenter)
+            self.video = QLabel("Video playback is not available on this system.", alignment=Qt.AlignmentFlag.AlignCenter)
         self.video.setMinimumSize(480, 270)
         self.video.setStyleSheet("background: black; color: gray")
-        self.video.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.video.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
         self.strip = BeatStrip()
         self.strip.seek.connect(self.seek)
@@ -303,7 +304,7 @@ class ClipBeatsDialog(QDialog):
                            + (" · C split the clip here (the frame shown starts the second part)" if on_split else ""))
         help_text.setWordWrap(True)
         help_text.setStyleSheet("color: gray")
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
 
@@ -335,11 +336,14 @@ class ClipBeatsDialog(QDialog):
             sc = QShortcut(QKeySequence(key), self)
             sc.activated.connect(fn)
         for btn in self.findChildren(QPushButton) + self.findChildren(QToolButton):
-            btn.setFocusPolicy(Qt.NoFocus)  # keep Space for play/pause
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # keep Space for play/pause
         self._timer = QTimer(self, interval=30, timeout=self._tick)
         self.show_clip(index)
 
     # ------------------------------------------------------------------ clips
+    def _say(self, text: str) -> None:
+        self.status.setText(text)
+
     def clips(self) -> list[Clip]:
         self._store()
         return self._clips
@@ -410,7 +414,7 @@ class ClipBeatsDialog(QDialog):
     def toggle_play(self) -> None:
         if self.player is None:
             return
-        if self.player.playbackState() == QMediaPlayer.PlayingState:
+        if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self.player.pause()
             self._timer.stop()
             self.play_btn.setText("▶ Play")
@@ -426,14 +430,15 @@ class ClipBeatsDialog(QDialog):
             self.player.setPlaybackRate(SPEEDS[text])
 
     def _tick(self) -> None:
+        assert self.player is not None  # the timer only runs while playing
         self.strip.playhead = self.player.position() / 1000
-        if self.player.playbackState() != QMediaPlayer.PlayingState:
+        if self.player.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
             self._timer.stop()
             self.play_btn.setText("▶ Play")
         self.strip.update()
 
     def step(self, frames: int) -> None:
-        if self.player is not None and self.player.playbackState() == QMediaPlayer.PlayingState:
+        if self.player is not None and self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self.toggle_play()
         t = max(0.0, min(self.strip.duration, self.strip.playhead + frames / self.fps))
         self.seek(t)
@@ -442,7 +447,7 @@ class ClipBeatsDialog(QDialog):
     def mark(self, t: float | None = None) -> float:
         """Add a beat at `t` (default: the playhead), snapped to motion if enabled. Returns the time used."""
         if t is None:
-            if self.player is not None and self.player.playbackState() == QMediaPlayer.PlayingState:
+            if self.player is not None and self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
                 self.strip.playhead = self.player.position() / 1000
             t = self.strip.playhead
         curve = self.curves.get(self.path)
@@ -524,7 +529,7 @@ class ClipBeatsDialog(QDialog):
         """Cut the current clip in two at the playhead (in the background unless `wait`). Returns if it started."""
         if self.on_split is None or self.splitting:
             return False
-        if self.player is not None and self.player.playbackState() == QMediaPlayer.PlayingState:
+        if self.player is not None and self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self.toggle_play()
         at = self.split_point()
         if at < 1 / self.fps or at > self.strip.duration - 1 / self.fps:

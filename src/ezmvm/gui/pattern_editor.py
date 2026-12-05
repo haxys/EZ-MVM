@@ -49,7 +49,7 @@ class PatternPreview(QWidget):
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.fillRect(self.rect(), self.palette().window())
         pat = self.pattern
         if not pat or not pat.steps:
@@ -79,9 +79,9 @@ class PatternPreview(QWidget):
                 p.fillRect(r, colors[role])
                 p.setPen(QPen(QColor("#222"), 1))
                 p.drawRect(r)
-                p.drawText(r, Qt.AlignCenter, "new" if role.startswith("_") else role)
+                p.drawText(r, Qt.AlignmentFlag.AlignCenter, "new" if role.startswith("_") else role)
             p.setPen(self.palette().windowText().color())
-            p.drawText(QRectF(x, h + 2, w, 16), Qt.AlignCenter, f"{st.bars:g} bar{'s' if st.bars != 1 else ''}")
+            p.drawText(QRectF(x, h + 2, w, 16), Qt.AlignmentFlag.AlignCenter, f"{st.bars:g} bar{'s' if st.bars != 1 else ''}")
             x += w + 4
 
 
@@ -127,8 +127,8 @@ class PatternsDialog(QDialog):
         self.where.addItem("This project only", "project")
         self.steps = QTableWidget(0, 4, objectName="pattern_steps")
         self.steps.setHorizontalHeaderLabels(["Layout", "Bars", "Clip roles (per slot)", "Transition after"])
-        self.steps.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
-        self.steps.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.steps.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.steps.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.steps.setToolTip("Roles name a clip per slot, in the layout's slot order (e.g. left, center, "
                               "right). A role that was on screen in the step before carries over; a new "
                               "letter is a new clip; '-' or nothing is a new clip too.")
@@ -167,7 +167,7 @@ class PatternsDialog(QDialog):
         split.addWidget(left)
         split.addWidget(right)
         split.setSizes([320, 680])
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         lay = QVBoxLayout(self)
@@ -193,6 +193,11 @@ class PatternsDialog(QDialog):
                     out.append((source, k, p))
         return out
 
+    @property
+    def _source(self) -> str | None:
+        """Where the pattern being edited lives: "project", "library" or "built-in" (None: none selected)."""
+        return self._current[0] if self._current else None
+
     def _pattern(self) -> Pattern | None:
         if self._current is None:
             return None
@@ -201,14 +206,17 @@ class PatternsDialog(QDialog):
 
     def _refresh_list(self, select: str | None = None) -> None:
         self._loading = True
-        cur = select or (self._pattern().name if self._pattern() else None)
+        cur = select
+        if not cur:  # only look up the current pattern when needed: its index may be stale by now
+            shown = self._pattern()
+            cur = shown.name if shown else None
         self.list.clear()
         row = 0
         for n, (source, _k, p) in enumerate(self._entries()):
             item = QListWidgetItem(f"{p.name}   [{source}]")
-            item.setData(Qt.UserRole, p.name)
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Checked if self.pool is None or p.name in self.pool else Qt.Unchecked)
+            item.setData(Qt.ItemDataRole.UserRole, p.name)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked if self.pool is None or p.name in self.pool else Qt.CheckState.Unchecked)
             self.list.addItem(item)
             if p.name == cur:
                 row = n
@@ -280,7 +288,7 @@ class PatternsDialog(QDialog):
     # ------------------------------------------------------------------ edits
     def _edit(self, fn) -> None:
         p = self._pattern()
-        if self._loading or p is None or self._current[0] == "built-in":
+        if self._loading or p is None or self._source == "built-in":
             return
         fn(p)
         self._show_state(p)
@@ -291,7 +299,7 @@ class PatternsDialog(QDialog):
     def _rename(self) -> None:
         p = self._pattern()
         new = self.name.text().strip()
-        if self._loading or p is None or self._current[0] == "built-in" or not new or new == p.name:
+        if self._loading or p is None or self._source == "built-in" or not new or new == p.name:
             return
         if new in {q.name for _s, _k, q in self._entries()}:
             self.problems.setText(f"There's already a pattern called '{new}'.")
@@ -321,15 +329,16 @@ class PatternsDialog(QDialog):
             return
         p = copy.deepcopy(src)
         p.name = self._unique(f"{src.name} copy")
-        target = self.project_patterns if self._current[0] == "project" else self.library
+        target = self.project_patterns if self._source == "project" else self.library
         target.append(p)
         self._add_to_pool(p.name)
         self._refresh_list(p.name)
 
     def _delete(self) -> None:
         p = self._pattern()
-        if p is None or self._current[0] == "built-in":
+        if p is None or self._source == "built-in":
             return
+        assert self._current is not None  # a pattern is selected
         source, k = self._current
         (self.project_patterns if source == "project" else self.library).pop(k)
         if self.pool is not None and p.name in self.pool and p.name not in {q.name for _s, _k, q in self._entries()}:
@@ -340,8 +349,9 @@ class PatternsDialog(QDialog):
     def _move_to(self, _index: int) -> None:
         p = self._pattern()
         where = self.where.currentData()
-        if p is None or self._loading or where == self._current[0] or self._current[0] == "built-in":
+        if p is None or self._loading or where == self._source or self._source == "built-in":
             return
+        assert self._current is not None  # a pattern is selected
         source, k = self._current
         (self.project_patterns if source == "project" else self.library).pop(k)
         (self.project_patterns if where == "project" else self.library).append(p)
@@ -349,7 +359,7 @@ class PatternsDialog(QDialog):
 
     def _add_step(self) -> None:
         p = self._pattern()
-        if p is None or self._current[0] == "built-in":
+        if p is None or self._source == "built-in":
             return
         last = p.steps[-1] if p.steps else PatternStep("single", 1.0)
         self._loading = True
@@ -381,8 +391,8 @@ class PatternsDialog(QDialog):
     def _pool_changed(self, _item) -> None:
         if self._loading:
             return
-        ticked = [self.list.item(i).data(Qt.UserRole) for i in range(self.list.count())
-                  if self.list.item(i).checkState() == Qt.Checked]
+        ticked = [self.list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.list.count())
+                  if self.list.item(i).checkState() == Qt.CheckState.Checked]
         self.pool = None if len(ticked) == self.list.count() else ticked
 
     # ------------------------------------------------------------------ results

@@ -74,11 +74,16 @@ ignore = ["E731"]
 # and the FFmpeg layer are not checked yet; widen `files` as they are brought up to the same standard.
 [tool.mypy]
 files = ["src/ezmvm"]
-exclude = ["src/ezmvm/gui/"]  # not yet: mostly PySide6 stub noise (see the GUI refactor plan)
 python_version = "3.10"
 ignore_missing_imports = true
 follow_imports = "silent"
 warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+# PySide6 accepts any Qt property as a constructor keyword (QPushButton("Go", toolTip=...)), but its stubs
+# only list the class's own properties, so these two checks report working code throughout the GUI.
+module = "ezmvm.gui.*"
+disable_error_code = ["call-arg", "call-overload"]
 
 # Architecture rules, checked in CI by `lint-imports`. More contracts arrive as the refactor carves out
 # the core packages (see the refactor plan).

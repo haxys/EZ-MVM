@@ -112,7 +112,7 @@ class EditTab(QWidget):
         self.detector = QComboBox()
         for name, desc in self.registry.describe("beat_detectors"):
             self.detector.addItem(name, name)
-            self.detector.setItemData(self.detector.count() - 1, desc, Qt.ToolTipRole)
+            self.detector.setItemData(self.detector.count() - 1, desc, Qt.ItemDataRole.ToolTipRole)
         self.every = QSpinBox(minimum=1, maximum=64)
         self.time_sig = QComboBox(editable=True)
         self.time_sig.addItems(TIME_SIGNATURES)
@@ -132,9 +132,9 @@ class EditTab(QWidget):
         self.trans_list = QListWidget()
         for name, desc in self.registry.describe("transitions"):
             item = QListWidgetItem(f"{name}  ·  {desc}")
-            item.setData(Qt.UserRole, name)
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Unchecked)
+            item.setData(Qt.ItemDataRole.UserRole, name)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Unchecked)
             self.trans_list.addItem(item)
         tf = QFormLayout()
         self.trans_mode = QComboBox()
@@ -220,7 +220,7 @@ class EditTab(QWidget):
         pool = set(p.transitions.pool)
         for i in range(self.trans_list.count()):
             item = self.trans_list.item(i)
-            item.setCheckState(Qt.Checked if item.data(Qt.UserRole) in pool else Qt.Unchecked)
+            item.setCheckState(Qt.CheckState.Checked if item.data(Qt.ItemDataRole.UserRole) in pool else Qt.CheckState.Unchecked)
         self.trans_mode.setCurrentText(p.transitions.mode)
         self.trans_dur.setValue(p.transitions.duration)
         select_data(self.sequencer, p.sequencer.name)
@@ -236,8 +236,8 @@ class EditTab(QWidget):
         p.beats.every = self.every.value()
         p.beats.time_signature = self.time_sig.currentText().strip() or "4/4"
         p.beats.min_shot = self.min_shot.value()
-        checked = [self.trans_list.item(i).data(Qt.UserRole) for i in range(self.trans_list.count())
-                   if self.trans_list.item(i).checkState() == Qt.Checked]
+        checked = [self.trans_list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.trans_list.count())
+                   if self.trans_list.item(i).checkState() == Qt.CheckState.Checked]
         # Keep the project's order (it matters in "cycle" mode); newly ticked ones go at the end.
         pool = [n for n in base.transitions.pool if n in checked]
         p.transitions.pool = pool + [n for n in checked if n not in pool] or ["cut"]
@@ -385,7 +385,7 @@ class OutputTab(QWidget):
         f = QFormLayout(self)
         self.out_pick = FilePicker("Save video as", "MP4 video (*.mp4)", save=True)
         self.resolution = QComboBox()
-        self.resolution.addItems(self.resolutions)
+        self.resolution.addItems(list(self.resolutions))
         self.resolution.currentTextChanged.connect(lambda _t: self.resolution_changed.emit())
         self.fps = QComboBox()
         self.fps.addItems(["24", "25", "30", "50", "60"])

@@ -56,20 +56,21 @@ class EffectsEditor(QWidget):
 
     def _control(self, p: Param) -> QWidget:
         if p.choices:
-            w = QComboBox()
+            combo = QComboBox()
             for c in p.choices:
-                w.addItem(str(c), c)
-            w.currentIndexChanged.connect(self._emit)
-        elif isinstance(p.default, bool):
-            w = QCheckBox()
-            w.toggled.connect(self._emit)
-        else:
-            decimals = 0 if isinstance(p.default, int) else 2
-            w = QDoubleSpinBox(decimals=decimals, singleStep=p.step)
-            w.setRange(p.lo if p.lo is not None else -1e6, p.hi if p.hi is not None else 1e6)
-            w.setKeyboardTracking(False)  # commit on Enter/leaving the field, not on every keystroke
-            w.valueChanged.connect(self._emit)
-        return w
+                combo.addItem(str(c), c)
+            combo.currentIndexChanged.connect(self._emit)
+            return combo
+        if isinstance(p.default, bool):
+            box = QCheckBox()
+            box.toggled.connect(self._emit)
+            return box
+        decimals = 0 if isinstance(p.default, int) else 2
+        spin = QDoubleSpinBox(decimals=decimals, singleStep=p.step)
+        spin.setRange(p.lo if p.lo is not None else -1e6, p.hi if p.hi is not None else 1e6)
+        spin.setKeyboardTracking(False)  # commit on Enter/leaving the field, not on every keystroke
+        spin.valueChanged.connect(self._emit)
+        return spin
 
     @staticmethod
     def _get(p: Param, w: QWidget):
@@ -77,6 +78,7 @@ class EffectsEditor(QWidget):
             return w.currentData()
         if isinstance(w, QCheckBox):
             return w.isChecked()
+        assert isinstance(w, QDoubleSpinBox)
         v = w.value()
         return int(v) if isinstance(p.default, int) and not isinstance(p.default, bool) else round(v, 4)
 
@@ -86,7 +88,7 @@ class EffectsEditor(QWidget):
             w.setCurrentIndex(max(0, w.findData(v)))
         elif isinstance(w, QCheckBox):
             w.setChecked(bool(v))
-        else:
+        elif isinstance(w, QDoubleSpinBox):
             w.setValue(float(v))
 
     def set_specs(self, specs: list[EffectSpec]) -> None:
