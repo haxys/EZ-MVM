@@ -1,6 +1,6 @@
 == All     0.00s -    8.00s  (120.0 BPM, 4/4, 16 beats, 4 bars)
-      0.00s   2.02s  wide_left        talk.mp4@0.00 | tall.mp4@0.00  -> panel_drop 0.30s
-      2.02s   2.00s  wide_left        ...talk.mp4@2.02 | tall.mp4@2.30  -> split_open 0.50s
+      0.00s   2.02s  wide_right       tall.mp4@0.00 | talk.mp4@0.00  -> panel_drop 0.30s
+      2.02s   2.00s  wide_right       tall.mp4@2.30 | ...talk.mp4@2.02  -> split_open 0.50s
       4.02s   1.00s  single           bounce.mp4@0.00  -> fade 0.30s
       5.02s   1.00s  single           a.mp4@0.00  -> cut 0.00s
       6.02s   1.00s  single           talk.mp4@4.16  -> fade 0.30s

@@ -2,6 +2,8 @@
 # `bars` count in the section's time signature. `roles` name a clip per slot (in the layout's slot
 # order); a role that was on screen in the step before carries over, a new one is a new clip.
 # Your own patterns live in your patterns library (`ezmvm patterns --where`) or in a project file.
+# A pattern that favours one side has a mirrored twin; the pair share the weight one pattern would have,
+# so mirroring doesn't make lopsided patterns more common.
 
 [[patterns]]
 name = "Full frame"
@@ -34,8 +36,8 @@ steps = [{ layout = "triptych", bars = 1 }]
 
 [[patterns]]
 name = "Centre holds, sides alternate"
-description = "The centre clip plays on while the left and right take turns dropping in new clips."
-weight = 1.5
+description = "The centre clip plays on while the left and right take turns dropping in new clips, left first."
+weight = 0.75
 steps = [
   { layout = "triptych", bars = 1, roles = ["A", "B", "C"], transition = "panel_drop" },
   { layout = "triptych", bars = 1, roles = ["D", "B", "C"], transition = "panel_drop" },
@@ -44,13 +46,34 @@ steps = [
 ]
 
 [[patterns]]
+name = "Centre holds, sides alternate (right first)"
+description = "The centre clip plays on while the right and left take turns dropping in new clips, right first."
+weight = 0.75
+steps = [
+  { layout = "triptych", bars = 1, roles = ["A", "B", "C"], transition = "panel_drop" },
+  { layout = "triptych", bars = 1, roles = ["A", "B", "D"], transition = "panel_drop" },
+  { layout = "triptych", bars = 1, roles = ["E", "B", "D"], transition = "panel_drop" },
+  { layout = "triptych", bars = 1, roles = ["E", "B", "F"] },
+]
+
+[[patterns]]
 name = "Build up"
-description = "One clip, then a second joins it, then a third: single, split, triptych."
-weight = 1
+description = "One clip, then a second joins it on the right, then a third: single, split, triptych."
+weight = 0.5
 steps = [
   { layout = "single", bars = 1, roles = ["A"] },
   { layout = "split", bars = 1, roles = ["A", "B"] },
   { layout = "triptych", bars = 2, roles = ["A", "B", "C"] },
+]
+
+[[patterns]]
+name = "Build up (from the right)"
+description = "One clip, then a second joins it on the left, then a third: single, split, triptych."
+weight = 0.5
+steps = [
+  { layout = "single", bars = 1, roles = ["A"] },
+  { layout = "split", bars = 1, roles = ["B", "A"] },
+  { layout = "triptych", bars = 2, roles = ["C", "B", "A"] },
 ]
 
 [[patterns]]
@@ -70,12 +93,22 @@ steps = [{ layout = "split", bars = 2 }]
 
 [[patterns]]
 name = "Split swap"
-description = "Two halves; one side swaps to a new clip each bar while the other plays on."
-weight = 1
+description = "Two halves; one side swaps to a new clip each bar while the other plays on, left first."
+weight = 0.5
 steps = [
   { layout = "split", bars = 1, roles = ["A", "B"], transition = "panel_drop" },
   { layout = "split", bars = 1, roles = ["C", "B"], transition = "panel_drop" },
   { layout = "split", bars = 1, roles = ["C", "D"] },
+]
+
+[[patterns]]
+name = "Split swap (right first)"
+description = "Two halves; one side swaps to a new clip each bar while the other plays on, right first."
+weight = 0.5
+steps = [
+  { layout = "split", bars = 1, roles = ["A", "B"], transition = "panel_drop" },
+  { layout = "split", bars = 1, roles = ["A", "C"], transition = "panel_drop" },
+  { layout = "split", bars = 1, roles = ["D", "C"] },
 ]
 
 [[patterns]]
@@ -86,9 +119,18 @@ steps = [{ layout = "triptych_mirror", bars = 1 }]
 
 [[patterns]]
 name = "Wide and tall"
-description = "A widescreen clip in a 2/3 panel with a vertical one beside it; the vertical one swaps."
-weight = 1
+description = "A widescreen clip in a 2/3 panel on the left, a vertical one beside it; the vertical one swaps."
+weight = 0.5
 steps = [
   { layout = "wide_left", bars = 1, roles = ["A", "B"], transition = "panel_drop" },
   { layout = "wide_left", bars = 1, roles = ["A", "C"] },
+]
+
+[[patterns]]
+name = "Tall and wide"
+description = "A vertical clip on the left, a widescreen one in a 2/3 panel beside it; the vertical one swaps."
+weight = 0.5
+steps = [
+  { layout = "wide_right", bars = 1, roles = ["B", "A"], transition = "panel_drop" },
+  { layout = "wide_right", bars = 1, roles = ["C", "A"] },
 ]
