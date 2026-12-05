@@ -65,8 +65,10 @@ plugin can overlap panels.
 ## Bars and the beat grid
 
 The beat detector finds beats; the **time signature** (`[beats] time_signature`, default `"4/4"`) says how
-many make a bar, so EZ-MVM knows the downbeats. Bars count from each section's first beat, so start a
-section on a "one". A section can set its own (`time_signature = "3/4"` for a waltz bridge). 6/8, 9/8 and
+many make a bar, so EZ-MVM knows the downbeats. Bars run on through the song: they count from the
+first section that starts on a beat (within 50 ms) and holds at least a bar, and a later section boundary
+never moves them, even one placed a hair after the beat. A section that changes the time signature starts a
+new bar on its first beat (set a one-bar section to `2/4` to absorb an odd bar). A section can set its own (`time_signature = "3/4"` for a waltz bridge). 6/8, 9/8 and
 12/8 count dotted-quarter beats, the pulse you'd clap and the one beat trackers usually find: 6/8 is two
 beats a bar, each split in three. Downbeats are the tall ticks in the Timeline's beat lane and drive
 splitting, major-beat clip sync and the `pulse` / `land` effect options.

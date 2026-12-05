@@ -61,7 +61,9 @@ class TimelineSection:
     beats: np.ndarray          # beat times inside [start, end)
     bpm: float | None
     spec_index: int = 0        # index in project.sections (0 for the implicit whole-song section)
-    meter: Meter = field(default_factory=Meter)  # time signature; bars count from the first beat
+    meter: Meter = field(default_factory=Meter)  # time signature
+    bar_phase: int = 0         # beats before the first downbeat (the bar grid runs on from earlier sections)
+    first_bar: int = 1         # song-wide number of the section's first downbeat
 
     @property
     def grid(self) -> BeatGrid:
@@ -69,8 +71,8 @@ class TimelineSection:
 
     @property
     def downbeats(self) -> np.ndarray:
-        """The first beat of each bar."""
-        return self.grid.downbeats(self.meter.beats_per_bar)
+        """The first beat of each bar (song-wide bar grid, see ezmvm.timeline.sections.number_bars)."""
+        return self.grid.downbeats(self.meter.beats_per_bar, self.bar_phase)
 
 
 @dataclass
