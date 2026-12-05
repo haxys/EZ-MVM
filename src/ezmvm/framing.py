@@ -85,7 +85,7 @@ def plan_placements(shots: Sequence, panels_of: Callable[[str], Sequence[Panel]]
         for j, slot in enumerate(shot.slots):
             pn = _own_panel(panels, j)
             size = size_of(slot.clip) if slot.clip is not None and pn is not None else None
-            if size is None:
+            if size is None or pn is None:
                 row.append(None)
                 continue
             prev = out[k - 1][slot.follows] if k and slot.follows is not None and slot.follows < len(out[k - 1]) \

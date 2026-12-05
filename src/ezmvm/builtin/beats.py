@@ -94,11 +94,11 @@ def track_beats(onset: np.ndarray, period: float, tightness: float = 100.0) -> n
     threshold = 0.5 * np.median(cum[peaks])
     good = peaks[cum[peaks] >= threshold]
     i = int(good[-1]) if len(good) else int(peaks[-1])
-    beats = []
+    found: list[int] = []
     while i >= 0:
-        beats.append(i)
+        found.append(i)
         i = back[i]
-    beats = np.array(beats[::-1])
+    beats = np.array(found[::-1])
     # Trim weak beats at the edges (silence/fades).
     strength = local[beats]
     keep = strength >= 0.25 * np.sqrt(np.mean(local ** 2))

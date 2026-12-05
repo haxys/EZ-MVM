@@ -193,7 +193,8 @@ def probe(path: str | Path) -> MediaInfo:
     return MediaInfo(path=path, **fields)
 
 
-probe.cache_clear = _probe_cache.clear  # type: ignore[attr-defined]  (as functools caches have)
+# Like functools caches have:
+probe.cache_clear = _probe_cache.clear  # type: ignore[attr-defined]
 probe.save_cache = _probe_cache.save  # type: ignore[attr-defined]
 
 
@@ -270,7 +271,9 @@ def run_ffmpeg(
         text=True, errors="replace", creationflags=_NO_WINDOW,
     )
     stderr_chunks: list[str] = []
-    drain = threading.Thread(target=lambda: stderr_chunks.append(proc.stderr.read()), daemon=True)
+    stderr = proc.stderr
+    assert stderr is not None
+    drain = threading.Thread(target=lambda: stderr_chunks.append(stderr.read()), daemon=True)
     drain.start()
     assert proc.stdout is not None
     for line in proc.stdout:
