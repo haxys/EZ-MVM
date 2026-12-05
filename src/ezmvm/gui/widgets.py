@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
-                               QPushButton, QWidget)
+from PySide6.QtCore import QPoint, QRect, QSize, Qt
+from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout,
+                               QLineEdit, QListWidget, QListWidgetItem, QPushButton, QScrollArea,
+                               QWidget)
 
 from ezmvm.app import collect_media, filter_exts
 from ezmvm.choreography import Clip
@@ -186,3 +187,128 @@ class FolderPicker(QWidget):
 
     def text(self) -> str:
         return self.edit.text().strip()
+
+
+class FlowLayout(QLayout):
+    """Lays items out left to right and wraps them onto the next line when the width runs out."""
+
+    def __init__(self, parent: QWidget | None = None, spacing: int = 12) -> None:
+        super().__init__(parent)
+        self._items: list = []
+        self._gap = spacing
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item) -> None:
+        self._items.append(item)
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def itemAt(self, index: int):
+        return self._items[index] if 0 <= index < len(self._items) else None
+
+    def takeAt(self, index: int):
+        return self._items.pop(index) if 0 <= index < len(self._items) else None
+
+    def expandingDirections(self) -> Qt.Orientation:
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        return self._arrange(QRect(0, 0, width, 0), move=False)
+
+    def setGeometry(self, rect: QRect) -> None:
+        super().setGeometry(rect)
+        self._arrange(rect, move=True)
+
+    def sizeHint(self) -> QSize:
+        return self.minimumSize()
+
+    def minimumSize(self) -> QSize:
+        size = QSize()
+        for item in self._items:
+            size = size.expandedTo(item.minimumSize())
+        m = self.contentsMargins()
+        return size + QSize(m.left() + m.right(), m.top() + m.bottom())
+
+    def _arrange(self, rect: QRect, move: bool) -> int:
+        """Place the items (when `move`), each line's items centred vertically; return the height used."""
+        m = self.contentsMargins()
+        area = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom())
+        lines: list[list] = [[]]
+        x = area.x()
+        for item in self._items:
+            if item.isEmpty():
+                continue
+            w = item.sizeHint().width()
+            if lines[-1] and x + w > area.right() + 1:
+                lines.append([])
+                x = area.x()
+            lines[-1].append(item)
+            x += w + self._gap
+        y = area.y()
+        for line in lines:
+            height = max((i.sizeHint().height() for i in line), default=0)
+            x = area.x()
+            for item in line:
+                hint = item.sizeHint()
+                if move:
+                    item.setGeometry(QRect(QPoint(x, y + (height - hint.height()) // 2), hint))
+                x += hint.width() + self._gap
+            y += height + self._gap // 2
+        return y - self._gap // 2 - rect.y() + m.bottom()
+
+def field(label: str, *widgets: QWidget) -> QWidget:
+    """A label and its control(s) kept together on one line, for a FlowLayout."""
+    w = QWidget()
+    row = QHBoxLayout(w)
+    row.setContentsMargins(0, 0, 0, 0)
+    lab = QLabel(label)
+    lab.setBuddy(widgets[0])
+    row.addWidget(lab)
+    for x in widgets:
+        row.addWidget(x)
+    return w
+
+
+def flow(*widgets: QWidget) -> FlowLayout:
+    lay = FlowLayout()
+    for w in widgets:
+        lay.addWidget(w)
+    return lay
+
+
+class Columns(QWidget):
+    """Puts its widgets side by side in as many equal columns as fit (each at least `min_width` wide), wrapping the
+    rest onto further rows, so a wide window doesn't stack everything in one tall column."""
+
+    def __init__(self, widgets: list[QWidget], min_width: int = 420) -> None:
+        super().__init__()
+        self._widgets, self._min_width, self._cols = widgets, min_width, 0
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._place(1)
+
+    def _place(self, cols: int) -> None:
+        if cols == self._cols:
+            return
+        for w in self._widgets:
+            self._grid.removeWidget(w)
+        for c in range(len(self._widgets)):
+            self._grid.setColumnStretch(c, 1 if c < cols else 0)
+        for i, w in enumerate(self._widgets):
+            self._grid.addWidget(w, i // cols, i % cols, Qt.AlignmentFlag.AlignTop)
+        self._cols = cols
+
+    def resizeEvent(self, event) -> None:
+        self._place(max(1, min(len(self._widgets), event.size().width() // self._min_width)))
+        super().resizeEvent(event)
+
+
+def scrolling(widget: QWidget) -> QScrollArea:
+    """`widget` in a frameless scroll area, so a short window scrolls it instead of squashing (and clipping) it."""
+    area = QScrollArea(widgetResizable=True, frameShape=QFrame.Shape.NoFrame)
+    area.setWidget(widget)
+    return area

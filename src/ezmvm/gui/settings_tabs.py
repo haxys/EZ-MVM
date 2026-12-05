@@ -8,8 +8,8 @@ import copy
 import random
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox,
-                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox,
+                               QLabel, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton,
                                QSpinBox, QVBoxLayout, QWidget)
 
 from ezmvm.app import VARIETY_LABELS
@@ -17,7 +17,7 @@ from ezmvm.choreography import (INTRO_BACKGROUND, INTRO_FADE, INTRO_SCALE, VARIE
                                 IntroSettings, OverlaySpec, Project, credits_background_image)
 from ezmvm.credits import plan_credits
 from ezmvm.grid import TIME_SIGNATURES
-from ezmvm.gui.widgets import AUDIO_FILTER, IMAGE_FILTER, INTRO_FILTER, ClipList, FilePicker
+from ezmvm.gui.widgets import AUDIO_FILTER, IMAGE_FILTER, INTRO_FILTER, ClipList, Columns, FilePicker, field, flow
 from ezmvm.plugins import Registry
 
 RESOLUTIONS = {"1080p (1920x1080)": (1920, 1080), "720p (1280x720)": (1280, 720),
@@ -53,8 +53,7 @@ class MediaTab(QWidget):
         self.audio_start = seconds_box()
         self.audio_end = seconds_box(special="to the end")
         form.addRow("Song", self.audio_pick)
-        form.addRow("Start at", self.audio_start)
-        form.addRow("End at", self.audio_end)
+        form.addRow(flow(field("Start at", self.audio_start), field("End at", self.audio_end)))
 
         self.clip_list = ClipList(on_drop)
         add, rm = QPushButton("Add clips…"), QPushButton("Remove")
@@ -74,14 +73,8 @@ class MediaTab(QWidget):
         self.sync_box = QCheckBox("Line up marked beats with the music")
         self.sync_box.setToolTip("Move each clip's in-point (and nudge its speed) so its marked beats land on "
                                  "the music's beats")
-        row = QHBoxLayout()
-        row.addWidget(add)
-        row.addWidget(rm)
-        row.addWidget(beats)
-        row.addWidget(split)
-        row.addWidget(self.sync_box)
-        row.addStretch(1)
-        row.addWidget(QLabel("Drop videos or folders here. Drag to reorder. Double-click to mark beats."))
+        row = flow(add, rm, beats, split, self.sync_box,
+                   QLabel("Drop videos or folders here. Drag to reorder. Double-click to mark beats."))
 
         lay = QVBoxLayout(self)
         lay.addLayout(form)
@@ -110,7 +103,7 @@ class EditTab(QWidget):
         super().__init__()
         self.registry = registry
         beats = QGroupBox("Beat sync")
-        f = QFormLayout(beats)
+        f = QVBoxLayout(beats)
         self.detector = QComboBox()
         for name, desc in self.registry.describe("beat_detectors"):
             self.detector.addItem(name, name)
@@ -123,11 +116,9 @@ class EditTab(QWidget):
                                  "6/8 is two beats a bar, each split in three. Sections can set their own.")
         self.min_shot = QDoubleSpinBox(minimum=0.1, maximum=30, singleStep=0.25, suffix=" s")
         self.bpm_label = QLabel("Not analysed yet.")
-        f.addRow("Detector", self.detector)
-        f.addRow("Cut every", self.every)
-        f.addRow("Time signature", self.time_sig)
-        f.addRow("Shortest shot", self.min_shot)
-        f.addRow("Tempo", self.bpm_label)
+        f.addLayout(flow(field("Detector", self.detector), field("Cut every", self.every),
+                         field("Time signature", self.time_sig), field("Shortest shot", self.min_shot),
+                         field("Tempo", self.bpm_label)))
 
         trans = QGroupBox("Transitions (tick the ones to use)")
         t = QVBoxLayout(trans)
@@ -138,16 +129,12 @@ class EditTab(QWidget):
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Unchecked)
             self.trans_list.addItem(item)
-        tf = QFormLayout()
         self.trans_mode = QComboBox()
         self.trans_mode.addItems(["cycle", "random"])
         self.trans_dur = QDoubleSpinBox(minimum=0.05, maximum=5, singleStep=0.05, suffix=" s")
         self.sequencer = QComboBox()
         for name, desc in self.registry.describe("sequencers"):
             self.sequencer.addItem(f"{name}: {desc}", name)
-        tf.addRow("Order", self.trans_mode)
-        tf.addRow("Length", self.trans_dur)
-        tf.addRow("Clip order", self.sequencer)
         self.sequencer.setToolTip("Used when Varied clips (below) is off.")
         # The seed fixes which footage auto-fill picks; Reshuffle rolls a new one. Placed clips never change.
         self.seq_seed = QSpinBox(minimum=0, maximum=999999, objectName="seq_seed",
@@ -156,44 +143,32 @@ class EditTab(QWidget):
         reshuffle = QPushButton("Reshuffle", objectName="reshuffle",
                                 toolTip="Pick different footage for every auto-filled shot.")
         reshuffle.clicked.connect(self._reshuffle)
-        seed_row = QHBoxLayout()
-        seed_row.addWidget(self.seq_seed, 1)
-        seed_row.addWidget(reshuffle)
-        tf.addRow("Shuffle seed", seed_row)
         t.addWidget(self.trans_list, 1)
-        t.addLayout(tf)
+        t.addLayout(flow(field("Order", self.trans_mode), field("Length", self.trans_dur),
+                         field("Clip order", self.sequencer), field("Shuffle seed", self.seq_seed, reshuffle)))
 
         variety = QGroupBox("Auto-fill variety (placed clips and pinned shots never change)")
         vf = QVBoxLayout(variety)
-        grid = QGridLayout()
+        grid = flow()
         self.variety_boxes: dict[str, QCheckBox] = {}
-        for n, (name, text, tip) in enumerate(VARIETY_LABELS):
+        for name, text, tip in VARIETY_LABELS:
             box = QCheckBox(text, objectName=f"variety_{name}", toolTip=tip)
             box.toggled.connect(self._variety_toggled)
             self.variety_boxes[name] = box
-            grid.addWidget(box, n // 3, n % 3)
+            grid.addWidget(box)
         vf.addLayout(grid)
         self.swing_amount = QDoubleSpinBox(minimum=0.5, maximum=0.75, singleStep=0.01, decimals=2,
                                            toolTip="Where a swung off-beat cut lands in its beat: 0.50 is straight, "
                                                    "0.67 is a triplet feel.")
-        sw = QHBoxLayout()
-        sw.addWidget(QLabel("Swing amount"))
-        sw.addWidget(self.swing_amount)
-        sw.addStretch(1)
-        vf.addLayout(sw)
         self.wild_box = QCheckBox("Wild Card: all of the above except Swing, whatever they're set to", objectName="variety_wild",
                                   toolTip="Turns on every kind of variety except Swing (the song's feel) without changing the toggles above, "
                                           "so turning it off brings back your own settings. Sections can override.")
         self.wild_box.toggled.connect(self._variety_toggled)
-        vf.addWidget(self.wild_box)
         pat_btn = QPushButton("Patterns…", objectName="patterns_btn",
                               toolTip="Edit the patterns Varied layouts uses, save your own, and pick which this "
                                       "project may use.")
         pat_btn.clicked.connect(lambda: on_patterns())
-        prow = QHBoxLayout()
-        prow.addWidget(pat_btn)
-        prow.addStretch(1)
-        vf.addLayout(prow)
+        vf.addLayout(flow(field("Swing amount", self.swing_amount), self.wild_box, pat_btn))
 
         lay = QVBoxLayout(self)
         lay.addWidget(beats)
@@ -322,9 +297,9 @@ class ExtrasTab(QWidget):
                     self.credits_dur.valueChanged, self.credits_size.valueChanged):
             sig.connect(self.update_credits_hint)
 
+        self.credits_text.setMinimumHeight(120)
         lay = QVBoxLayout(self)
-        for box in (self.intro_box, self.wm_box, self.credits_box):
-            lay.addWidget(box)
+        lay.addWidget(Columns([self.intro_box, self.wm_box, self.credits_box]))
         lay.addStretch(1)
 
     def update_intro_fields(self) -> None:

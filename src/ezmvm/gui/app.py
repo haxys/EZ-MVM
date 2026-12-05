@@ -22,7 +22,7 @@ from ezmvm.choreography import Clip, Project
 from ezmvm.media import Cancelled
 from ezmvm.plugins import default_registry
 from ezmvm.gui.widgets import (AUDIO_FILTER, DROP_STYLE, IMAGE_FILTER, PROJECT_FILTER, VIDEO_FILTER,  # noqa: F401
-                               ClipList, DropLineEdit, FilePicker, local_paths)
+                               ClipList, DropLineEdit, FilePicker, local_paths, scrolling)
 from ezmvm.gui.settings_tabs import RESOLUTIONS, EditTab, ExtrasTab, MediaTab, OutputTab, select_data  # noqa: F401
 from ezmvm.scenes import VIDEO_EXTS
 
@@ -93,11 +93,11 @@ class MainWindow(QMainWindow):
         self.output.resolution_changed.connect(self.extras.update_credits_hint)
         self.settings_tabs = (self.media, self.edit, self.extras, self.output)
         self.clip_list = self.media.clip_list
-        tabs.addTab(self.media, "Music && clips")
+        tabs.addTab(scrolling(self.media), "Music && clips")
         tabs.addTab(self.timeline, "Timeline")
-        tabs.addTab(self.edit, "Beats && transitions")
-        tabs.addTab(self.extras, "Intro, watermark, credits")
-        tabs.addTab(self.output, "Output")
+        tabs.addTab(scrolling(self.edit), "Beats && transitions")
+        tabs.addTab(scrolling(self.extras), "Intro, watermark, credits")
+        tabs.addTab(scrolling(self.output), "Output")
 
         self.progress = QProgressBar()
         self.progress.setRange(0, 1000)

@@ -32,7 +32,7 @@ from ezmvm.app import SHAPE_FILTERS, PreviewAudio, clock, shot_summary, slot_not
 from ezmvm.choreography import ENERGY_LEVELS, Project, SectionVariety, SlotSpec
 from ezmvm.grid import SUBDIVISION_NAMES, SUBDIVISIONS, TIME_SIGNATURES, parse_meter, tidy
 from ezmvm.gui.effects_editor import EffectsEditor
-from ezmvm.gui.widgets import VIDEO_FILTER, FilePicker
+from ezmvm.gui.widgets import VIDEO_FILTER, FilePicker, FlowLayout
 from ezmvm.media import ProbeCatalog, cache_dir, file_key, probe, thumbnail
 from ezmvm.plugins import Registry
 from ezmvm.presets import apply_preset_to_group, apply_presets, builtin_presets
@@ -973,7 +973,7 @@ class TimelineEditor(QWidget):
         self.scroll_area.setFixedHeight(HEIGHT + 24)
         self.inspector = Inspector(registry)
 
-        bar = QHBoxLayout()
+        bar = FlowLayout(spacing=6)
         self.play_btn = QToolButton(text="▶ Play")
         self.play_btn.setToolTip("Play / pause (Space)")
         add_btn = QToolButton(text="+ Section at playhead")
@@ -995,7 +995,6 @@ class TimelineEditor(QWidget):
         self.status = QLabel()
         for wdg in (self.play_btn, add_btn, suggest_btn, self.tap_btn, zoom_in, zoom_out, undo, redo, refresh, self.grid_box):
             bar.addWidget(wdg)
-        bar.addStretch(1)
         bar.addWidget(self.status)
 
         right = QSplitter(Qt.Orientation.Horizontal)
@@ -1007,10 +1006,9 @@ class TimelineEditor(QWidget):
                         "Orange ticks are cuts, diamonds are transitions. Ctrl+wheel zooms.")
         legend.setWordWrap(True)
         tl_lay.addWidget(legend)
-        bin_bar = QHBoxLayout()
+        bin_bar = FlowLayout(spacing=6)
         bin_bar.addWidget(QLabel("<b>Clips</b> (drag onto a shot; vertical clips suit the columns of a triptych; "
                                  "double-click to mark beats)"))
-        bin_bar.addStretch(1)
         add_clips_btn = QPushButton("Add clips…")
         rm_clips_btn = QPushButton("Remove")
         fill = QPushButton("Fill empty slots")
