@@ -89,9 +89,9 @@ def test_split_slide_reverse_mirrors_split_slide():
     # Halfway, the new left half has come in from below (split_slide) or above (the reverse), and the
     # right half the other way.
     fwd, rev = _frame("split_slide", "split", "split", 0.3), _frame("split_slide_reverse", "split", "split", 0.3)
-    l, r = W // 4, 3 * W // 4
-    assert fwd[-3, l] == "b" and fwd[2, l] == "a" and fwd[2, r] == "b" and fwd[-3, r] == "a"
-    assert rev[2, l] == "b" and rev[-3, l] == "a" and rev[-3, r] == "b" and rev[2, r] == "a"
+    left, right = W // 4, 3 * W // 4
+    assert fwd[-3, left] == "b" and fwd[2, left] == "a" and fwd[2, right] == "b" and fwd[-3, right] == "a"
+    assert rev[2, left] == "b" and rev[-3, left] == "a" and rev[-3, right] == "b" and rev[2, right] == "a"
 
 
 def test_cascade_reverse_runs_right_to_left():
