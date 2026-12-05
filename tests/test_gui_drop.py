@@ -78,8 +78,8 @@ def test_drop_files_and_folder_onto_clip_list(window, tmp_path):
 
 def test_drop_audio_onto_song_field(window, tmp_path):
     song = touch(tmp_path / "song.flac")
-    edit = window.audio_pick.edit
+    edit = window.media.audio_pick.edit
     drop(edit, [touch(tmp_path / "clip.mp4")])
-    assert window.audio_pick.text() == ""  # a video isn't a song
+    assert window.media.audio_pick.text() == ""  # a video isn't a song
     drop(edit, [song])
-    assert window.audio_pick.text() == str(song)
+    assert window.media.audio_pick.text() == str(song)

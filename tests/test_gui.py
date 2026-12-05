@@ -128,7 +128,7 @@ def test_mark_clip_beats_dialog(window, media, tmp_path):
     assert len(clips[-2].beats) == 1 and clips[-1].beats == [2.0]
     assert "♪ 1 beat" in window.clip_list.item(window.clip_list.count() - 1).text()
 
-    window.sync_box.setChecked(False)
+    window.media.sync_box.setChecked(False)
     out = tmp_path / "beats.toml"
     save_project(window.project_from_widgets(), out)
     back = load_project(out)
@@ -155,7 +155,7 @@ def test_clip_sound_toggle_and_preview(window, media, tmp_path):
     vol.setValue(50)
     assert window._loaded.sections[0].shots[0].slots[0].volume == 0.5
 
-    window.duck.setValue(40)
+    window.output.duck.setValue(40)
     assert window.project_from_widgets().audio.duck == pytest.approx(0.4)
     path, offset = ed._playback_source()
     assert path.endswith(".wav") and "preview_" in path and offset == 0.0
@@ -356,27 +356,27 @@ def test_remove_shot_from_context_menu(window):
 def test_credits_settings_round_trip(window, tmp_path):
     from ezmvm.config import CreditsSettings
 
-    window.credits_box.setChecked(True)
-    window.credits_text.setPlainText("\n".join(f"Name {i}" for i in range(30)))
-    window._select(window.credits_place, "overlap")
-    window.credits_dim.setValue(40)
-    window.credits_dur.setValue(0)
-    assert "Each line is on screen" in window.credits_hint.text()
-    assert not window.credits_bg.isEnabled()
-    window.credits_dur.setValue(3)
-    assert "too fast" in window.credits_hint.text()
+    window.extras.credits_box.setChecked(True)
+    window.extras.credits_text.setPlainText("\n".join(f"Name {i}" for i in range(30)))
+    window._select(window.extras.credits_place, "overlap")
+    window.extras.credits_dim.setValue(40)
+    window.extras.credits_dur.setValue(0)
+    assert "Each line is on screen" in window.extras.credits_hint.text()
+    assert not window.extras.credits_bg.isEnabled()
+    window.extras.credits_dur.setValue(3)
+    assert "too fast" in window.extras.credits_hint.text()
 
     p = window.project_from_widgets()
     assert p.credits.placement == "overlap" and p.credits.dim == 0.4 and p.credits.scroll
     save_project(p, tmp_path / "c.toml")
     window.open_project(str(tmp_path / "c.toml"))
-    assert window.credits_place.currentData() == "overlap" and window.credits_dim.value() == 40
+    assert window.extras.credits_place.currentData() == "overlap" and window.extras.credits_dim.value() == 40
 
-    window._select(window.credits_place, "append")
-    window.credits_bg.setText("bg.png")
+    window._select(window.extras.credits_place, "append")
+    window.extras.credits_bg.setText("bg.png")
     assert window.project_from_widgets().credits.background == "bg.png"
-    window.credits_bg.setText("")
-    window._credits_extra = CreditsSettings(background="bg.png")
+    window.extras.credits_bg.setText("")
+    window.extras._credits_extra = CreditsSettings(background="bg.png")
     assert window.project_from_widgets().credits.background == "black"
 
 
@@ -405,7 +405,7 @@ def test_beat_grid_and_time_signature(window, monkeypatch):
     assert window._loaded.sections[1].time_signature == "3/4"
     assert str(ed.tl.sections[1].meter) == "3/4" and str(ed.tl.sections[0].meter) == "4/4"
     # The project's time signature is on the Beats & transitions tab.
-    window.time_sig.setCurrentText("6/8")
+    window.edit.time_sig.setCurrentText("6/8")
     assert window.project_from_widgets().beats.time_signature == "6/8"
     ed.canvas.grab()  # paints the grid without errors
 
@@ -451,7 +451,7 @@ def test_split_a_clip_by_hand_in_the_beats_dialog(window, media, tmp_path):
     shutil.copy(media / "a.mp4", src)  # 5 s at 25 fps
     window.add_clip_paths([str(src)])
     row = window.clip_list.count() - 1
-    window._set_clip(window.clip_list.item(row), window.clip_at(row).__class__(str(src), beats=[1.0, 3.0]))
+    window.clip_list.set_clip(row, window.clip_at(row).__class__(str(src), beats=[1.0, 3.0]))
     dlg = window.open_clip_beats(row)
     assert dlg.split_btn.isVisibleTo(dlg)
     dlg.seek(2.013)  # snapped to the start of the frame on screen

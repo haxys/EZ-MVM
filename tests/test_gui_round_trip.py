@@ -46,3 +46,15 @@ def test_project_survives_the_main_window(window, path):
     project = load_project(path)
     window.load_into_widgets(project)
     assert _normalised(project_to_dict(window.project_from_widgets())) == _normalised(project_to_dict(project))
+
+
+def test_a_custom_size_stays_with_its_window(window):
+    from ezmvm.gui.settings_tabs import RESOLUTIONS
+
+    before = dict(RESOLUTIONS)
+    project = load_project(PROJECTS[0])
+    project.output.width, project.output.height = 1234, 567
+    window.load_into_widgets(project)
+    assert window.output.resolution.currentText() == "Custom (1234x567)"
+    assert (window.project_from_widgets().output.width, window.project_from_widgets().output.height) == (1234, 567)
+    assert RESOLUTIONS == before  # other windows don't get this project's size in their list
