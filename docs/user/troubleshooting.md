@@ -1,0 +1,73 @@
+# Troubleshooting
+
+Start with `ezmvm doctor` (`./ezmvm.sh doctor`, or `ezmvm.cmd doctor` on Windows). It prints the Python and
+FFmpeg in use, whether the GUI toolkit is installed, and every plugin that loaded.
+
+## Installing and starting
+
+**The app doesn't start on Linux.** Minimal systems can lack libraries Qt needs: install
+`libegl1 libxkbcommon0 libfontconfig1` from your package manager.
+
+**"GUI: not installed".** Re-run the install script, or `uv sync --extra gui`.
+
+**"FFmpeg not found".** Re-run the install script, or set `EZMVM_FFMPEG` to an `ffmpeg` binary. The same
+variable lets you use a different FFmpeg than the bundled one.
+
+**A plugin you installed doesn't show up.** It must be installed into EZ-MVM's own environment
+(`uv pip install -e path/to/plugin` from the EZ-MVM folder) and declare an entry point; `ezmvm plugins`
+then lists it. See [Writing plugins](../developer/plugins.md).
+
+## Project files
+
+**"Unknown setting(s) in [...]" or "Unknown section(s)".** Every key is checked, so a typo is an error.
+Compare with [Project files](project-file.md) or a fresh `ezmvm init`.
+
+**The render refuses to start.** Before rendering, the project is checked and every problem is listed in
+plain words: no song or song not found, no clips, a clip or intro file not found, sections not in time
+order, an odd output width or height, `every` below 1, or an unknown time signature. An animatic needs only
+the song: missing clips, intro and watermark become placeholders.
+
+## Beats and timing
+
+**The cuts are off the beat, or "No clear beat found".** Try another detector (`[beats] detector`), set the
+tempo yourself with the `fixed` detector (`options = { bpm = 128, first_beat = 0.42 }`) or a section's
+`bpm`, or play the song in the Timeline and **tap tempo** (T) to set a section's BPM and phase by ear.
+`ezmvm beats song.mp3` shows what the detector finds.
+
+**The bars count from the wrong beat.** Bars count from each section's first beat, so start each section on
+a "one". When the song starts on a pickup, Suggest sections adds a short `Lead-in` section for it.
+
+**The `librosa` detector fails.** It's optional: `uv sync --extra gui --extra librosa`.
+
+## Clips
+
+**Scene clips start late or carry frames of the next scene.** That's `--fast` (stream copy) snapping cuts to
+keyframes. Split again without it.
+
+**A cut was missed.** Double-click the clip and split it by hand; see
+[Preparing clips](clips.md#missed-a-cut).
+
+**A clip's sound is missing.** Clips without an audio stream are skipped with a warning in the log.
+
+**Thumbnails or clip lengths look stale.** Press **Re-detect beats** on the Timeline tab, which rebuilds the
+cached analysis.
+
+## Rendering
+
+**Re-renders are fast, but I want a clean one.** `ezmvm cache --clear` empties the render cache.
+`ezmvm cache` shows where it lives and how big it is. It drops the least recently used pieces past 10 GB;
+set `EZMVM_RENDER_CACHE_GB` to change that (0 turns it off).
+
+**Something looks wrong in the output.** `ezmvm render --keep-temp` keeps the intermediate files and logs
+where they are; `ezmvm timeline P --with-clips` prints exactly what plays in every slot.
+
+**"Invalid value NaN for volume" in the log.** Harmless FFmpeg start-up noise from the volume filter.
+
+## Export
+
+**"OpenTimelineIO is not installed".** It has no ready-made package for Intel Macs. Try
+`uv pip install opentimelineio`.
+
+**Clips in Kdenlive play at normal speed, or the frame size is wrong.** Kdenlive's importer ignores clip speed
+and takes the frame size from the footage. See [Export](export.md#what-doesnt) for everything that doesn't
+carry over.
