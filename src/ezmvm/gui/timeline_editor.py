@@ -35,6 +35,7 @@ from ezmvm.gui.effects_editor import EffectsEditor
 from ezmvm.gui.widgets import VIDEO_FILTER, FilePicker
 from ezmvm.media import ProbeCatalog, cache_dir, file_key, probe, thumbnail
 from ezmvm.plugins import Registry
+from ezmvm.presets import apply_preset_to_group, apply_presets, builtin_presets
 from ezmvm.song import SongAnalysis, analyse_song, song_key, suggest_song_sections
 from ezmvm.timeline import Timeline, build_timeline
 from ezmvm.timeline.model import Slot
@@ -469,6 +470,15 @@ class Inspector(QStackedWidget):
             self.s_energy.addItem(level, level)
         self.s_energy.setToolTip("How intense this part of the song is, relative to the rest. Suggest sections "
                                  "measures it; set it yourself if it got it wrong.")
+        self.s_preset = QComboBox(objectName="s_preset")
+        self.s_preset.addItem("—", None)
+        for preset in builtin_presets():
+            self.s_preset.addItem(f"{preset.name} ({'/'.join(preset.energy)})", preset.name)
+            self.s_preset.setItemData(self.s_preset.count() - 1, f"{preset.description}\n{preset.summary()}",
+                                      Qt.ItemDataRole.ToolTipRole)
+        self.s_preset.setToolTip("A ready-made look: pace, layouts, transitions, effects. Picking one styles "
+                                 "this section and every other section in its repeat group, replacing those "
+                                 "settings below (Undo brings them back). You can still edit them afterwards.")
         self.s_info = QLabel()
         self.s_info.setWordWrap(True)
         f.addRow("Name", self.s_name)
@@ -479,6 +489,7 @@ class Inspector(QStackedWidget):
         f.addRow("Pattern", self.s_pattern)
         f.addRow("Repeat group", self.s_group)
         f.addRow("Energy", self.s_energy)
+        f.addRow("Style preset", self.s_preset)
         f.addRow("Transitions\n(none = global)", self.s_trans)
         # Variety overrides: a partly-checked box follows the project's setting (Settings tab).
         vbox = QVBoxLayout()
@@ -522,7 +533,14 @@ class Inspector(QStackedWidget):
         self.s_group.editingFinished.connect(setter("group", lambda: self.s_group.text().strip().upper() or None))
         self.s_energy.currentIndexChanged.connect(setter("energy", self.s_energy.currentData))
         self.s_effects.edited.connect(setter("effects", lambda: self.s_effects.specs() or None))
+        self.s_preset.activated.connect(lambda _i: self._preset_picked())
         return w
+
+    def _preset_picked(self) -> None:
+        if self._loading or self._section_spec is None:
+            return
+        i, name = self._section_spec, self.s_preset.currentData()
+        self.changed.emit(lambda project, tl: apply_preset_to_group(project, i, name), False)
 
     def _patterns_edited(self) -> None:
         ticked = [self.s_patterns.item(i).text() for i in range(self.s_patterns.count())
@@ -583,6 +601,7 @@ class Inspector(QStackedWidget):
         self.s_pattern.setCurrentIndex(max(0, self.s_pattern.findData(spec.pattern)) if spec.pattern else 0)
         self.s_group.setText(spec.group or "")
         self.s_energy.setCurrentIndex(max(0, self.s_energy.findData(spec.energy)) if spec.energy else 0)
+        self.s_preset.setCurrentIndex(max(0, self.s_preset.findData(spec.preset)) if spec.preset else 0)
         pool = set(spec.transitions or [])
         for i in range(self.s_trans.count()):
             it = self.s_trans.item(i)
@@ -1210,7 +1229,13 @@ class TimelineEditor(QWidget):
         if not dialog.exec() or not dialog.suggestions:
             return False
         found = list(dialog.suggestions)
-        if not self.apply(lambda p, tl: edit.apply_section_suggestions(p, found)):
+        styled = bool(getattr(dialog, "style_sections", False))
+
+        def replace(p: Project, tl: Timeline) -> None:
+            edit.apply_section_suggestions(p, found)
+            if styled:
+                apply_presets(p)
+        if not self.apply(replace):
             return False
         self.inspector.clear()
         self.canvas.selected_section = self.canvas.selected_shot = None

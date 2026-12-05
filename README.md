@@ -109,6 +109,18 @@ correct a section's repeat group or energy in its panel. From the CLI, `--apply`
 project file (`--force` if that drops pinned shots). When the song starts on a pickup, the beats before the
 first downbeat get a short `Lead-in` section, so every other section counts its bars from a real "one".
 
+**Section style presets.** Suggest sections can also give each section a ready-made look for its energy
+(tick *Style each section with a preset*, on by default; CLI: `ezmvm sections project.toml --apply --presets`).
+Low-energy sections get slow cuts and single pictures with soft transitions; mid ones bar-length cuts, wipes
+and split screens; high ones fast cuts, triptychs, flashes and beat pulses. Every repeat of a group shares its
+preset (the second A looks like the first) but auto-fill casts it from footage the earlier repeats didn't use,
+while there is enough; groups at the same energy get different presets where possible. Picks follow the
+project's seed. A preset just fills in the section's own settings (pace, layout, pattern, transitions, effects,
+varied layouts/lengths/syncopation), so you can edit them afterwards; pick another preset for a whole group in
+the section's panel (**Style preset**). `ezmvm presets --list` lists them, `ezmvm presets project.toml` shows
+the picks (`--apply` to write them, `--seed N` for other picks, `--set "B=Rapid fire"` for one group). The
+built-ins live in `ezmvm/data/section_presets.toml`.
+
 **Timeline editor.** The app's **Timeline** tab shows the song's waveform, its sections, the beat grid,
 every shot (with a small icon of its layout) and the transitions between them. You can:
 - right-click the section lane to add, rename or delete sections (or suggest them from the song), and drag the white handles to move them

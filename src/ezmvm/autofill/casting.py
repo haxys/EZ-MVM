@@ -110,8 +110,17 @@ def cast_slots(project: Project, drafts: Sequence[ShotDraft], shots: list[Timeli
             sec = shots[k].section
             groups.setdefault((sec if getattr(sequencer_for(sec), "per_section", False) else -1, shape),
                               []).append((k, j))
+        # A repeat of a section (the second A) looks for footage its earlier repeats didn't use, so it feels
+        # familiar without being a copy. Only sections planned on their own, and only while enough is left.
+        shown: dict[str, set[Path]] = {}
         for (sec, shape), group in groups.items():
             pool = [c for c in clips if catalog.facts(c.path).shape == shape] or clips
+            specs = project.sections
+            repeat = specs[sections[sec].spec_index].group if 0 <= sec and sections[sec].spec_index < len(specs) else None
+            if repeat is not None:
+                fresh = [c for c in pool if c.path not in shown.get(repeat, set())]
+                if len(fresh) >= min(len(group), len(pool) // 2 + 1):
+                    pool = fresh
             sequencer = sequencer_for(sec) if sec >= 0 else fallback
             if sec >= 0:  # planned on its own: edits elsewhere never re-roll this section's footage
                 rng = section_rng(project, keys[sec], f"clips:{shape}")
@@ -122,6 +131,8 @@ def cast_slots(project: Project, drafts: Sequence[ShotDraft], shots: list[Timeli
             for (k, j), pick in zip(group, picked):
                 slot = shots[k].slots[j]
                 slot.clip, slot.start, slot.label = pick.path, pick.start, pick.path.name
+                if repeat is not None:
+                    shown.setdefault(repeat, set()).add(pick.path)
     return follows
 
 

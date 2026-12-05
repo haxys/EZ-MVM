@@ -264,6 +264,9 @@ class SectionSpec:
     # and each has an energy level, "low", "mid" or "high", relative to the rest of the song.
     group: str | None = None
     energy: str | None = None
+    # The section style preset last applied (ezmvm/presets.py), e.g. "Rapid fire". Only a label: the preset's
+    # settings were copied into the fields above, where they can be edited like any others.
+    preset: str | None = None
 
 
 def effective_variety(project: "Project", spec: SectionSpec | None = None) -> VarietySettings:
