@@ -7,7 +7,7 @@ build/
 .pytest_cache/
 # render outputs and scratch
 *.mp4
-!examples/**/*.mp4
+!docs/examples/**/*.mp4
 .ezmvm-work/
 *.mov
 *.mkv

@@ -1,5 +1,5 @@
 # Choreograph a video before you have any footage, then preview it with:
-#   ezmvm animatic examples/choreography.toml
+#   ezmvm animatic docs/examples/projects/choreography.toml
 # Only the song needs to exist. Every slot without a clip renders as a labelled color field.
 
 [audio]

@@ -10,7 +10,7 @@ from ezmvm.storage import load_project, project_from_dict, project_to_dict
 from ezmvm.config import TEMPLATE, tomllib
 
 HERE = Path(__file__).parent
-FILES = sorted((HERE / "goldens" / "projects").glob("*.toml")) + [HERE.parent / "examples" / "choreography.toml"]
+FILES = sorted((HERE / "goldens" / "projects").glob("*.toml")) + [HERE.parent / "docs" / "examples" / "projects" / "choreography.toml"]
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)

@@ -1,6 +1,6 @@
 """Three tiny plugins showing how to extend EZ-MVM without touching its code.
 
-Install into the app's environment with:  uv pip install -e examples/ezmvm-example-plugin
+Install into the app's environment with:  uv pip install -e docs/examples/plugins/ezmvm-example-plugin
 Then `ezmvm plugins` lists them, and the GUI shows them automatically.
 """
 

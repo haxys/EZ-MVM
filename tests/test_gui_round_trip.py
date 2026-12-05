@@ -15,7 +15,7 @@ QtWidgets = pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 from ezmvm.storage import load_project, project_to_dict  # noqa: E402
 
 ROOT = Path(__file__).parent.parent
-PROJECTS = sorted((ROOT / "tests" / "goldens" / "projects").glob("*.toml")) + sorted((ROOT / "examples").glob("*.toml"))
+PROJECTS = sorted((ROOT / "tests" / "goldens" / "projects").glob("*.toml")) + sorted((ROOT / "docs" / "examples" / "projects").glob("*.toml"))
 WATERMARK_DEFAULTS = {"position": "bottom-right", "opacity": 0.6, "scale": 0.12}
 
 
