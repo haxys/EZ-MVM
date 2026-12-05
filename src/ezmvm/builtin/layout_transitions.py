@@ -154,15 +154,28 @@ class ColumnCascade(ColumnTransition):
     def suits(cls, change: LayoutChange) -> bool:
         return True  # any change of layout: the fallback
     description = "Each column wipes down to the new shot in turn, left to right (two or three columns)."
+    reverse: ClassVar[bool] = False  # right to left
 
     def composite(self, a, b, out, d, W, H, S, C, fps, ctx):
         # The new layout's columns if it has any, else the old one's, else thirds.
         cols = next((sp for sp in (ctx.column_spans(ctx.to_panels), ctx.column_spans(ctx.from_panels))
                      if sp and len(sp) > 1), None) or [(0, S), (S, C), (S + C, W - S - C)]
+        if self.reverse:
+            cols = cols[::-1]
         step = 0.4 / (len(cols) - 1)
         rects = [("white", w, H, str(x), f"-{H}+{H}*{ease(d, step * i, 0.6)}") for i, (x, w) in enumerate(cols)]
         m = mask(f"{out}_m", d, W, H, fps, "black", rects)
         return self.masked(a, b, out, m, f"{out}_m")
+
+
+class ColumnCascadeReverse(ColumnCascade):
+    name = "column_cascade_reverse"
+    description = "Each column wipes down to the new shot in turn, right to left (two or three columns)."
+    reverse = True
+
+    @classmethod
+    def suits(cls, change: LayoutChange) -> bool:
+        return False
 
 
 # ----------------------------------------------------------------------------- two-up (split)
@@ -225,13 +238,29 @@ class SplitSlide(SplitTransition):
         return (change.panels_before, change.panels_after) == (2, 2) and change.same_seam
     description = "Counter-slide: the left half pushes up and the right half pushes down to the new shot. Split to split."
 
+    left_up: ClassVar[bool] = True  # False: the left half pushes down and the right half up
+
     def split(self, a, b, out, d, W, H, M, fps):
         e = ease(d)
+        up, down = (f"-{e}*{H}", f"{e}*{H}")             # where the old half goes
+        from_below, from_above = (f"{H}-{e}*{H}", f"-{H}+{e}*{H}")  # where the new half comes from
+        la, lb, ra, rb = ((up, from_below, down, from_above) if self.left_up
+                          else (down, from_above, up, from_below))
         return (f"{halves(a, out + 'a', M, W, H, keep=True)};{halves(b, out + 'b', M, W, H)};"
-                f"[{out}a_f][{out}a_l]overlay=x=0:y='-{e}*{H}'[{out}_1];"
-                f"[{out}_1][{out}b_l]overlay=x=0:y='{H}-{e}*{H}'[{out}_2];"
-                f"[{out}_2][{out}a_r]overlay=x={M}:y='{e}*{H}'[{out}_3];"
-                f"[{out}_3][{out}b_r]overlay=x={M}:y='-{H}+{e}*{H}'[{out}]")
+                f"[{out}a_f][{out}a_l]overlay=x=0:y='{la}'[{out}_1];"
+                f"[{out}_1][{out}b_l]overlay=x=0:y='{lb}'[{out}_2];"
+                f"[{out}_2][{out}a_r]overlay=x={M}:y='{ra}'[{out}_3];"
+                f"[{out}_3][{out}b_r]overlay=x={M}:y='{rb}'[{out}]")
+
+
+class SplitSlideReverse(SplitSlide):
+    name = "split_slide_reverse"
+    description = "Counter-slide: the left half pushes down and the right half pushes up to the new shot. Split to split."
+    left_up = False
+
+    @classmethod
+    def suits(cls, change: LayoutChange) -> bool:
+        return False
 
 
 class Squeeze(SplitTransition):
@@ -381,8 +410,8 @@ PANEL_MODES = {
 
 
 def register(registry: Registry) -> None:
-    for cls in (ColumnsOut, ColumnsIn, CenterExpand, CenterCollapse, ColumnCascade,
-                SplitOpen, SplitClose, SplitSlide, SqueezeIn, SqueezeOut, SeamShift):
+    for cls in (ColumnsOut, ColumnsIn, CenterExpand, CenterCollapse, ColumnCascade, ColumnCascadeReverse,
+                SplitOpen, SplitClose, SplitSlide, SplitSlideReverse, SqueezeIn, SqueezeOut, SeamShift):
         registry.register(cls)
     for name, (desc, mode, left, right) in PANEL_MODES.items():
         if name == PanelDrop.name:

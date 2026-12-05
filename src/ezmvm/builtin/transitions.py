@@ -39,6 +39,8 @@ XFADE_MODES = {
     "slidedown": ("slidedown", "Push the old shot out downward."),
     "smoothleft": ("smoothleft", "Soft-edged wipe to the left."),
     "smoothright": ("smoothright", "Soft-edged wipe to the right."),
+    "smoothup": ("smoothup", "Soft-edged wipe upward."),
+    "smoothdown": ("smoothdown", "Soft-edged wipe downward."),
     "circleopen": ("circleopen", "Iris open."),
     "circleclose": ("circleclose", "Iris close."),
     "radial": ("radial", "Clock wipe."),

@@ -72,7 +72,7 @@ def test_squeeze_out_closes_the_centre():
     assert (end == "b").mean() > 0.97
 
 
-@pytest.mark.parametrize("name", ["split_open", "split_close", "split_slide"])
+@pytest.mark.parametrize("name", ["split_open", "split_close", "split_slide", "split_slide_reverse"])
 def test_split_transitions_go_from_old_to_new(name):
     first, mid, last = (_frame(name, "split", "split", t) for t in (0.0, 0.5, 0.98))
     assert (first == "a").mean() > 0.97 and (last == "b").mean() > 0.97
@@ -83,6 +83,26 @@ def test_cascade_uses_two_columns_for_a_split():
     f = _frame("column_cascade", "single", "split", 0.55)
     # Two columns, the left one ahead of the right one (thirds would split the frame at W/3).
     assert (f[H // 2, :W // 2] == "b").all() and f[H // 2, -2] == "a"
+
+
+def test_split_slide_reverse_mirrors_split_slide():
+    # Halfway, the new left half has come in from below (split_slide) or above (the reverse), and the
+    # right half the other way.
+    fwd, rev = _frame("split_slide", "split", "split", 0.3), _frame("split_slide_reverse", "split", "split", 0.3)
+    l, r = W // 4, 3 * W // 4
+    assert fwd[-3, l] == "b" and fwd[2, l] == "a" and fwd[2, r] == "b" and fwd[-3, r] == "a"
+    assert rev[2, l] == "b" and rev[-3, l] == "a" and rev[-3, r] == "b" and rev[2, r] == "a"
+
+
+def test_cascade_reverse_runs_right_to_left():
+    f = _frame("column_cascade_reverse", "single", "split", 0.55)
+    assert (f[H // 2, W // 2:] == "b").all() and f[H // 2, 1] == "a"
+
+
+def test_mirrors_are_never_auto_picked():
+    pick = lambda a, b: auto_layout_transition(a, b, REG)
+    for a, b in (("split", "split_mirror"), ("single", "split"), ("triptych", "split"), ("wide_left", "wide_right")):
+        assert pick(a, b) not in ("split_slide_reverse", "column_cascade_reverse")
 
 
 def _follow_project(media, tail=None):

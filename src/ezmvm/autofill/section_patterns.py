@@ -9,7 +9,7 @@ from ..plugins import Registry
 from .draft import ShotDraft
 
 
-PATTERNS = ("alternate",)
+PATTERNS = ("alternate", "alternate_reverse")
 PATTERN_TRANSITIONS = ["panel_drop"]  # default for a pattern section that sets no transitions
 
 
@@ -18,7 +18,8 @@ def apply_section_patterns(drafts: list[ShotDraft], specs: Sequence[SectionSpec]
 
     "alternate": each generated shot keeps the previous shot's middle slots playing (they follow) and
     swaps one outer slot for new footage, alternating first slot, last slot, first slot... A shot that
-    starts the section, or follows a different layout, starts fresh.
+    starts the section, or follows a different layout, starts fresh. "alternate_reverse" is its mirror:
+    last slot, first slot, last slot...
     """
     swaps: dict[int, int] = {}
     for k, d in enumerate(drafts):
@@ -35,5 +36,6 @@ def apply_section_patterns(drafts: list[ShotDraft], specs: Sequence[SectionSpec]
             continue
         n = swaps.get(d.section, 0)
         swaps[d.section] = n + 1
-        side = 0 if n % 2 == 0 else len(names) - 1
+        first = len(names) - 1 if spec.pattern == "alternate_reverse" else 0
+        side = first if n % 2 == 0 else len(names) - 1 - first
         d.spec_slots = [SlotSpec() if j == side else SlotSpec(follow=name) for j, name in enumerate(names)]

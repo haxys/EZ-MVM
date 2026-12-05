@@ -228,7 +228,8 @@ class SectionSpec:
     layout: str = "single"
     transitions: list[str] | None = None    # pool for this section (default: transitions.pool)
     # "alternate": generated shots keep the layout's middle slots playing (they follow) and swap only the
-    # outer ones, first one side then the other (left, right, left...). Default transitions: panel_drop.
+    # outer ones, first one side then the other (left, right, left...); "alternate_reverse" starts on the
+    # right (right, left, right...). Default transitions: panel_drop.
     pattern: str | None = None
     shots: list[ShotSpec] = field(default_factory=list)  # explicit shots; the rest are generated
     effects: list[EffectSpec] | None = None  # effects for every shot that doesn't set its own

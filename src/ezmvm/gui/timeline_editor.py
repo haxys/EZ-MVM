@@ -446,6 +446,8 @@ class Inspector(QStackedWidget):
         self.s_pattern = QComboBox()
         self.s_pattern.addItem("None: every shot gets new clips", None)
         self.s_pattern.addItem("Alternate sides: keep the middle playing, swap left, then right...", "alternate")
+        self.s_pattern.addItem("Alternate sides, right first: keep the middle playing, swap right, then left...",
+                               "alternate_reverse")
         self.s_pattern.setToolTip("For generated shots. With a triptych and 1 beat per cut, the centre clip plays "
                                   "on while the left and right thirds take turns swapping to a new clip. "
                                   "Uses panel_drop unless you pick transitions (the panel_* ones swap only "

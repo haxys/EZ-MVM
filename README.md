@@ -283,10 +283,10 @@ effects = [{ type = "pulse", on = "major", zoom = 0.15 }]
 **Layout transitions.** Where the layout changes, EZ-MVM picks a transition that knows both layouts:
 `columns_in` (single to three columns: the columns slide in from the left, right and top),
 `center_expand` (three columns to single: the new shot opens in the centre column and widens),
-`center_collapse`, `columns_out` and `column_cascade`. Two-up (split) layouts get their own:
+`center_collapse`, `columns_out` and `column_cascade` (left to right; `column_cascade_reverse` runs right to left). Two-up (split) layouts get their own:
 `split_close` (single to split: the halves slide in and meet at the seam), `split_open` (split to
 single: the halves part and slide off), `split_slide` (split to split: left half pushes up, right half
-down), `squeeze_in` (split to triptych: a third clip opens at the seam and squeezes the halves into an
+down; `split_slide_reverse` is its mirror), `squeeze_in` (split to triptych: a third clip opens at the seam and squeezes the halves into an
 equal three-way split; from a 2/3 + 1/3 layout the 2/3 panel narrows instead), `squeeze_out` (the
 reverse) and `seam_shift` (between two-column layouts with the seam in different places, e.g. halves to
 2/3 + 1/3: the seam slides and both panels resize). Set `transitions.layout_change` to a list to
@@ -295,7 +295,7 @@ they cost about the same as a crossfade.
 
 **Alternating side swaps.** Set a section's `pattern = "alternate"` (the **Pattern** setting in the app)
 and its generated shots keep the middle slot playing while the outer ones take turns changing: left,
-then right, then left... With `layout = "triptych"` and `every = 1` the centre third runs one long clip
+then right, then left... (`pattern = "alternate_reverse"` starts on the right). With `layout = "triptych"` and `every = 1` the centre third runs one long clip
 while a side swaps on every beat. The swap uses a `panel_*` transition, which changes only the panels
 that get a new clip: `panel_drop` (the default: drops in from the top over the old clip), `panel_push`
 (drops in while the old clip drops out the bottom), `panel_slide` / `panel_shove` (in from the nearest

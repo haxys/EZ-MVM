@@ -61,13 +61,13 @@ def test_whole_frame_when_everything_changes():
     assert (mid[:40] == "b").all() and (mid[-40:] == "a").all()
 
 
-def _pattern_project(media, layout="triptych", **section):
+def _pattern_project(media, layout="triptych", pattern="alternate", **section):
     p = Project(base_dir=media, clips=[Clip("tall.mp4"), Clip("a.mp4"), Clip("bounce.mp4"), Clip("b.mp4")])
     p.audio.path = "song.wav"
     p.beats.min_shot = 0.25
     p.clip_sync.enabled = False
     p.sections = [SectionSpec("Hook", 0.0, bpm=120, first_beat=0.0, every=1, layout=layout,
-                              pattern="alternate", **section)]
+                              pattern=pattern, **section)]
     return p
 
 
@@ -81,6 +81,14 @@ def test_alternate_pattern_swaps_left_then_right(media):
         assert [s.follows for s in shot.slots] == [None if j == swapped else j for j in range(3)], k
         assert shot.slots[1].color == shots[0].slots[1].color  # the centre never changes
     assert {s.transition for s in shots[:-1]} == {"panel_drop"}
+
+
+def test_alternate_reverse_pattern_swaps_right_then_left(media):
+    p = _pattern_project(media, pattern="alternate_reverse")
+    tl = build_timeline(p, np.arange(0, 8, 0.5), 8.0, REG, footage=False, catalog=ProbeCatalog())
+    for k, shot in enumerate(tl.shots[1:], 1):
+        swapped = 2 if k % 2 == 1 else 0
+        assert [s.follows for s in shot.slots] == [None if j == swapped else j for j in range(3)], k
 
 
 def test_alternate_pattern_with_footage_keeps_the_centre_playing(media):
