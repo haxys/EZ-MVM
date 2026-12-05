@@ -10,6 +10,8 @@ dependencies = [
     "tomli>=2.0; python_version < '3.11'",
     "tomli-w>=1.0",
     "resvg-py>=0.2",
+    # Timeline export (OpenTimelineIO). No wheels for Intel Macs, where it would need a C++ build: skipped there.
+    "opentimelineio>=0.17; sys_platform != 'darwin' or platform_machine != 'x86_64'",
 ]
 
 [project.optional-dependencies]
@@ -47,6 +49,9 @@ builtin = "ezmvm.builtin.visual_beats:register"
 
 [project.entry-points."ezmvm.effects"]
 builtin = "ezmvm.builtin.effects:register"
+
+[project.entry-points."ezmvm.exporters"]
+builtin = "ezmvm.builtin.exporters:register"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.14", "import-linter>=2.1", "mypy>=1.15"]
@@ -98,7 +103,7 @@ type = "forbidden"
 source_modules = [
     "ezmvm.choreography", "ezmvm.storage", "ezmvm.config", "ezmvm.edit", "ezmvm.grid", "ezmvm.timeline", "ezmvm.autofill", "ezmvm.framing", "ezmvm.patterns",
     "ezmvm.clipsync", "ezmvm.effects", "ezmvm.credits", "ezmvm.plugins", "ezmvm.builtin",
-    "ezmvm.render", "ezmvm.render_cache", "ezmvm.media", "ezmvm.scenes", "ezmvm.song", "ezmvm.app",
+    "ezmvm.render", "ezmvm.render_cache", "ezmvm.media", "ezmvm.scenes", "ezmvm.song", "ezmvm.app", "ezmvm.export",
 ]
 forbidden_modules = ["PySide6", "ezmvm.gui", "ezmvm.cli"]
 
@@ -129,6 +134,7 @@ type = "forbidden"
 source_modules = [
     "ezmvm.choreography", "ezmvm.footage", "ezmvm.timeline", "ezmvm.autofill", "ezmvm.song", "ezmvm.storage",
     "ezmvm.clipsync", "ezmvm.effects", "ezmvm.edit", "ezmvm.grid", "ezmvm.framing", "ezmvm.patterns", "ezmvm.render",
+    "ezmvm.export",
 ]
 forbidden_modules = ["ezmvm.app"]
 

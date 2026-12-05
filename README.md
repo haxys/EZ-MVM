@@ -31,6 +31,7 @@ transitions you like, and press **Render video**.
 ./ezmvm.sh render my_video.toml   # render it
 ./ezmvm.sh animatic my_video.toml # quick low-res preview: color fields instead of footage
 ./ezmvm.sh timeline my_video.toml # print sections, shots and transitions as a table
+./ezmvm.sh export my_video.toml   # save the timeline for Kdenlive (my_video.otio, next to the video)
 ./ezmvm.sh beats song.mp3         # show the detected tempo
 ./ezmvm.sh split raw/ clips/      # pre-process: save every scene of every video in raw/ as a clip
 ./ezmvm.sh clipbeats clips/*.mp4 --project my_video.toml  # suggest each clip's visual beats
@@ -377,6 +378,38 @@ slots = [{ follow = "left" }, { clip = "clips/c.mp4" }, { follow = "right" }]
 
 See `examples/choreography.toml`. Projects without sections work as before: one section covering the song.
 
+### Finish the edit in another editor
+
+`ezmvm export my_video.toml` (or **Export to editor…** in the app) writes the resolved timeline as an
+[OpenTimelineIO](https://opentimeline.io) file (`.otio`). Open it in **Kdenlive 25.04 or later** with
+*File > Import > OpenTimelineIO*; DaVinci Resolve reads it too. `ezmvm export --list` shows the formats
+installed (exporters are plugins, so FCPXML or Shotcut's MLT can be added later).
+
+What carries over:
+
+- Every cut, in-point and shot length, on the output's frame grid.
+- The song on its own audio track, trimmed to the project's audio window; clips' own sound (where a slot
+  plays it) on audio tracks below.
+- Fades and dissolves as cross-dissolves (Kdenlive "mixes"), timed as rendered: the new shot fades in from the cut.
+- Section starts as timeline guides, named and colored like the sections.
+- Placeholder slots as solid color clips with their label (Kdenlive only; other editors show missing media).
+- The intro clip or logo image at the start, with everything after it moved along.
+
+What doesn't, because the format (or Kdenlive's importer) has no place for it:
+
+- **Multi-panel layouts.** Each panel is a full-frame clip on its own video track (V1, V2, V3...), and higher
+  tracks cover lower ones. The biggest or most central panel goes on the top track, so each shot still shows
+  its main picture. A guide at each such shot says which panel is on which track ("triptych: left = a.mp4 on
+  V1, ..."), to position and crop them in the editor.
+- Other transitions (wipes, slides, layout transitions, panel swaps) become plain cross-dissolves.
+- Speed: beat-sync speed changes and speed ramps are written as clip speed (ramps at their average), but
+  Kdenlive's importer ignores clip speed, so clips there play at normal speed.
+- Shot effects, overlays (the watermark), credits, the logo opener's fades and background, the song's
+  fade-out, clip sound levels and ducking.
+- The frame size: Kdenlive takes it from the footage, so check *Project > Project Settings*.
+
+The command (and the app) lists what a given project lost after each export.
+
 ### Features
 - Beat detection with a built-in NumPy tracker (no heavy dependencies), a fixed-BPM grid, or optional librosa.
 - Cut every N beats, with a minimum shot length so fast songs don't turn into strobe lights.
@@ -417,6 +450,7 @@ song ──> beat detector ──> sections + beat grids ──> shots (explicit
 | `ezmvm/edit.py` | Editing operations on the choreography (sections, pinning, tap tempo, undo), Qt-free |
 | `ezmvm/song/` | Song analysis (beats, tempo, loudness envelope) shared by the renderer, CLI and GUI |
 | `ezmvm/render/` | Render pipeline: `renderer.py` plans each FFmpeg run as a job, `jobs.py` runs them (work files, render cache); reports progress through one callback |
+| `ezmvm/export/` | Timeline export: flattens the timeline into an edit list (tracks of cuts, dissolves, markers) for exporter plugins |
 | `ezmvm/app/` | Application layer the front ends share, with no Qt: project document (open, save, unsaved changes), clip-bin imports, UI labels |
 | `ezmvm/cli.py`, `ezmvm/gui/` | Thin front ends over the same core (`gui/timeline_editor.py` is the Timeline tab) |
 
@@ -426,7 +460,8 @@ That keeps them small and lets the core schedule and test them.
 ## Writing a plugin
 
 Plugin types (in `ezmvm.plugins`): `Transition`, `BeatDetector`, `Sequencer`, `Overlay`, `Layout`,
-`SceneDetector`, `VisualBeatDetector` and `Effect`.
+`SceneDetector`, `VisualBeatDetector`, `Effect` and `Exporter` (writes an `EditList` as another editor's file;
+see `ezmvm/builtin/exporters.py`).
 A plugin is a class with a `name`; it receives its options from the project file as keyword arguments.
 A transition that sets `layout_aware = True` also gets a `ctx` describing the layouts and panel geometry
 on both sides of the cut (see `ezmvm/builtin/layout_transitions.py`). To become auto-fill's pick when the
