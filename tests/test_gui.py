@@ -607,3 +607,17 @@ def test_suggest_sections_with_style_presets(window, app):
     assert window._loaded.sections[0].every == 2
     ed.undo()
     assert [s.preset for s in window._loaded.sections] == before
+
+
+def test_effects_editor_builds_controls_for_every_effect(app):
+    from ezmvm.config import EffectSpec
+    from ezmvm.gui.effects_editor import EffectsEditor
+    from ezmvm.plugins import default_registry
+
+    reg = default_registry()
+    ed = EffectsEditor(reg)
+    assert set(ed.boxes) == set(reg.names("effects"))
+    assert set(ed.controls["beat_shake"]) == {"on", "amount", "decay", "speed", "rotate"}
+    ed.set_specs([EffectSpec("beat_shake", {"amount": 0.025}), EffectSpec("beat_pop", {"bounce": 0.3})])
+    assert {s.type: s.options for s in ed.specs()} == {"beat_pop": {"bounce": 0.3},
+                                                        "beat_shake": {"amount": 0.025}}

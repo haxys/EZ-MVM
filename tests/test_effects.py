@@ -11,7 +11,7 @@ from ezmvm.config import Clip, EffectSpec, Project, SectionSpec, ShotSpec, SlotS
 from ezmvm.effects import atempo_chain, make, setpts_expr
 from ezmvm.media import ffmpeg_exe, probe
 from ezmvm.plugins import EffectContext, Segment, TimeMap, default_registry
-from ezmvm.render import clip_sounds, render
+from ezmvm.render import clip_sounds, render, render_animatic
 from ezmvm.timeline import build_timeline, describe
 
 from conftest import make as make_media
@@ -206,3 +206,71 @@ def test_ramp_then_follow_continues_in_slow_motion(media, clock, tmp_path):
     p.output.width, p.output.height, p.output.fps, p.output.preset, p.output.crf = 96, 36, 25, "ultrafast", 0
     out = render(p)
     assert abs(probe(out).duration - 3.0) < 0.1
+
+
+# ----------------------------------------------------------------------------- pop and shake
+def _one_shot(media, tmp_path, effects, name):
+    p = Project(base_dir=media)
+    p.audio.path = "song.wav"
+    p.audio.end = 2.0
+    p.beats.min_shot = 0.25
+    p.sections = [SectionSpec("A", 0.0, bpm=60, first_beat=0.0, shots=[
+        ShotSpec(beats=2, effects=effects, slots=[SlotSpec(clip="a.mp4", sync=False)])])]
+    p.output.path = str(tmp_path / f"{name}.mp4")
+    p.output.width, p.output.height, p.output.fps, p.output.preset, p.output.crf = 160, 90, 25, "ultrafast", 0
+    return p
+
+
+def _ffexpr(expr, var, t):
+    """Evaluate a simple FFmpeg expression (if/lt/pow/max) in Python."""
+    funcs = {"iff": lambda c, a, b: a if c else b, "lt": lambda a, b: a < b, "pow": pow, "max": max}
+    return eval(expr.replace("if(", "iff(").replace(var, repr(t)), funcs)
+
+
+def test_pop_envelope_peaks_on_the_beat_and_falls_like_a_drop():
+    env = make(EffectSpec("beat_pop", {"fall": 0.4}), REG).envelope("it", [1.0])
+    at = lambda t: _ffexpr(env, "it", t)  # noqa: E731
+    assert at(0.9) == 0 and at(1.0) == 1.0          # nothing before the beat, full size on it
+    assert at(1.1) > 0.9 > at(1.2) > 0.7 > at(1.3)  # starts slowly, then speeds up
+    assert at(1.45) == 0                            # landed
+    bouncy = make(EffectSpec("beat_pop", {"fall": 0.4, "bounce": 0.5}), REG).envelope("it", [1.0])
+    assert _ffexpr(bouncy, "it", 1.6) == pytest.approx(0.25)  # top of the hop: bounce² of the pop
+    rising = make(EffectSpec("beat_pop", {"attack": 0.1}), REG).envelope("it", [1.0])
+    assert _ffexpr(rising, "it", 1.05) == pytest.approx(0.5)
+
+
+def test_shake_margin_covers_shift_and_twist():
+    ctx = _ctx()
+    calm = make(EffectSpec("beat_shake", {"rotate": 0}), REG).margin(ctx)
+    assert calm % 2 == 0 and calm >= 0.015 * 36
+    assert make(EffectSpec("beat_shake", {"rotate": 3}), REG).margin(ctx) > calm
+
+
+@pytest.mark.parametrize("effect", [
+    EffectSpec("beat_pop", {"amount": 0.3, "fall": 0.3}),
+    EffectSpec("beat_shake", {"amount": 0.08, "decay": 0.3}),
+])
+def test_pop_and_shake_move_the_picture_on_the_beat_and_settle(media, tmp_path, effect):
+    plain = render(_one_shot(media, tmp_path, [], "plain"))
+    moved = render(_one_shot(media, tmp_path, [effect], effect.type))
+    assert abs(probe(moved).duration - 2.0) < 0.1
+    diff = lambda t: np.abs(_luma(plain, t) - _luma(moved, t)).mean()  # noqa: E731
+    assert diff(1.04) > 4 * max(diff(0.7), 0.5)   # just after the beat at 1 s: the picture moved
+    assert diff(1.7) < 2.0                        # well after it: back to the plain clip
+
+
+def test_pop_and_shake_in_the_animatic(media, tmp_path):
+    p = _one_shot(media, tmp_path, [EffectSpec("beat_pop"), EffectSpec("beat_shake")], "animatic")
+    out = render_animatic(p)
+    assert abs(probe(out).duration - 2.0) < 0.15
+
+
+def test_cli_lists_every_effect_with_its_options(capsys):
+    from ezmvm.cli import main
+    assert main(["effects"]) == 0
+    out = capsys.readouterr().out
+    for name in REG.names("effects"):
+        assert f"{name}:" in out
+    assert "bounce" in out and "rotate" in out
+    assert main(["effects", "beat_shake"]) == 0
+    assert "beat_pop" not in capsys.readouterr().out

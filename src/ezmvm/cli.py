@@ -273,6 +273,29 @@ def cmd_plugins(args) -> int:
     return 0
 
 
+def cmd_effects(args) -> int:
+    """Every installed shot effect with its options, read from the plugins' own `params`."""
+    reg = default_registry()
+    names = [args.name] if args.name else reg.names("effects")
+    for name in names:
+        cls = reg.get("effects", name)
+        print(f"{name}: {cls.description}")
+        for prm in getattr(cls, "params", ()):
+            if prm.choices:
+                allowed = " | ".join(map(str, prm.choices))
+            elif isinstance(prm.default, bool):
+                allowed = "true | false"
+            else:
+                allowed = f"{prm.lo:g}..{prm.hi:g}" if prm.lo is not None and prm.hi is not None else "number"
+            default = f'"{prm.default}"' if isinstance(prm.default, str) else str(prm.default).lower()
+            print(f"  {prm.key:<10} = {default:<10} {allowed:<26} {prm.label}. {prm.help}")
+        example = ", ".join([f'type = "{name}"'] + [
+            f'{prm.key} = "{prm.default}"' if isinstance(prm.default, str) else f"{prm.key} = {str(prm.default).lower()}"
+            for prm in getattr(cls, "params", ())[:2]])
+        print(f"  e.g. effects = [{{ {example} }}]\n")
+    return 0
+
+
 def cmd_patterns(args) -> int:
     from . import patterns as pt
     from .choreography import Project
@@ -451,6 +474,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_init)
 
     sub.add_parser("plugins", help="list installed plugins").set_defaults(func=cmd_plugins)
+    p = sub.add_parser("effects", help="list the shot effects and their options (for `effects = [...]`)")
+    p.add_argument("name", nargs="?", help="show just this effect")
+    p.set_defaults(func=cmd_effects)
     p = sub.add_parser("cache", help="show or clear the render cache (reused shots and segments)")
     p.add_argument("--clear", action="store_true", help="delete everything in it")
     p.set_defaults(func=cmd_cache)

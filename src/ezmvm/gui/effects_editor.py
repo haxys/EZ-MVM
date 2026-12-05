@@ -16,6 +16,12 @@ def _title(name: str) -> str:
     return name.replace("_", " ").capitalize()
 
 
+def _places(x: float) -> int:
+    """Decimal places a number needs (0.005 -> 3), so a control can show the step and the default."""
+    text = f"{x:.6f}".rstrip("0")
+    return len(text.split(".")[1]) if "." in text else 0
+
+
 class EffectsEditor(QWidget):
     edited = Signal()
 
@@ -65,7 +71,7 @@ class EffectsEditor(QWidget):
             box = QCheckBox()
             box.toggled.connect(self._emit)
             return box
-        decimals = 0 if isinstance(p.default, int) else 2
+        decimals = 0 if isinstance(p.default, int) else max(2, _places(p.step), _places(p.default))
         spin = QDoubleSpinBox(decimals=decimals, singleStep=p.step)
         spin.setRange(p.lo if p.lo is not None else -1e6, p.hi if p.hi is not None else 1e6)
         spin.setKeyboardTracking(False)  # commit on Enter/leaving the field, not on every keystroke

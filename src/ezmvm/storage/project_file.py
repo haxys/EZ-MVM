@@ -256,6 +256,7 @@ end = 60.0
 # time_signature = "3/4"   # optional: this section's own meter
 # layout = "triptych_mirror"
 # effects = [{ type = "pulse", on = "major" }]  # frame "jumps" with the beat
+# (also beat_pop and beat_shake; `ezmvm effects` lists every effect and its options)
 
 # Optional extras, uncomment to use:
 # [intro]

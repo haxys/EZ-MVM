@@ -12,6 +12,9 @@ blinds = "ezmvm_example_plugin:Blinds"
 [project.entry-points."ezmvm.overlays"]
 cinema_bars = "ezmvm_example_plugin:CinemaBars"
 
+[project.entry-points."ezmvm.effects"]
+vignette_flash = "ezmvm_example_plugin:VignetteFlash"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
