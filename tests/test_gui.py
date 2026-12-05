@@ -562,3 +562,11 @@ def test_suggest_sections_dialog_and_apply(window, app):
     ed.undo()
     ed.undo()  # back to the single section from before
     assert [s.name for s in window._loaded.sections] == ["Verse"]
+
+
+def test_export_timeline_button(window, media, tmp_path):
+    pytest.importorskip("opentimelineio")
+    window.add_clip_paths([str(media / "a.mp4"), str(media / "b.mp4")])
+    result = window.export_timeline(str(tmp_path / "cut.otio"))
+    assert result is not None and result.path.exists() and result.format == "otio"
+    assert "Exported" in window.status.text() and window.export_btn.isEnabled()

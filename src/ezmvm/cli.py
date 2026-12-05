@@ -61,6 +61,24 @@ def cmd_timeline(args) -> int:
     return 0
 
 
+def cmd_export(args) -> int:
+    from .app import default_export_path, export_project, exporter_for, exporters
+
+    if args.list:
+        for ex in exporters():
+            why = ex.unavailable()
+            print(f"{ex.name:<8} {ex.suffix:<8} {ex.description}" + (f"  [unavailable: {why}]" if why else ""))
+        return 0
+    if not args.project:
+        print("error: give a project file (or --list)", file=sys.stderr)
+        return 2
+    project = load_project(args.project)
+    out = Path(args.output) if args.output else default_export_path(project, exporter_for(Path(), args.format))
+    result = export_project(project, out.resolve(), args.format)
+    print(result.message())
+    return 0
+
+
 def cmd_beats(args) -> int:
     from .song import analyse_song
 
@@ -287,6 +305,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("project")
     p.add_argument("--with-clips", action="store_true", help="resolve footage as the final render would")
     p.set_defaults(func=cmd_timeline)
+
+    p = sub.add_parser("export", help="export the timeline for another editor (OpenTimelineIO: Kdenlive, Resolve)",
+                       description="Write the resolved timeline (cuts, in-points, the song, dissolves, section "
+                                   "guides) as another editor's project. In Kdenlive 25.04+: File > Import > "
+                                   "OpenTimelineIO. Prints what the format could not carry over.")
+    p.add_argument("project", nargs="?")
+    p.add_argument("-o", "--output", help="file to write (default: next to the video, e.g. video.otio)")
+    p.add_argument("-f", "--format", help="exporter name (default: from the output's extension, else otio)")
+    p.add_argument("--list", action="store_true", help="list the export formats")
+    p.set_defaults(func=cmd_export)
 
     p = sub.add_parser("beats", help="detect beats in an audio file")
     p.add_argument("audio")

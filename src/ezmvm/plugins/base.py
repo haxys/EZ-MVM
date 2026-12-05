@@ -11,9 +11,12 @@ import random
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, Iterable, Sequence
+from typing import TYPE_CHECKING, Any, ClassVar, Iterable, Sequence
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from ..export.model import EditList
 
 
 class Plugin(ABC):
@@ -395,3 +398,26 @@ def pick_peaks(times: np.ndarray, strength: np.ndarray, min_gap: float = 0.25, s
         if all(abs(t - u) >= min_gap for u, _ in kept):
             kept.append((t, s))
     return sorted(round(t, 3) for t, _ in kept)
+
+
+# --------------------------------------------------------------------------- exporters
+class Exporter(Plugin):
+    """Writes a finished edit to another editor's project format, so a cut can be finished there.
+
+    The core flattens the timeline into an EditList (tracks of cuts, dissolves and markers, on the output's
+    frame grid; see ezmvm.export) and hands it over; the exporter only translates it.
+    """
+
+    #: File name extension, with the dot (".otio").
+    suffix: ClassVar[str] = ""
+    #: What the format is called in file dialogs, e.g. "OpenTimelineIO (Kdenlive, DaVinci Resolve)".
+    label: ClassVar[str] = ""
+
+    def unavailable(self) -> str | None:
+        """Why this exporter can't run here (e.g. a missing library), or None when it can."""
+        return None
+
+    @abstractmethod
+    def write(self, edit: "EditList", path: Path) -> list[str]:
+        """Write `edit` to `path`. Returns what the format (or the editors that read it) can't carry, in plain
+        words, on top of `edit.dropped`."""
