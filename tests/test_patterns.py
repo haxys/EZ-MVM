@@ -152,3 +152,37 @@ def test_round_trip(tmp_path):
     save_project(p, tmp_path / "p.toml")
     q = load_project(tmp_path / "p.toml")
     assert q.patterns == p.patterns and q.variety.patterns == ["Triptych"]
+
+
+# Left-right mirror images. Layouts list their slots left to right, so a step's mirror reverses its roles.
+MIRROR_LAYOUTS = {"wide_left": "wide_right", "wide_right": "wide_left"}
+MIRROR_TRANSITIONS = {"split_slide": "split_slide_reverse", "split_slide_reverse": "split_slide",
+                      "column_cascade": "column_cascade_reverse", "column_cascade_reverse": "column_cascade"}
+
+
+def _shape(steps):
+    """A pattern's steps with roles renamed by first appearance, so A/B/C naming doesn't matter."""
+    names: dict[str, str] = {}
+    canon = lambda r: names.setdefault(r, chr(ord("A") + len(names))) if r else ""
+    return tuple((layout, bars, tuple(canon(r) for r in roles), tr) for layout, bars, roles, tr in steps)
+
+
+def _steps(pattern, mirrored=False):
+    out = []
+    for st in pattern.steps:
+        roles = list(st.roles) + [""] * (len(REG.get("layouts", st.layout).slots) - len(st.roles))
+        if mirrored:
+            out.append((MIRROR_LAYOUTS.get(st.layout, st.layout), st.bars, roles[::-1],
+                        MIRROR_TRANSITIONS.get(st.transition, st.transition)))
+        else:
+            out.append((st.layout, st.bars, roles, st.transition))
+    return out
+
+
+def test_every_lopsided_builtin_pattern_has_its_mirror():
+    builtins = pt.builtin_patterns()
+    shapes = {_shape(_steps(p)): p for p in builtins}
+    for p in builtins:
+        mirror = shapes.get(_shape(_steps(p, mirrored=True)))
+        assert mirror is not None, f"'{p.name}' has no mirrored twin"
+        assert mirror.weight == p.weight, f"'{p.name}' and '{mirror.name}' should share the weight"

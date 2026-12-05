@@ -7,7 +7,7 @@ Third-party packages add plugins by declaring an entry point in their pyproject.
     my_pack = "my_package:register"        # or a function(registry) that registers several
 
 Groups: ezmvm.transitions, ezmvm.beat_detectors, ezmvm.sequencers, ezmvm.overlays, ezmvm.layouts,
-ezmvm.scene_detectors, ezmvm.visual_beat_detectors, ezmvm.effects.
+ezmvm.scene_detectors, ezmvm.visual_beat_detectors, ezmvm.effects, ezmvm.exporters.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import logging
 from importlib.metadata import entry_points
 from typing import Any, Literal, overload
 
-from .base import (BeatDetector, Effect, EffectContext, Layout, LayoutChange, Param, Segment, TimeMap, Overlay, OverlayContext, Panel, Plugin, SceneDetector, Sequencer, Shot,
+from .base import (BeatDetector, Effect, EffectContext, Exporter, Layout, LayoutChange, Param, Segment, TimeMap, Overlay, OverlayContext, Panel, Plugin, SceneDetector, Sequencer, Shot,
                    SourceClip, Transition, TransitionContext, VisualBeatDetector, pick_peaks)
 
 log = logging.getLogger(__name__)
@@ -31,6 +31,7 @@ GROUPS: dict[str, type[Plugin]] = {
     "scene_detectors": SceneDetector,
     "visual_beat_detectors": VisualBeatDetector,
     "effects": Effect,
+    "exporters": Exporter,
 }
 
 
@@ -82,6 +83,8 @@ class Registry:
     @overload
     def get(self, group: Literal["effects"], name: str) -> type[Effect]: ...
     @overload
+    def get(self, group: Literal["exporters"], name: str) -> type[Exporter]: ...
+    @overload
     def get(self, group: str, name: str) -> type[Plugin]: ...
 
     def get(self, group: str, name: str) -> type[Plugin]:
@@ -102,6 +105,8 @@ class Registry:
     @overload
     def create(self, group: Literal["overlays"], name: str, **options: Any) -> Overlay: ...
     @overload
+    def create(self, group: Literal["exporters"], name: str, **options: Any) -> Exporter: ...
+    @overload
     def create(self, group: str, name: str, **options: Any) -> Plugin: ...
 
     def create(self, group: str, name: str, **options: Any) -> Plugin:
@@ -121,4 +126,4 @@ def default_registry() -> Registry:
 __all__ = ["Registry", "default_registry", "PluginError", "GROUPS", "Plugin", "Transition", "BeatDetector",
            "Sequencer", "SceneDetector", "Overlay", "OverlayContext", "Shot", "SourceClip", "Layout", "LayoutChange", "Panel",
            "TransitionContext",
-           "VisualBeatDetector", "pick_peaks", "Effect", "EffectContext", "Param", "Segment", "TimeMap"]
+           "VisualBeatDetector", "pick_peaks", "Effect", "EffectContext", "Exporter", "Param", "Segment", "TimeMap"]

@@ -488,3 +488,85 @@ def test_section_variety_override(window):
     assert window._loaded.sections[0].variety.lengths is True
     box.setCheckState(Qt.PartiallyChecked)
     assert window._loaded.sections[0].variety is None
+
+
+def test_logo_opener_and_watermark_settings_round_trip(window, tmp_path):
+    ex = window.extras
+    ex.intro_box.setChecked(True)
+    ex.intro_pick.setText("intro.mp4")
+    assert not ex.intro_fade.isEnabled()  # a clip plays as it is
+    ex.intro_pick.setText("logo.svg")
+    assert ex.intro_fade.isEnabled() and "Logo opener" in ex.intro_hint.text()
+    ex.intro_dur.setValue(4)
+    ex.intro_scale.setValue(30)
+    ex.intro_bg.setText("#101010")
+    ex.wm_box.setChecked(True)
+    ex.wm_pick.setText("logo.png")
+    window._select(ex.wm_pos, "top-left")
+
+    p = window.project_from_widgets()
+    assert (p.intro.path, p.intro.duration, p.intro.fade, p.intro.scale, p.intro.background) == \
+        ("logo.svg", 4.0, None, 0.3, "#101010")  # an unchanged fade stays at its default
+    assert p.overlays[0].options["position"] == "top-left"
+    save_project(p, tmp_path / "logo.toml")
+    window.open_project(str(tmp_path / "logo.toml"))
+    assert ex.intro_scale.value() == 30 and ex.intro_dur.value() == 4 and ex.intro_bg.text() == "#101010"
+    assert ex.wm_pos.currentData() == "top-left" and ex.wm_pos.currentText() == "Top left corner"
+
+
+def test_suggest_sections_dialog_and_apply(window, app):
+    from ezmvm.gui.section_suggest import SectionSuggestDialog
+    from ezmvm.song import SectionOptions, SuggestedSection
+
+    found = [SuggestedSection(0.0, 4.0, 0, 2, "A", "low", 0.0, 1),
+             SuggestedSection(4.0, 6.0, 2, 1, "B", "high", 1.0, 1),
+             SuggestedSection(6.0, 8.0, 3, 1, "A", "low", 0.0, 2)]
+    asked: list[SectionOptions] = []
+
+    def analyse(opts):
+        asked.append(opts)
+        if opts.phrase == 8:
+            raise ValueError("no luck")
+        return found
+    dlg = SectionSuggestDialog(None, analyse, pinned=3)
+    assert dlg.table.rowCount() == 3 and dlg.table.item(1, 2).text() == "B1 · high"
+    assert "3 sections, 2 kinds (A, B)" in dlg.status.text() and dlg.apply_btn.isEnabled()
+    dlg.sensitivity.setValue(0.9)
+    assert asked[-1].sensitivity == 0.9
+    dlg.phrase.setCurrentIndex(dlg.phrase.findData(8))
+    assert "no luck" in dlg.status.text() and not dlg.apply_btn.isEnabled()
+
+    class Fake:
+        suggestions = found
+
+        def exec(self):
+            return 1
+    ed = window.timeline
+    window._loaded.sections[0].layout = "triptych"
+    assert ed.suggest_sections(Fake())
+    secs = window._loaded.sections
+    assert [(s.name, s.start, s.group, s.energy, s.layout) for s in secs] == [
+        ("A1 · low", 0.0, "A", "low", "triptych"), ("B1 · high", 4.0, "B", "high", "triptych"),
+        ("A2 · low", 6.0, "A", "low", "triptych")]
+    assert [s.name for s in ed.tl.sections] == ["A1 · low", "B1 · high", "A2 · low"]
+
+    # The inspector shows and edits what was found.
+    ed.select_section(1)
+    assert ed.inspector.s_group.text() == "B" and ed.inspector.s_energy.currentData() == "high"
+    ed.inspector.s_energy.setCurrentIndex(ed.inspector.s_energy.findData("mid"))
+    ed.inspector.s_group.setText("c")
+    ed.inspector.s_group.editingFinished.emit()
+    assert (secs[1].energy, secs[1].group) == ("mid", "C")
+
+    ed.undo()
+    ed.undo()
+    ed.undo()  # back to the single section from before
+    assert [s.name for s in window._loaded.sections] == ["Verse"]
+
+
+def test_export_timeline_button(window, media, tmp_path):
+    pytest.importorskip("opentimelineio")
+    window.add_clip_paths([str(media / "a.mp4"), str(media / "b.mp4")])
+    result = window.export_timeline(str(tmp_path / "cut.otio"))
+    assert result is not None and result.path.exists() and result.format == "otio"
+    assert "Exported" in window.status.text() and window.export_btn.isEnabled()

@@ -125,6 +125,10 @@ class MainWindow(QMainWindow):
         self.render_btn = QPushButton("Render video")
         self.render_btn.setDefault(True)
         self.render_btn.clicked.connect(lambda: self.start_render())
+        self.export_btn = QPushButton("Export to editor…")
+        self.export_btn.setToolTip("Save the timeline for another video editor: cuts, in-points, the song, "
+                                   "dissolves and section guides. Kdenlive 25.04+: File > Import > OpenTimelineIO.")
+        self.export_btn.clicked.connect(lambda: self.export_timeline())
         self.cancel_btn = QPushButton("Cancel")
         self.cancel_btn.setEnabled(False)
         self.cancel_btn.clicked.connect(self.cancel_render)
@@ -133,7 +137,7 @@ class MainWindow(QMainWindow):
         for b in (open_btn, save_btn, save_as_btn):
             buttons.addWidget(b)
         buttons.addStretch(1)
-        for b in (self.analyse_btn, self.animatic_btn, self.render_btn, self.cancel_btn):
+        for b in (self.analyse_btn, self.animatic_btn, self.export_btn, self.render_btn, self.cancel_btn):
             buttons.addWidget(b)
 
         tabs.currentChanged.connect(lambda i: self.timeline.reload() if tabs.widget(i) is self.timeline else None)
@@ -342,6 +346,41 @@ class MainWindow(QMainWindow):
         else:
             self.edit.bpm_label.setText("No clear beat found. Try the 'fixed' detector.")
 
+    def export_timeline(self, path: str | None = None, fmt: str | None = None):
+        """Ask where (unless `path` is given) and write the timeline for another editor. Returns the ExportResult,
+        or None if nothing was written."""
+        from ezmvm.app import default_export_path, export_project, exporters
+        p = self.project_from_widgets()
+        problems = p.validate()
+        if problems:
+            QMessageBox.warning(self, "Not ready to export", "\n".join(problems))
+            return None
+        if path is None:
+            usable = [ex for ex in exporters(self.registry) if ex.unavailable() is None]
+            if not usable:
+                why = next((ex.unavailable() for ex in exporters(self.registry)), None) or "No export formats installed."
+                QMessageBox.warning(self, "Can't export", why)
+                return None
+            filters = {f"{ex.label} (*{ex.suffix})": ex.name for ex in usable}
+            start = str(default_export_path(p, usable[0]))
+            path, chosen = QFileDialog.getSaveFileName(self, "Export timeline", start, ";;".join(filters))
+            if not path:
+                return None
+            fmt = filters.get(chosen, fmt)
+        try:
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            result = export_project(p, Path(path), fmt, self.registry)
+        except Exception as exc:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.critical(self, "Export failed", str(exc))
+            return None
+        QApplication.restoreOverrideCursor()
+        self.status.setText(f"Exported: {result.path}")
+        self.log_view.appendPlainText(result.message())
+        if QApplication.platformName() != "offscreen":
+            QMessageBox.information(self, "Timeline exported", result.message())
+        return result
+
     def start_render(self, animatic: bool = False) -> None:
         p = self.project_from_widgets()
         problems = p.validate(animatic=animatic)
@@ -369,6 +408,7 @@ class MainWindow(QMainWindow):
         self.render_btn.setEnabled(not busy)
         self.animatic_btn.setEnabled(not busy)
         self.analyse_btn.setEnabled(not busy)
+        self.export_btn.setEnabled(not busy)
         self.cancel_btn.setEnabled(busy)
         if busy:
             self.progress.setValue(0)

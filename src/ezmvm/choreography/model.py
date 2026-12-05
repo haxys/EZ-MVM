@@ -100,6 +100,8 @@ class VarietySettings:
     patterns: list[str] | None = None  # patterns auto-fill may use (default: all of them)
 
 
+ENERGY_LEVELS = ("low", "mid", "high")  # a section's energy, as auto sections measures it
+
 # What Wild Card turns on. Not swing: that is the song's (or section's) feel, not a creative variation.
 VARIETY_TOGGLES = ("clips", "transitions", "lengths", "syncopation", "layouts")
 
@@ -169,10 +171,34 @@ class ClipSyncSettings:
     # Major beats (the first of each bar) come from beats.time_signature (or a section's own).
 
 
+INTRO_FADE = 1.0         # seconds a logo opener takes to fade in from black, and again to fade out
+INTRO_SCALE = 0.5        # a logo opener's logo fits in this fraction of the frame's width and height
+INTRO_BACKGROUND = "black"
+
+
 @dataclass
 class IntroSettings:
+    """Something played before the video: a video clip, or a still image (PNG, SVG, ...: a logo opener that
+    fades in from black, holds, and fades back to black before the video begins)."""
+
     path: str
-    duration: float = 3.0      # only used for the placeholder when the file is missing (animatics)
+    # Image: how long the whole opener lasts. Clip: only sizes the placeholder when the file is missing (animatics).
+    duration: float = 3.0
+    # Logo opener only (None = the INTRO_* defaults, so project files only carry what was changed).
+    fade: float | None = None        # seconds of fade in, and of fade out
+    scale: float | None = None       # the logo fits in this fraction of the frame
+    background: str | None = None    # color behind the logo (an FFmpeg color name or #RRGGBB)
+
+    @property
+    def fade_seconds(self) -> float:
+        """The fade in (and out), never longer than half the opener."""
+        fade = INTRO_FADE if self.fade is None else self.fade
+        return max(0.0, min(fade, self.duration / 2))
+
+    @property
+    def is_image(self) -> bool:
+        """True for a logo opener (a still image), False for an intro clip."""
+        return Path(self.path).suffix.lower() in IMAGE_SUFFIXES
 
 
 # ---------------------------------------------------------------- choreography
@@ -228,11 +254,16 @@ class SectionSpec:
     layout: str = "single"
     transitions: list[str] | None = None    # pool for this section (default: transitions.pool)
     # "alternate": generated shots keep the layout's middle slots playing (they follow) and swap only the
-    # outer ones, first one side then the other (left, right, left...). Default transitions: panel_drop.
+    # outer ones, first one side then the other (left, right, left...); "alternate_reverse" starts on the
+    # right (right, left, right...). Default transitions: panel_drop.
     pattern: str | None = None
     shots: list[ShotSpec] = field(default_factory=list)  # explicit shots; the rest are generated
     effects: list[EffectSpec] | None = None  # effects for every shot that doesn't set its own
     variety: SectionVariety | None = None    # overrides of the project's [variety] for this section
+    # What auto sections found (ezmvm/song/sections.py): sections that sound alike share a letter ("A", "B"...),
+    # and each has an energy level, "low", "mid" or "high", relative to the rest of the song.
+    group: str | None = None
+    energy: str | None = None
 
 
 def effective_variety(project: "Project", spec: SectionSpec | None = None) -> VarietySettings:
@@ -280,7 +311,7 @@ class CreditsSettings:
 
 
 CREDITS_PLACEMENTS = ("append", "overlap")
-IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".svg", ".svgz")  # PNG, WebP and SVG keep transparency
 
 
 def credits_background_image(project: "Project") -> Path | None:

@@ -29,13 +29,13 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 from ezmvm.storage import project_to_dict
 from ezmvm import edit
 from ezmvm.app import SHAPE_FILTERS, PreviewAudio, clock, shot_summary, slot_notes, VARIETY_LABELS, WILD_CARD_LABEL, BinEntry, bin_entries, bin_rows
-from ezmvm.choreography import Project, SectionVariety, SlotSpec
+from ezmvm.choreography import ENERGY_LEVELS, Project, SectionVariety, SlotSpec
 from ezmvm.grid import SUBDIVISION_NAMES, SUBDIVISIONS, TIME_SIGNATURES, parse_meter, tidy
 from ezmvm.gui.effects_editor import EffectsEditor
 from ezmvm.gui.widgets import VIDEO_FILTER, FilePicker
 from ezmvm.media import ProbeCatalog, cache_dir, file_key, probe, thumbnail
 from ezmvm.plugins import Registry
-from ezmvm.song import SongAnalysis, analyse_song, song_key
+from ezmvm.song import SongAnalysis, analyse_song, song_key, suggest_song_sections
 from ezmvm.timeline import Timeline, build_timeline
 from ezmvm.timeline.model import Slot
 
@@ -446,6 +446,8 @@ class Inspector(QStackedWidget):
         self.s_pattern = QComboBox()
         self.s_pattern.addItem("None: every shot gets new clips", None)
         self.s_pattern.addItem("Alternate sides: keep the middle playing, swap left, then right...", "alternate")
+        self.s_pattern.addItem("Alternate sides, right first: keep the middle playing, swap right, then left...",
+                               "alternate_reverse")
         self.s_pattern.setToolTip("For generated shots. With a triptych and 1 beat per cut, the centre clip plays "
                                   "on while the left and right thirds take turns swapping to a new clip. "
                                   "Uses panel_drop unless you pick transitions (the panel_* ones swap only "
@@ -458,6 +460,15 @@ class Inspector(QStackedWidget):
             item.setCheckState(Qt.CheckState.Unchecked)
             self.s_trans.addItem(item)
         self.s_color = QPushButton("Color…")
+        self.s_group = QLineEdit(objectName="s_group", placeholderText="none")
+        self.s_group.setToolTip("Sections that sound alike share a letter (A, B, C...). Suggest sections fills "
+                                "this in; change it if two parts are really the same (or not).")
+        self.s_energy = QComboBox(objectName="s_energy")
+        self.s_energy.addItem("—", None)
+        for level in ENERGY_LEVELS:
+            self.s_energy.addItem(level, level)
+        self.s_energy.setToolTip("How intense this part of the song is, relative to the rest. Suggest sections "
+                                 "measures it; set it yourself if it got it wrong.")
         self.s_info = QLabel()
         self.s_info.setWordWrap(True)
         f.addRow("Name", self.s_name)
@@ -466,6 +477,8 @@ class Inspector(QStackedWidget):
         f.addRow("Cut every N beats", self.s_every)
         f.addRow("Layout", self.s_layout)
         f.addRow("Pattern", self.s_pattern)
+        f.addRow("Repeat group", self.s_group)
+        f.addRow("Energy", self.s_energy)
         f.addRow("Transitions\n(none = global)", self.s_trans)
         # Variety overrides: a partly-checked box follows the project's setting (Settings tab).
         vbox = QVBoxLayout()
@@ -506,6 +519,8 @@ class Inspector(QStackedWidget):
             if self.s_trans.item(i).checkState() == Qt.CheckState.Checked] or None))
         self.s_patterns.itemChanged.connect(lambda _i: self._patterns_edited())
         self.s_color.clicked.connect(self._pick_color)
+        self.s_group.editingFinished.connect(setter("group", lambda: self.s_group.text().strip().upper() or None))
+        self.s_energy.currentIndexChanged.connect(setter("energy", self.s_energy.currentData))
         self.s_effects.edited.connect(setter("effects", lambda: self.s_effects.specs() or None))
         return w
 
@@ -566,6 +581,8 @@ class Inspector(QStackedWidget):
         self.s_every.setValue(spec.every or 0)
         self.s_layout.setCurrentText(spec.layout)
         self.s_pattern.setCurrentIndex(max(0, self.s_pattern.findData(spec.pattern)) if spec.pattern else 0)
+        self.s_group.setText(spec.group or "")
+        self.s_energy.setCurrentIndex(max(0, self.s_energy.findData(spec.energy)) if spec.energy else 0)
         pool = set(spec.transitions or [])
         for i in range(self.s_trans.count()):
             it = self.s_trans.item(i)
@@ -942,6 +959,9 @@ class TimelineEditor(QWidget):
         self.play_btn.setToolTip("Play / pause (Space)")
         add_btn = QToolButton(text="+ Section at playhead")
         add_btn.setToolTip("Split the section under the playhead (S)")
+        suggest_btn = QToolButton(text="Suggest sections…", objectName="suggest_sections")
+        suggest_btn.setToolTip("Find where the song changes, which parts repeat and how hard each hits, then "
+                               "review the suggestions before they replace the sections")
         self.tap_btn = QToolButton(text="Tap tempo")
         self.tap_btn.setToolTip("While playing, tap T on the beat (4+ taps) to set the section's tempo")
         zoom_in, zoom_out = QToolButton(text="Zoom +"), QToolButton(text="Zoom −")
@@ -954,7 +974,7 @@ class TimelineEditor(QWidget):
                                  "lane, where right-click splits land, the step of a shot's length, and where "
                                  "dragged section boundaries snap (hold Alt to drag freely).")
         self.status = QLabel()
-        for wdg in (self.play_btn, add_btn, self.tap_btn, zoom_in, zoom_out, undo, redo, refresh, self.grid_box):
+        for wdg in (self.play_btn, add_btn, suggest_btn, self.tap_btn, zoom_in, zoom_out, undo, redo, refresh, self.grid_box):
             bar.addWidget(wdg)
         bar.addStretch(1)
         bar.addWidget(self.status)
@@ -1020,6 +1040,7 @@ class TimelineEditor(QWidget):
         self.inspector.changed.connect(self._apply_inspector)
         self.play_btn.clicked.connect(self.toggle_play)
         add_btn.clicked.connect(lambda: self.add_section(self.canvas.playhead))
+        suggest_btn.clicked.connect(lambda: self.suggest_sections())
         self.tap_btn.clicked.connect(self.tap)
         zoom_in.clicked.connect(lambda: self.canvas.set_zoom(self.canvas.pps * 1.5))
         zoom_out.clicked.connect(lambda: self.canvas.set_zoom(self.canvas.pps / 1.5))
@@ -1176,6 +1197,26 @@ class TimelineEditor(QWidget):
         if self.apply(lambda p, tl: edit.add_section(p, tl, at)):
             self.select_section(edit.section_at(self._built, at))
 
+    def suggest_sections(self, dialog=None) -> bool:
+        """Open the Suggest sections dialog; on Apply, replace the sections (one undo step). Returns applied.
+        Tests pass a ready `dialog` (anything with exec() and .suggestions)."""
+        if self.tl is None:
+            return False
+        if dialog is None:
+            from ezmvm.gui.section_suggest import SectionSuggestDialog
+            project = self.current()
+            dialog = SectionSuggestDialog(self, lambda o: suggest_song_sections(project, self.registry, o),
+                                          pinned=edit.pinned_shot_count(self.base()))
+        if not dialog.exec() or not dialog.suggestions:
+            return False
+        found = list(dialog.suggestions)
+        if not self.apply(lambda p, tl: edit.apply_section_suggestions(p, found)):
+            return False
+        self.inspector.clear()
+        self.canvas.selected_section = self.canvas.selected_shot = None
+        self.status.setText(f"{len(found)} sections suggested. Drag a boundary to move it; Undo restores the old ones.")
+        return True
+
     def remove_section(self, i: int) -> None:
         idx = self._built.sections[i].spec_index
         if self.apply(lambda p, tl: edit.remove_section(p, idx)):
@@ -1235,6 +1276,8 @@ class TimelineEditor(QWidget):
             menu.addAction(f"Rename '{self._built.sections[i].name}'…", lambda: self.rename_section(i))
             act = menu.addAction(f"Delete '{self._built.sections[i].name}'", lambda: self.remove_section(i))
             act.setEnabled(len(self._built.sections) > 1)
+            menu.addSeparator()
+            menu.addAction("Suggest sections from the song…", lambda: self.suggest_sections())
         elif lane == "shots":
             k = edit.shot_at(self._built, t)
             shot = self._built.shots[k]

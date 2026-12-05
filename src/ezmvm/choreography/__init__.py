@@ -2,6 +2,7 @@
 
 from .model import (
     AnimaticSettings,
+    ENERGY_LEVELS,
     AudioSettings,
     BeatSettings,
     CREDITS_PLACEMENTS,
@@ -10,6 +11,9 @@ from .model import (
     CreditsSettings,
     EffectSpec,
     IMAGE_SUFFIXES,
+    INTRO_BACKGROUND,
+    INTRO_FADE,
+    INTRO_SCALE,
     IntroSettings,
     OutputSettings,
     OverlaySpec,
@@ -31,6 +35,7 @@ from .rules import problems
 
 __all__ = [
     "AnimaticSettings",
+    "ENERGY_LEVELS",
     "AudioSettings",
     "BeatSettings",
     "CREDITS_PLACEMENTS",
@@ -39,6 +44,9 @@ __all__ = [
     "CreditsSettings",
     "EffectSpec",
     "IMAGE_SUFFIXES",
+    "INTRO_BACKGROUND",
+    "INTRO_FADE",
+    "INTRO_SCALE",
     "IntroSettings",
     "OutputSettings",
     "OverlaySpec",

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ..grid import SUBDIVISIONS, parse_meter
-from .model import CREDITS_PLACEMENTS, Project, credits_background_image
+from .model import CREDITS_PLACEMENTS, ENERGY_LEVELS, Project, credits_background_image
 
 
 def problems(project: Project, animatic: bool = False) -> list[str]:
@@ -48,6 +48,9 @@ def problems(project: Project, animatic: bool = False) -> list[str]:
         for sh in sec.shots:
             if sh.beats is not None and sh.beats <= 0:
                 out.append(f"Shot lengths must be more than 0 beats (section '{sec.name}').")
+    for sec in project.sections:
+        if sec.energy is not None and sec.energy not in ENERGY_LEVELS:
+            out.append(f"Section energy must be low, mid or high (section '{sec.name}').")
     if not 0 <= project.audio.duck <= 1:
         out.append("audio.duck must be between 0 and 1.")
     for sec in project.sections:

@@ -31,6 +31,7 @@ transitions you like, and press **Render video**.
 ./ezmvm.sh render my_video.toml   # render it
 ./ezmvm.sh animatic my_video.toml # quick low-res preview: color fields instead of footage
 ./ezmvm.sh timeline my_video.toml # print sections, shots and transitions as a table
+./ezmvm.sh export my_video.toml   # save the timeline for Kdenlive (my_video.otio, next to the video)
 ./ezmvm.sh beats song.mp3         # show the detected tempo
 ./ezmvm.sh split raw/ clips/      # pre-process: save every scene of every video in raw/ as a clip
 ./ezmvm.sh clipbeats clips/*.mp4 --project my_video.toml  # suggest each clip's visual beats
@@ -95,9 +96,22 @@ shape, so the `wide` 2/3 takes widescreen clips and the `narrow` third vertical 
 centred in its panel, so moves between layouts (halves to 2/3, 2/3 to three columns) stay smooth. Later panels
 in a layout are drawn on top of earlier ones, so a layout plugin can overlap panels.
 
+**Suggest sections.** Rather than marking sections by ear, let the app find them: **Suggest sections…** on
+the Timeline tab (or `ezmvm sections project.toml`) measures every bar of the song (loudness, brightness, how
+busy it is, its timbre and which notes play), marks a boundary where the music stops resembling what came
+before, and snaps it to a 4- or 8-bar phrase. Sections that sound alike share a letter and a color (`A1`,
+`B1`, `A2`...), and each gets an energy level, low, mid or high, relative to the rest of the song. It doesn't
+guess at "verse" or "chorus": repetition and energy can be measured, song-part names can't. Review the list,
+tune the phrase length, shortest section, sensitivity and repeat similarity, then **Apply**: the suggestions
+replace the sections, keeping their tempo, layout, transitions, effects and variety settings (pinned shots
+are dropped; Undo brings everything back). Drag boundaries, rename or delete sections afterwards as usual, and
+correct a section's repeat group or energy in its panel. From the CLI, `--apply` writes them into the
+project file (`--force` if that drops pinned shots). When the song starts on a pickup, the beats before the
+first downbeat get a short `Lead-in` section, so every other section counts its bars from a real "one".
+
 **Timeline editor.** The app's **Timeline** tab shows the song's waveform, its sections, the beat grid,
 every shot (with a small icon of its layout) and the transitions between them. You can:
-- right-click the section lane to add, rename or delete sections, and drag the white handles to move them
+- right-click the section lane to add, rename or delete sections (or suggest them from the song), and drag the white handles to move them
   (**S** adds a section at the playhead);
 - click a section to set its tempo, time signature, cut pacing, layout, transition pool and color;
 - click a shot to change its length in beats (fractions too: 2.5 ends on a half beat), layout, outgoing
@@ -283,10 +297,10 @@ effects = [{ type = "pulse", on = "major", zoom = 0.15 }]
 **Layout transitions.** Where the layout changes, EZ-MVM picks a transition that knows both layouts:
 `columns_in` (single to three columns: the columns slide in from the left, right and top),
 `center_expand` (three columns to single: the new shot opens in the centre column and widens),
-`center_collapse`, `columns_out` and `column_cascade`. Two-up (split) layouts get their own:
+`center_collapse`, `columns_out` and `column_cascade` (left to right; `column_cascade_reverse` runs right to left). Two-up (split) layouts get their own:
 `split_close` (single to split: the halves slide in and meet at the seam), `split_open` (split to
 single: the halves part and slide off), `split_slide` (split to split: left half pushes up, right half
-down), `squeeze_in` (split to triptych: a third clip opens at the seam and squeezes the halves into an
+down; `split_slide_reverse` is its mirror), `squeeze_in` (split to triptych: a third clip opens at the seam and squeezes the halves into an
 equal three-way split; from a 2/3 + 1/3 layout the 2/3 panel narrows instead), `squeeze_out` (the
 reverse) and `seam_shift` (between two-column layouts with the seam in different places, e.g. halves to
 2/3 + 1/3: the seam slides and both panels resize). Set `transitions.layout_change` to a list to
@@ -295,7 +309,7 @@ they cost about the same as a crossfade.
 
 **Alternating side swaps.** Set a section's `pattern = "alternate"` (the **Pattern** setting in the app)
 and its generated shots keep the middle slot playing while the outer ones take turns changing: left,
-then right, then left... With `layout = "triptych"` and `every = 1` the centre third runs one long clip
+then right, then left... (`pattern = "alternate_reverse"` starts on the right). With `layout = "triptych"` and `every = 1` the centre third runs one long clip
 while a side swaps on every beat. The swap uses a `panel_*` transition, which changes only the panels
 that get a new clip: `panel_drop` (the default: drops in from the top over the old clip), `panel_push`
 (drops in while the old clip drops out the bottom), `panel_slide` / `panel_shove` (in from the nearest
@@ -364,12 +378,49 @@ slots = [{ follow = "left" }, { clip = "clips/c.mp4" }, { follow = "right" }]
 
 See `examples/choreography.toml`. Projects without sections work as before: one section covering the song.
 
+### Finish the edit in another editor
+
+`ezmvm export my_video.toml` (or **Export to editor…** in the app) writes the resolved timeline as an
+[OpenTimelineIO](https://opentimeline.io) file (`.otio`). Open it in **Kdenlive 25.04 or later** with
+*File > Import > OpenTimelineIO*; DaVinci Resolve reads it too. `ezmvm export --list` shows the formats
+installed (exporters are plugins, so FCPXML or Shotcut's MLT can be added later).
+
+What carries over:
+
+- Every cut, in-point and shot length, on the output's frame grid.
+- The song on its own audio track, trimmed to the project's audio window; clips' own sound (where a slot
+  plays it) on audio tracks below.
+- Fades and dissolves as cross-dissolves (Kdenlive "mixes"), timed as rendered: the new shot fades in from the cut.
+- Section starts as timeline guides, named and colored like the sections.
+- Placeholder slots as solid color clips with their label (Kdenlive only; other editors show missing media).
+- The intro clip or logo image at the start, with everything after it moved along.
+
+What doesn't, because the format (or Kdenlive's importer) has no place for it:
+
+- **Multi-panel layouts.** Each panel is a full-frame clip on its own video track (V1, V2, V3...), and higher
+  tracks cover lower ones. The biggest or most central panel goes on the top track, so each shot still shows
+  its main picture. A guide at each such shot says which panel is on which track ("triptych: left = a.mp4 on
+  V1, ..."), to position and crop them in the editor.
+- Other transitions (wipes, slides, layout transitions, panel swaps) become plain cross-dissolves.
+- Speed: beat-sync speed changes and speed ramps are written as clip speed (ramps at their average), but
+  Kdenlive's importer ignores clip speed, so clips there play at normal speed.
+- Shot effects, overlays (the watermark), credits, the logo opener's fades and background, the song's
+  fade-out, clip sound levels and ducking.
+- The frame size: Kdenlive takes it from the footage, so check *Project > Project Settings*.
+
+The command (and the app) lists what a given project lost after each export.
+
 ### Features
 - Beat detection with a built-in NumPy tracker (no heavy dependencies), a fixed-BPM grid, or optional librosa.
 - Cut every N beats, with a minimum shot length so fast songs don't turn into strobe lights.
 - 42 transitions out of the box: hard cut, FFmpeg's `xfade` family, eleven layout-aware column and split-screen transitions, and seven per-panel swaps.
 - Clips played in order or sampled at random; trim each clip with `start`/`end`.
-- Optional intro clip prepended to every video, image watermark, and scrolling credits, either after the video
+- Optional intro before the video: a clip, or a logo opener (a PNG or SVG logo that fades in from black on a
+  plain background, holds, and fades back to black; set `[intro] path = "logo.svg"`, or pick an image in the
+  GUI's Intro box).
+- Watermark image in the corner of your choice (or centred). PNG and SVG logos keep their transparency;
+  SVGs are drawn at the size they appear, so they stay sharp.
+- Scrolling credits, either after the video
   (over a color or an image) or rolling over its last seconds with the footage darkened behind them.
   With `duration = 0` (Auto) the credits scroll at a comfortable reading speed however many lines there are.
 - Crop-to-fill or letterbox framing, any resolution (including vertical), any frame rate.
@@ -399,6 +450,7 @@ song ──> beat detector ──> sections + beat grids ──> shots (explicit
 | `ezmvm/edit.py` | Editing operations on the choreography (sections, pinning, tap tempo, undo), Qt-free |
 | `ezmvm/song/` | Song analysis (beats, tempo, loudness envelope) shared by the renderer, CLI and GUI |
 | `ezmvm/render/` | Render pipeline: `renderer.py` plans each FFmpeg run as a job, `jobs.py` runs them (work files, render cache); reports progress through one callback |
+| `ezmvm/export/` | Timeline export: flattens the timeline into an edit list (tracks of cuts, dissolves, markers) for exporter plugins |
 | `ezmvm/app/` | Application layer the front ends share, with no Qt: project document (open, save, unsaved changes), clip-bin imports, UI labels |
 | `ezmvm/cli.py`, `ezmvm/gui/` | Thin front ends over the same core (`gui/timeline_editor.py` is the Timeline tab) |
 
@@ -408,7 +460,8 @@ That keeps them small and lets the core schedule and test them.
 ## Writing a plugin
 
 Plugin types (in `ezmvm.plugins`): `Transition`, `BeatDetector`, `Sequencer`, `Overlay`, `Layout`,
-`SceneDetector`, `VisualBeatDetector` and `Effect`.
+`SceneDetector`, `VisualBeatDetector`, `Effect` and `Exporter` (writes an `EditList` as another editor's file;
+see `ezmvm/builtin/exporters.py`).
 A plugin is a class with a `name`; it receives its options from the project file as keyword arguments.
 A transition that sets `layout_aware = True` also gets a `ctx` describing the layouts and panel geometry
 on both sides of the cut (see `ezmvm/builtin/layout_transitions.py`). To become auto-fill's pick when the
