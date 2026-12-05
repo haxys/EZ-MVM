@@ -136,6 +136,6 @@ def describe_map(tm: TimeMap) -> str:
     if tm.anchors:
         speeds = [s.speed for s in tm.segments]
         return f"warp {len(tm.anchors)} beats x{min(speeds):.2f}..x{max(speeds):.2f}"
-    speeds = "→".join(f"x{s.speed:.2f}" for s in tm.segments)
+    steps = "→".join(f"x{s.speed:.2f}" for s in tm.segments)
     at = f" lands {tm.landing:.2f}s" if tm.landing is not None and not math.isnan(tm.landing) else ""
-    return f"ramp {speeds}{at}"
+    return f"ramp {steps}{at}"

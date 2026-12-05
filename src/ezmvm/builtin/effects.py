@@ -149,10 +149,12 @@ def warp_segments(marks: list[float], music: list[float], limit: float, lo: floa
                 best[(i, j)] = top
     for end in sorted(best, key=lambda k: (-best[k][0], best[k][1])):
         chain = [end]
-        while best[chain[-1]][2] is not None:
-            chain.append(best[chain[-1]][2])
+        prev = best[end][2]
+        while prev is not None:
+            chain.append(prev)
+            prev = best[prev][2]
         chain.reverse()
-        speeds = [best[k][3] for k in chain[1:]]
+        speeds = [spd for k in chain[1:] if (spd := best[k][3]) is not None]  # every state after the first has one
         head = speeds[0] if speeds else 1.0
         tail = speeds[-1] if speeds else 1.0
         if m0 > 0 and v0 - head * m0 < lo - 1e-6:   # not enough footage before the first beat: slow the lead-in
