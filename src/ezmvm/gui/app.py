@@ -106,12 +106,15 @@ class MainWindow(QMainWindow):
         self.log_view.setMaximumBlockCount(500)
         self.log_view.setFixedHeight(110)
 
+        new_btn = QPushButton("New project", toolTip="Start an empty project with default settings")
+        new_btn.clicked.connect(lambda: self.new_project())
         open_btn, save_btn = QPushButton("Open project…"), QPushButton("Save project")
         save_as_btn = QPushButton("Save as…")
         open_btn.clicked.connect(lambda: self.open_project())
         save_btn.clicked.connect(self.save_project)
         save_as_btn.clicked.connect(self.save_project_as)
-        for keys, slot in ((QKeySequence.StandardKey.Open, lambda: self.open_project()), (QKeySequence.StandardKey.Save, self.save_project),
+        for keys, slot in ((QKeySequence.StandardKey.New, lambda: self.new_project()),
+                           (QKeySequence.StandardKey.Open, lambda: self.open_project()), (QKeySequence.StandardKey.Save, self.save_project),
                            (QKeySequence("Ctrl+Shift+S"), self.save_project_as)):  # Windows has no SaveAs default
             act = QAction(self, shortcut=QKeySequence(keys))
             act.triggered.connect(slot)
@@ -134,7 +137,7 @@ class MainWindow(QMainWindow):
         self.cancel_btn.clicked.connect(self.cancel_render)
 
         buttons = QHBoxLayout()
-        for b in (open_btn, save_btn, save_as_btn):
+        for b in (new_btn, open_btn, save_btn, save_as_btn):
             buttons.addWidget(b)
         buttons.addStretch(1)
         for b in (self.analyse_btn, self.animatic_btn, self.export_btn, self.render_btn, self.cancel_btn):
@@ -272,6 +275,32 @@ class MainWindow(QMainWindow):
     @property
     def project_path(self) -> Path | None:
         return self.document.path
+
+    def new_project(self, ask=None) -> bool:
+        """Start over with an empty project and default settings, after offering to save unsaved changes.
+        `ask` (for tests) stands in for the Save / Discard / Cancel question."""
+        if not self._changes_handled(ask):
+            return False
+        self.document.path = None
+        self.load_into_widgets(Project())
+        self.edit.bpm_label.setText("Not analysed yet.")
+        self._mark_clean()
+        self.status.setText("New project.")
+        return True
+
+    def _changes_handled(self, ask=None) -> bool:
+        """True if there are no unsaved changes, or the user saved or discarded them (False: cancelled)."""
+        if not self.document.is_modified(self._widgets_project()):
+            return True
+        buttons = QMessageBox.StandardButton
+        if ask is None:
+            def ask():
+                return QMessageBox.question(self, "Unsaved changes", "Save the changes to this project first?",
+                                            buttons.Save | buttons.Discard | buttons.Cancel, buttons.Save)
+        answer = ask()
+        if answer == buttons.Save:
+            return self.save_project()
+        return answer == buttons.Discard
 
     def open_project(self, path: str | None = None) -> None:
         if not path:

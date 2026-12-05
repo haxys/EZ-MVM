@@ -109,3 +109,39 @@ def test_wild_card_keeps_toggle_values(window, tmp_path):
     assert boxes["swing"].isEnabled()  # Wild Card doesn't decide swing
     out = window.project_from_widgets().variety
     assert out.wild and out.lengths and not out.swing  # saved toggles unchanged
+
+
+def test_new_project_resets_and_asks_about_unsaved_changes(window, dialog, tmp_path):
+    from PySide6.QtGui import QKeySequence
+
+    buttons = QtWidgets.QMessageBox.StandardButton
+    path = tmp_path / "old.toml"
+    p = Project()
+    p.beats.every = 7
+    save_project(p, path)
+    window.open_project(str(path))
+    default_every = Project().beats.every
+
+    # Nothing changed: no question, straight to an untitled project with defaults.
+    assert window.new_project(ask=lambda: pytest.fail("asked with nothing to save"))
+    assert window.project_path is None and window.windowTitle().startswith("Untitled")
+    assert window.edit.every.value() == default_every and not window.isWindowModified()
+
+    # Unsaved changes: Cancel keeps them, Discard drops them.
+    window.edit.every.setValue(9)
+    assert not window.new_project(ask=lambda: buttons.Cancel)
+    assert window.edit.every.value() == 9
+    assert window.new_project(ask=lambda: buttons.Discard)
+    assert window.edit.every.value() == default_every
+
+    # Save saves first (asking where, as the project is untitled), then starts over.
+    calls, answers = dialog
+    window.edit.every.setValue(5)
+    target = tmp_path / "saved.toml"
+    answers.append(str(target))
+    assert window.new_project(ask=lambda: buttons.Save)
+    assert load_project(target).beats.every == 5 and window.project_path is None
+
+    # Cmd-N / Ctrl-N is bound to it.
+    keys = [a.shortcut() for a in window.actions()]
+    assert QKeySequence(QKeySequence.StandardKey.New) in keys
