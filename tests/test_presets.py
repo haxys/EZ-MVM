@@ -124,18 +124,18 @@ def test_every_preset_builds_a_timeline(name):
 
 
 @pytest.mark.parametrize("seed", range(4))
-def test_a_repeat_looks_for_clips_its_earlier_repeats_did_not_show(media, seed):
+def test_a_repeat_shows_other_stretches_than_its_earlier_repeats(media, seed):
     p = song(("A", "mid"), ("B", "low"), ("A", "mid"), seed=seed)
-    p.clips = [Clip(str(media / n)) for n in ("a.mp4", "bounce.mp4", "talk.mp4", "b.mp4")]  # 3 wide + 1 square
+    p.clips = [Clip(str(media / n)) for n in ("a.mp4", "talk.mp4")]  # 5 s and 6 s: room for other stretches
     for k, s in enumerate(p.sections):
         s.start = 1.0 * k
     for s in p.sections:
-        ps.apply_preset(s, ps.preset_named("Afterglow"))  # one full-frame shot per section here
-        s.every = 4
+        ps.apply_preset(s, ps.preset_named("Afterglow"))
+        s.every = 2  # two half-second shots per section
     tl = build_timeline(p, np.arange(0.0, 3.0, 0.25), 3.0, REG, footage=True, catalog=ProbeCatalog())
-    first = {sl.clip for sh in tl.shots if sh.section == 0 for sl in sh.slots}
-    again = {sl.clip for sh in tl.shots if sh.section == 2 for sl in sh.slots}
-    assert first and again and not first & again
+    first = {(sl.clip, round(sl.start, 2)) for sh in tl.shots if sh.section == 0 for sl in sh.slots}
+    again = {(sl.clip, round(sl.start, 2)) for sh in tl.shots if sh.section == 2 for sl in sh.slots}
+    assert first and again and not first & again  # clips may come back, the same stretch doesn't
 
 
 def test_cli_lists_shows_and_applies(tmp_path, capsys):

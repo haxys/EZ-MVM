@@ -67,13 +67,21 @@ class VariedSequencer(Sequencer):
         self.recent = recent  # how many recent shots' source videos to avoid
         self.tries = tries    # candidate start points per pick when reusing a long clip
 
-    def plan(self, clips, lengths, rng):
+    takes_shown = True  # plan() accepts `shown`: stretches already on screen elsewhere, to steer away from
+
+    def plan(self, clips, lengths, rng, shown=None):
+        """`shown` maps a clip's path to in-points already shown (e.g. by an earlier repeat of this section):
+        those clips count as used, and a reuse starts as far from those points as the clip allows."""
         order = sorted(clips, key=lambda c: (str(c.path), c.start))
         rng.shuffle(order)  # seeded: ties between equally-used clips break the same way every time
         sources = {id(c): source_of(c.path) for c in order}
         uses: dict[int, int] = {}
         source_uses: dict[str, int] = {}
         starts: dict[int, list[float]] = {}
+        for c in order:
+            seen = [t for t in (shown or {}).get(c.path, []) if c.start <= t < c.end]
+            if seen:
+                uses[id(c)], starts[id(c)] = len(seen), list(seen)
         recent: deque[str] = deque(maxlen=max(self.recent, 1))
         shots = []
         for need in lengths:

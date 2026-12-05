@@ -109,12 +109,17 @@ correct a section's repeat group or energy in its panel. From the CLI, `--apply`
 project file (`--force` if that drops pinned shots). When the song starts on a pickup, the beats before the
 first downbeat get a short `Lead-in` section, so every other section counts its bars from a real "one".
 
+**One clip, one panel at a time.** Auto-fill never shows the same clip in two panels at once: if a picked
+clip is already on screen in another panel of the shot (placed there, picked, or carried over), that panel gets
+another clip, preferably of the same shape, starting away from the parts of it already shown. Clips you place
+yourself are left as they are. Only when there are fewer clips than panels does a clip show twice.
+
 **Section style presets.** Suggest sections can also give each section a ready-made look for its energy
 (tick *Style each section with a preset*, on by default; CLI: `ezmvm sections project.toml --apply --presets`).
 Low-energy sections get slow cuts and single pictures with soft transitions; mid ones bar-length cuts, wipes
 and split screens; high ones fast cuts, triptychs, flashes and beat pulses. Every repeat of a group shares its
-preset (the second A looks like the first) but auto-fill casts it from footage the earlier repeats didn't use,
-while there is enough; groups at the same energy get different presets where possible. Picks follow the
+preset (the second A looks like the first); auto-fill may reuse the earlier repeats' clips, but shows other
+parts of them; groups at the same energy get different presets where possible. Picks follow the
 project's seed. A preset just fills in the section's own settings (pace, layout, pattern, transitions, effects,
 varied layouts/lengths/syncopation), so you can edit them afterwards; pick another preset for a whole group in
 the section's panel (**Style preset**). `ezmvm presets --list` lists them, `ezmvm presets project.toml` shows
