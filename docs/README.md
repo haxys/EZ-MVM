@@ -11,7 +11,7 @@
 | [Auto-fill, variety and patterns](user/auto-fill.md) | How unplaced shots are generated, variety toggles, the shuffle seed, patterns |
 | [Suggested sections and presets](user/sections-and-presets.md) | Finding sections from the song, style presets by energy |
 | [Transitions](user/transitions.md) | Basic, layout-aware and per-panel transitions |
-| [Shot effects](user/effects.md) | speed_ramp, pulse, beat_pop, beat_shake |
+| [Shot effects](user/effects.md) | speed_ramp, beat_warp, pulse, beat_pop, beat_shake |
 | [Intro, watermark and credits](user/intro-watermark-credits.md) | Intro clip or logo opener, watermark, credits |
 | [Export to Kdenlive](user/export.md) | OpenTimelineIO export: what carries over and what doesn't |
 | [Project files](user/project-file.md) | Every table and key of the TOML project format |

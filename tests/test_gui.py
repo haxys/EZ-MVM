@@ -190,7 +190,7 @@ def test_shot_and_section_effects(window, media, tmp_path):
     ed.assign_clips(0, 0, [str(media / "bounce.mp4")])
     ed.select_shot(0)
     fx = ed.inspector.h_effects
-    assert set(fx.boxes) >= {"speed_ramp", "pulse"} and not fx.specs()
+    assert set(fx.boxes) >= {"speed_ramp", "beat_warp", "pulse"} and not fx.specs()
     fx.boxes["speed_ramp"].setChecked(True)
     shot = window._loaded.sections[0].shots[0]
     assert [e.type for e in shot.effects] == ["speed_ramp"] and shot.effects[0].options == {}

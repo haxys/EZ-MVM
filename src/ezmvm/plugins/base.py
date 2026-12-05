@@ -256,6 +256,7 @@ class TimeMap:
     segments: tuple[Segment, ...]  # ascending `at`, the first at 0
     smooth: str = "none"           # slow-motion frames: "none" (repeat), "blend" (cross-fade), "motion" (interpolate)
     landing: float | None = None   # output time of the moment the effect lines up (for display)
+    anchors: tuple[float, ...] = ()  # output times where marked visual beats land on music beats (beat warp)
 
     def source_at(self, t: float) -> float:
         seg = [s for s in self.segments if s.at <= t + 1e-9][-1] if t >= 0 else self.segments[0]

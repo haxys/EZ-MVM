@@ -22,6 +22,12 @@ def _inside(ctx: EffectContext, beats) -> list[float]:
     return [b for b in beats if max(TOL, ctx.incoming - TOL) < b < ctx.window - TOL]
 
 
+SMOOTH = Param("smooth", "Slow-motion frames", "none", choices=("none", "blend", "motion"),
+               help="none: repeat frames (stutters). blend: cross-fade neighbouring frames (cheap, soft). "
+                    "motion: motion-interpolate new frames (smoothest, but renders several times slower).",
+               warnings=(("motion", "Motion smoothing makes these shots render several times slower."),))
+
+
 class SpeedRamp(Effect):
     name = "speed_ramp"
     description = ("Plays the clip fast up to a beat, then in slow motion: the clip's marked visual beat "
@@ -35,10 +41,7 @@ class SpeedRamp(Effect):
         Param("land", "Land on", "middle", choices=("middle", "major", "first", "last"),
               help="Which music beat of the shot the marked moment lands on. 'major' prefers the first "
                    "beat of a bar, else the middle one."),
-        Param("smooth", "Slow-motion frames", "none", choices=("none", "blend", "motion"),
-              help="none: repeat frames (stutters). blend: cross-fade neighbouring frames (cheap, soft). "
-                   "motion: motion-interpolate new frames (smoothest, but renders several times slower).",
-              warnings=(("motion", "Motion smoothing makes these shots render several times slower."),)),
+        SMOOTH,
     )
 
     def landing(self, ctx: EffectContext) -> float | None:
@@ -79,6 +82,95 @@ class SpeedRamp(Effect):
             smooth = "none"  # previews stay fast
         return TimeMap((Segment(0.0, round(v - before, 4), fast), Segment(round(t, 4), round(v, 4), slow)),
                        smooth=smooth, landing=round(t, 4))
+
+
+class BeatWarp(Effect):
+    name = "beat_warp"
+    description = ("Speeds the clip up and slows it down a little between its marked visual beats, so each one "
+                   "lands on a music beat. Made for rhythmic footage such as dancing.")
+    retimes = True
+    params = (
+        Param("limit", "Speed limit", 1.33, lo=1.05, hi=3.0, step=0.05,
+              help="How far the speed may change between two beats, either way: 1.33 = from 75% to 133% speed."),
+        SMOOTH,
+    )
+
+    def retime(self, ctx, visual, lo, hi, hint):
+        # Beats the viewer sees, the cut itself included: the first marked beat can land right on the cut.
+        music = [float(max(b, 0.0)) for b in ctx.beats if b >= ctx.incoming - TOL and b < ctx.window - TOL]
+        marks = sorted(float(v) for v in visual if lo - 1e-6 <= v <= hi + 1e-6)
+        if not music or not marks:
+            log.warning("Beat warp needs marked beats on the clip and a beat in the shot; it plays at normal speed")
+            return None
+        limit = self.option("limit")
+        smooth = self.option("smooth")
+        if ctx.animatic and smooth == "motion":
+            smooth = "none"  # previews stay fast
+        # Start near the moment the clip would show on the first beat anyway, so the shot keeps the part of
+        # the clip the sequencer (or beat sync, or the user) picked; the nearest marked beat lands on it.
+        natural = hint + music[0]
+        for first in sorted(range(len(marks)), key=lambda i: abs(marks[i] - natural)):
+            segs = warp_segments(marks[first:], music, limit, lo, hi, ctx.length)
+            if segs is not None:
+                segments, anchors = segs
+                return TimeMap(segments, smooth=smooth, landing=anchors[0], anchors=anchors)
+        log.warning("No marked beat of this clip leaves room for a beat warp; it plays at normal speed")
+        return None
+
+
+def warp_segments(marks: list[float], music: list[float], limit: float, lo: float, hi: float,
+                  length: float) -> tuple[tuple[Segment, ...], tuple[float, ...]] | None:
+    """Pair marked beats (marks[0] first) with music beats (music[0] first), in order, at speeds within
+    1/limit..limit, landing as many as possible with the gentlest speed changes. Returns (segments,
+    output times of the landed beats), or None when the footage can't cover the shot."""
+    m0, v0 = music[0], marks[0]
+    reach = v0 + limit * (length - m0) + 1e-6
+    marks = [v for v in marks if v <= reach]
+    lo_r, hi_r = 1 / limit - 1e-9, limit + 1e-9
+    # best[(i, j)] = (pairs, cost, previous state, speed into it); cost = how far speeds stray from 1x
+    # plus how much they change from one beat to the next.
+    best: dict[tuple[int, int], tuple[int, float, tuple[int, int] | None, float | None]] = {(0, 0): (1, 0.0, None, None)}
+    for i in range(1, len(marks)):
+        for j in range(1, len(music)):
+            top = None
+            for (i2, j2), (n, cost, _, r_in) in list(best.items()):
+                if i2 >= i or j2 >= j:
+                    continue
+                r = (marks[i] - marks[i2]) / (music[j] - music[j2])
+                if not lo_r <= r <= hi_r:
+                    continue
+                c = cost + abs(math.log(r)) + (abs(math.log(r / r_in)) if r_in else 0.0)
+                if top is None or (n + 1, -c) > (top[0], -top[1]):
+                    top = (n + 1, c, (i2, j2), r)
+            if top is not None:
+                best[(i, j)] = top
+    for end in sorted(best, key=lambda k: (-best[k][0], best[k][1])):
+        chain = [end]
+        while best[chain[-1]][2] is not None:
+            chain.append(best[chain[-1]][2])
+        chain.reverse()
+        speeds = [best[k][3] for k in chain[1:]]
+        head = speeds[0] if speeds else 1.0
+        tail = speeds[-1] if speeds else 1.0
+        if m0 > 0 and v0 - head * m0 < lo - 1e-6:   # not enough footage before the first beat: slow the lead-in
+            head = (v0 - lo) / m0
+            if head < lo_r:
+                return None
+        (ie, je) = chain[-1]
+        rest = length - music[je]
+        if rest > 0 and marks[ie] + tail * rest > hi + 1e-6:  # not enough after the last one: slow the end
+            tail = (hi - marks[ie]) / rest
+            if tail < lo_r:
+                continue
+        raw = [(0.0, v0 - head * m0, head)] if m0 > 0 else []
+        raw += [(music[j], marks[i], r) for (i, j), r in zip(chain, speeds + [tail])]
+        segments: list[Segment] = []
+        for at, src, speed in raw:
+            if segments and abs(segments[-1].speed - speed) < 1e-3:
+                continue  # same speed: one segment
+            segments.append(Segment(round(at, 4), round(src, 4), round(speed, 4)))
+        return tuple(segments), tuple(round(music[j], 4) for _, j in chain)
+    return None
 
 
 class Pulse(Effect):
@@ -215,5 +307,5 @@ class BeatShake(Effect):
 
 
 def register(registry: Registry) -> None:
-    for cls in (SpeedRamp, Pulse, BeatPop, BeatShake):
+    for cls in (SpeedRamp, BeatWarp, Pulse, BeatPop, BeatShake):
         registry.register(cls)

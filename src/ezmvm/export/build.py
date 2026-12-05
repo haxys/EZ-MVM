@@ -202,7 +202,7 @@ def _dropped(project: Project, intro: IntroMedia | None, multi: list[TimelineSho
         names = ", ".join(f"{n} ×{c}" for n, c in swapped.most_common())
         notes.append(f"Transitions other than fades became plain cross-dissolves: {names}.")
     if ramps:
-        notes.append(f"{ramps} speed ramps were exported at their average speed.")
+        notes.append(f"{ramps} retimed shots (speed ramps, beat warps) were exported at their average speed.")
     if fx:
         names = ", ".join(f"{n} ×{c}" for n, c in fx.most_common())
         notes.append(f"Shot effects are not exported: {names}.")

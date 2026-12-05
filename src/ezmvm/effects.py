@@ -73,6 +73,8 @@ def apply_time_effects(project: Project, tl, registry: Registry, catalog: Footag
             if tm is None:
                 continue
             slot.time_map, slot.start, slot.rate = tm, tm.start, 1.0
+            if tm.anchors:
+                slot.beat_hits = len(tm.anchors)
             changed += 1
     return changed
 
@@ -131,6 +133,9 @@ def audio_segments(tm: TimeMap, length: float, inp: str, out: str, fmt: str) -> 
 
 
 def describe_map(tm: TimeMap) -> str:
+    if tm.anchors:
+        speeds = [s.speed for s in tm.segments]
+        return f"warp {len(tm.anchors)} beats x{min(speeds):.2f}..x{max(speeds):.2f}"
     speeds = "→".join(f"x{s.speed:.2f}" for s in tm.segments)
     at = f" lands {tm.landing:.2f}s" if tm.landing is not None and not math.isnan(tm.landing) else ""
     return f"ramp {speeds}{at}"
