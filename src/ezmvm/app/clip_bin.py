@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -35,12 +36,14 @@ class BinEntry:
 class BinRow:
     entry: BinEntry
     too_short: bool      # shorter than the footage the selected shot (or slot) needs
+    in_selection: bool = False  # used by the selected shot or section
 
     def tooltip(self, need: float | None) -> str:
         e = self.entry
+        text = e.path + e.placed_note + ("\nUsed in the selection" if self.in_selection else "")
         if self.too_short and need is not None and e.usable is not None:
-            return f"{e.path}{e.placed_note}\nToo short: {e.usable:.1f}s usable, this needs {need:.1f}s"
-        return e.path + e.placed_note
+            text += f"\nToo short: {e.usable:.1f}s usable, this needs {need:.1f}s"
+        return text
 
 
 def _count(keys) -> dict[str, int]:
@@ -75,13 +78,36 @@ def bin_entries(project: Project, tl: Timeline, catalog: FootageCatalog) -> list
     return entries
 
 
-def bin_rows(entries: list[BinEntry], need: float | None = None, shape: str = "all") -> list[BinRow]:
+def selection_clips(tl: Timeline | None, shot: int | None = None, section: int | None = None) -> set[str]:
+    """The clips (absolute paths) on screen in the selected shot, or in any shot of the selected section,
+    including the ones the sequencer filled in."""
+    if tl is None:
+        return set()
+    if shot is not None:
+        shots = tl.shots[shot:shot + 1]
+    elif section is not None:
+        shots = [s for s in tl.shots if s.section == section]
+    else:
+        return set()
+    return {str(sl.clip) for s in shots for sl in s.slots if sl.clip is not None}
+
+
+def _natural(path: str) -> list:
+    """Sort key for a file name, ignoring case and reading runs of digits as numbers (clip2 before clip10)."""
+    return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", Path(path).name.casefold())]
+
+
+def bin_rows(entries: list[BinEntry], need: float | None = None, shape: str = "all",
+             selection: set[str] | frozenset[str] = frozenset()) -> list[BinRow]:
     """The clips of one shape ("all" or one of footage.SHAPES), in the order the bin lists them.
 
-    Clips placed in the project's shots come first, then the rest. With `need` (seconds of footage the
-    selected shot or slot needs), clips too short for it are listed after the ones that fit. Within each
-    group the order is the project's.
+    Clips used by the selected shot or section (`selection`) come first, then clips placed in the
+    project's shots, then the rest. With `need` (seconds of footage the selected shot or slot needs),
+    clips too short for it are listed after the ones that fit, except the selection's own. Within each
+    group the clips are in alphabetical order by file name.
     """
     shown = [e for e in entries if shape == "all" or e.shape == shape]
-    rows = [BinRow(e, need is not None and e.usable is not None and e.usable < need - 0.01) for e in shown]
-    return sorted(rows, key=lambda r: (r.too_short, not r.entry.placed))  # stable: project order within groups
+    rows = [BinRow(e, need is not None and e.usable is not None and e.usable < need - 0.01, e.path in selection)
+            for e in shown]
+    return sorted(rows, key=lambda r: (not r.in_selection, r.too_short, not r.entry.placed,
+                                       _natural(r.entry.path), r.entry.path))

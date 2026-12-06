@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 
 from ezmvm.storage import project_to_dict
 from ezmvm import edit
-from ezmvm.app import SHAPE_FILTERS, PreviewAudio, clock, shot_summary, slot_notes, VARIETY_LABELS, WILD_CARD_LABEL, BinEntry, bin_entries, bin_rows
+from ezmvm.app import SHAPE_FILTERS, PreviewAudio, clock, shot_summary, slot_notes, VARIETY_LABELS, WILD_CARD_LABEL, BinEntry, bin_entries, bin_rows, selection_clips
 from ezmvm.choreography import ENERGY_LEVELS, Project, SectionVariety, SlotSpec
 from ezmvm.grid import SUBDIVISION_NAMES, SUBDIVISIONS, TIME_SIGNATURES, parse_meter, tidy
 from ezmvm.gui.effects_editor import EffectsEditor
@@ -58,6 +58,7 @@ LANE_Y = {"ruler": 0, "sections": RULER, "wave": RULER + SECTIONS, "beats": RULE
 HEIGHT = RULER + SECTIONS + WAVE + BEATS + SHOTS + 8
 HANDLE = 5  # px either side of a section boundary that grabs it
 KEY_NUDGE = 0.01  # seconds a key beat moves per [ or ]
+CLIP_MARK = QColor(255, 190, 0)  # amber: panels showing a clip selected in the clip bin
 
 
 _fmt_time = clock
@@ -92,6 +93,7 @@ class TimelineCanvas(QWidget):
         self.key_beats: list[float] = []  # where the beat grid is lined up (the first is beat 1 of bar 1)
         self._key_drag: int | None = None
         self.thumbs: dict[str, QPixmap] = {}   # clip path -> thumbnail, filled by the editor
+        self.marked_clips: set[str] = set()    # clips selected in the clip bin: their panels are outlined
         self.drop_target: tuple[int, int] | None = None
         self.setAcceptDrops(True)
         self.setMinimumHeight(HEIGHT)
@@ -312,6 +314,19 @@ class TimelineCanvas(QWidget):
             if self.drop_target == (k, pn.slot):
                 p.fillRect(pr, QColor(255, 255, 255, 140))
 
+    def _outline_marked(self, p: QPainter, shot, r: QRectF) -> None:
+        """Outline the panels showing a clip selected in the bin, and a bar above the shot that stays
+        visible however far the timeline is zoomed out."""
+        p.fillRect(QRectF(r.left(), r.top() - 4, r.width(), 4), CLIP_MARK)
+        p.setPen(QPen(CLIP_MARK, 3))
+        for pn, pr in self._panel_rects(shot.layout, r):
+            slot = shot.slots[pn.slot] if pn.slot < len(shot.slots) else None
+            if slot and slot.clip and str(slot.clip) in self.marked_clips:
+                p.drawRect(pr.adjusted(1.5, 1.5, -1.5, -1.5))
+
+    def uses_marked_clip(self, shot) -> bool:
+        return any(sl.clip is not None and str(sl.clip) in self.marked_clips for sl in shot.slots)
+
     def slot_at(self, x: float, y: float) -> tuple[int, int] | None:
         """(shot, slot) under a point in the shots lane, or None."""
         if not self.tl or self.lane_at(y) != "shots":
@@ -368,6 +383,8 @@ class TimelineCanvas(QWidget):
                 pen = QPen(self.palette().highlight().color(), 3)
             p.setPen(pen)
             p.drawRect(r.adjusted(1, 1, -1, -1))
+            if self.uses_marked_clip(shot):
+                self._outline_marked(p, shot, r)
             if r.width() > 40:
                 self._layout_icon(p, shot.layout, QRectF(r.left() + 5, r.top() + 5, 32, 18))
             if r.width() > 48 and shot.effects:
@@ -1001,17 +1018,24 @@ class ClipBin(QListWidget):
         return data
 
     def populate(self, entries: list[BinEntry], thumbs: dict[str, QPixmap], need: float | None = None,
-                 shape: str = "all") -> None:
-        """Show the clips of one shape, in app.bin_rows order: placed clips in bold, too-short ones dimmed."""
+                 shape: str = "all", selection: set[str] | frozenset[str] = frozenset()) -> None:
+        """Show the clips of one shape, in app.bin_rows order: the selected shot's or section's clips first and
+        tinted, placed clips in bold, too-short ones dimmed."""
         selected = {it.data(Qt.ItemDataRole.UserRole) for it in self.selectedItems()}
         self.clear()
         dim = self.palette().text().color()
         dim.setAlpha(110)
-        for row in bin_rows(entries, need, shape):
+        tint = QColor(CLIP_MARK)
+        tint.setAlpha(90)
+        self.blockSignals(True)  # clear() and re-adding would announce a selection change per item
+        for row in bin_rows(entries, need, shape, selection):
             e = row.entry
             item = QListWidgetItem(e.label)
             item.setData(Qt.ItemDataRole.UserRole, e.path)
             item.setData(Qt.ItemDataRole.UserRole + 2, e.placed)
+            item.setData(Qt.ItemDataRole.UserRole + 3, row.in_selection)
+            if row.in_selection:
+                item.setBackground(tint)
             item.setToolTip(row.tooltip(need))
             if e.placed:
                 font = item.font()
@@ -1026,6 +1050,11 @@ class ClipBin(QListWidget):
                     item.setIcon(QIcon(QIcon(thumbs[e.path]).pixmap(self.iconSize(), QIcon.Mode.Disabled)))
             self.addItem(item)
             item.setSelected(e.path in selected)
+        self.blockSignals(False)
+        self.itemSelectionChanged.emit()
+
+    def selected_paths(self) -> set[str]:
+        return {it.data(Qt.ItemDataRole.UserRole) for it in self.selectedItems()}
 
 
 ZOOM_IN_KEYS = ("Ctrl+=", "Ctrl++", "Ctrl+Shift+=", "Ctrl+Shift++")  # Ctrl is Cmd on a Mac
@@ -1145,6 +1174,7 @@ class TimelineEditor(QWidget):
         self.bin.itemDoubleClicked.connect(lambda it: self.mark_beats_cb(it.data(Qt.ItemDataRole.UserRole)))
         self.footage_box.toggled.connect(self._toggle_footage)
         self.shape_filter.currentIndexChanged.connect(lambda _i: self._show_bin())
+        self.bin.itemSelectionChanged.connect(self._mark_clips)
         self._bin_entries: list[BinEntry] = []
         right.addWidget(top)
         inspector_scroll = QScrollArea()
@@ -1676,7 +1706,18 @@ class TimelineEditor(QWidget):
         return edit.footage_needed(self._built, k, j if j is not None and j < len(self._built.shots[k].slots) else None)
 
     def _show_bin(self) -> None:
-        self.bin.populate(self._bin_entries, self.thumbs, self._bin_need(), self.shape_filter.currentData())
+        selection = selection_clips(self.tl, self.canvas.selected_shot, self.canvas.selected_section)
+        self.bin.populate(self._bin_entries, self.thumbs, self._bin_need(), self.shape_filter.currentData(),
+                          selection)
+        if selection:
+            self.bin.scrollToTop()
+
+    def _mark_clips(self) -> None:
+        """Outline the timeline panels that show the clips selected in the bin."""
+        marked = self.bin.selected_paths()
+        if marked != self.canvas.marked_clips:
+            self.canvas.marked_clips = marked
+            self.canvas.update()
 
     def _thumb_ready(self, path: str, image: str) -> None:
         self.thumbs[path] = QPixmap(image)

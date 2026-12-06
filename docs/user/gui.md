@@ -132,9 +132,13 @@ Right-click a shot to:
 - **pin** it, or **unpin** from here.
 
 **Clip bin.** Below the timeline, every clip with a thumbnail, its length, its shape (vertical, horizontal
-or square; phone rotation metadata is respected) and how often it's used.
-- With a shot selected, clips too short to fill it are dimmed and listed last; click a panel of the shot to
-  check against that slot. The shape menu shows only vertical, square (within 5% of 1:1) or horizontal clips.
+or square; phone rotation metadata is respected) and how often it's used. Clips are listed alphabetically,
+with clips you placed in shots (bold) first.
+- Select a shot or a section and the clips it uses jump to the top of the bin, tinted amber.
+- Select clips in the bin and every panel on the timeline that shows one is outlined in amber, with an amber
+  bar above its shot.
+- With a shot selected, clips too short to fill it are dimmed and listed after the ones that fit (except the
+  shot's own clips, which stay on top); click a panel of the shot to check against that slot. The shape menu shows only vertical, square (within 5% of 1:1) or horizontal clips.
 - Drag a clip from the bin, or files from Explorer/Finder, onto a slot. Dropping several clips fills that
   slot and the ones after it. Dropped files are added to the clip list.
 - **Fill empty slots** writes the footage auto-fill would choose into every empty slot and pins every shot,
