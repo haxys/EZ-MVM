@@ -1,6 +1,5 @@
 """Per-slot alignment: which side of a clip wider than its panel stays in view."""
 
-import pytest
 
 from ezmvm.choreography import Project, SectionSpec, ShotSpec, SlotSpec
 from ezmvm.framing import Placement, align_fraction, continuity, cover, plan_placements
