@@ -66,7 +66,7 @@ class TimelineSection:
     first_bar: int = 1         # song-wide number of the section's first downbeat
     keys: list[float] = field(default_factory=list)  # key beats inside the section: auto-fill cuts on them
     # The lead-up: beats projected back from the song's first key beat at its tempo, before the song's beats
-    # start. Shown and stepped through, never cut on. `lead_bars` are their bar lines: (time, -1), (time, -2)...
+    # start. Shown and stepped through, never cut on. `lead_bars` are their bar lines: (time, 0), (time, -1)...
     lead_beats: np.ndarray = field(default_factory=lambda: np.array([]))
     lead_bars: list[tuple[float, int]] = field(default_factory=list)
 

@@ -82,7 +82,8 @@ LEAD_TEMPO_BEATS = 16  # beats from the first key beat on that set the lead-up's
 def project_lead_up(sections: list[TimelineSection], first: float) -> None:
     """Fill in each section's lead-up (`lead_beats`, `lead_bars`): beats counted back from the song's first
     beat `first` at the tempo of the beats after it, down to the start of the song, and a bar line every
-    bar of the first beat's time signature, numbered -1, -2... back from bar 1 (there is no bar 0). A
+    bar of the first beat's time signature, numbered 0, -1, -2... back from bar 1 (bar 0 is the pickup bar, as
+    in sheet music). A
     partial bar at the very start gets no number. Nothing when not even one beat fits before `first`."""
     after = np.concatenate([s.beats for s in sections])
     after = np.sort(after[after >= first - 1e-6])[:LEAD_TEMPO_BEATS + 1]
@@ -99,7 +100,7 @@ def project_lead_up(sections: list[TimelineSection], first: float) -> None:
     for sec in sections:
         inside = (times >= sec.start - 1e-6) & (times < sec.end - 1e-6)
         sec.lead_beats = np.maximum(0.0, times[inside])
-        sec.lead_bars = [(max(0.0, float(t)), -int(n // bpb)) for t, n in zip(times[inside], ago[inside])
+        sec.lead_bars = [(max(0.0, float(t)), 1 - int(n // bpb)) for t, n in zip(times[inside], ago[inside])
                          if n % bpb == 0]
 
 

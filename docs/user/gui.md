@@ -67,8 +67,8 @@ lines up the beats but leaves the bar count alone.
 
 **The lead-up.** When the first key beat comes well after the song starts, the beats before it are counted
 back from it at the tempo of the beats after it, and drawn faint in the beat lane. Bars count back too, in
-that key beat's time signature: in 4/4 the beat four beats before bar 1 is bar **-1**, four before that bar
-**-2**, and so on (there is no bar 0; a partial bar at the very start gets no number). The arrow keys step
+that key beat's time signature: in 4/4 the beat four beats before bar 1 is bar **0** (the pickup bar, as in
+sheet music), four before that bar **-1**, and so on (a partial bar at the very start gets no number). The arrow keys step
 through them. They are only a guide: nothing cuts on them, so the lead-up is still one shot up to bar 1.
 
 To set one, put the playhead on the beat (click, or step with the arrow keys while listening) and press
