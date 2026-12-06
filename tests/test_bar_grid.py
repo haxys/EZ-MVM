@@ -72,3 +72,40 @@ def test_suggested_sections_with_pickup(tmp_path):
 def test_three_four(tmp_path):
     secs = sections(tmp_path, [SectionSpec("A", 0.0), SectionSpec("B", 9.02)], ts="3/4")
     assert list(all_downbeats(secs)) == list(np.arange(0.0, DUR, 1.5))
+
+
+# Kristen's bug: the lead-in ends a little *after* the drop. The drop beat then falls in the lead-in (or isn't
+# a detected beat there at all), the next section opens with nearly a full beat of silence, and its second
+# beat got counted as the "one". The drop must stay the "one".
+NOISY = np.concatenate([[0.37, 1.1], np.arange(2.0, DUR, 0.5)])  # stray beats in the lead-in, drop at 2.0
+
+
+def test_section_starting_just_after_the_drop_keeps_the_drop_as_one(tmp_path):
+    secs = sections(tmp_path, [SectionSpec("Lead-in", 0.0), SectionSpec("A", 2.08)], beats=NOISY)
+    assert secs[1].beats[0] == 2.5
+    assert list(secs[1].downbeats[:3]) == [4.0, 6.0, 8.0]
+    assert (secs[1].bar_phase, secs[1].first_bar) == (3, 2)
+
+
+def test_section_starting_just_before_the_drop_still_works(tmp_path):
+    secs = sections(tmp_path, [SectionSpec("Lead-in", 0.0), SectionSpec("A", 1.97)], beats=NOISY)
+    assert list(secs[1].downbeats[:3]) == [2.0, 4.0, 6.0]
+
+
+def test_late_start_with_its_own_bpm_grid_and_no_drop_beat_detected(tmp_path):
+    # The drop wasn't detected; A sets its own BPM, so its grid starts a beat after the drop.
+    beats = np.concatenate([[0.37, 1.1], np.arange(2.5, DUR, 0.5)])
+    secs = sections(tmp_path, [SectionSpec("Lead-in", 0.0), SectionSpec("A", 2.03, bpm=120.0)], beats=beats)
+    assert secs[1].beats[0] == 2.5
+    assert list(secs[1].downbeats[:2]) == [4.0, 6.0]
+
+
+def test_section_starting_mid_beat_is_not_stretched(tmp_path):
+    # Half a beat of gap is a real offbeat start, not a late drop: the grid counts from A's first beat.
+    secs = sections(tmp_path, [SectionSpec("Lead-in", 0.0), SectionSpec("A", 2.25)], beats=np.arange(2.5, DUR, 0.5))
+    assert secs[1].downbeats[0] == 2.5
+
+
+def test_meter_change_starting_just_after_its_downbeat(tmp_path):
+    secs = sections(tmp_path, [SectionSpec("A", 0.0), SectionSpec("Waltz", 20.08, time_signature="3/4")])
+    assert list(secs[1].downbeats[:2]) == [21.5, 23.0]  # the "one" was 20.0, in A
