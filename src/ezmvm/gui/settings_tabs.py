@@ -27,8 +27,8 @@ POSITIONS = {"bottom-right": "Bottom right corner", "bottom-left": "Bottom left 
              "top-right": "Top right corner", "top-left": "Top left corner", "center": "Center"}
 
 
-def seconds_box(special: str | None = None) -> QDoubleSpinBox:
-    s = QDoubleSpinBox(minimum=0, maximum=24 * 3600, decimals=2, singleStep=1, suffix=" s")
+def seconds_box(special: str | None = None, step: float = 1.0) -> QDoubleSpinBox:
+    s = QDoubleSpinBox(minimum=0, maximum=24 * 3600, decimals=2, singleStep=step, suffix=" s")
     if special:
         s.setSpecialValueText(special)
     return s
@@ -50,8 +50,8 @@ class MediaTab(QWidget):
         super().__init__()
         form = QFormLayout()
         self.audio_pick = FilePicker("Choose song", AUDIO_FILTER)
-        self.audio_start = seconds_box()
-        self.audio_end = seconds_box(special="to the end")
+        self.audio_start = seconds_box(step=0.1)  # a whole second is a big jump in a 3-minute song
+        self.audio_end = seconds_box(special="to the end", step=0.1)
         form.addRow("Song", self.audio_pick)
         form.addRow(flow(field("Start at", self.audio_start), field("End at", self.audio_end)))
 

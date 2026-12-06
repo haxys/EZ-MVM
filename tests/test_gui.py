@@ -690,3 +690,43 @@ def test_slot_edit_on_a_generated_shot_keeps_the_picked_clip(window, media):
     ed.inspector.findChild(QtWidgets.QCheckBox, "slot0.sync").setChecked(False)
     spec = window._loaded.sections[0].shots[2].slots[0]
     assert spec.sync is False and spec.clip is not None and ed.tl.shots[2].slots[0].clip == picked
+
+
+def test_song_trim_boxes_step_a_tenth_of_a_second(window):
+    assert window.media.audio_start.singleStep() == 0.1
+    assert window.media.audio_end.singleStep() == 0.1
+
+
+def test_arrow_keys_step_the_play_start_along_the_grid(window):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    ed = window.timeline
+    canvas = ed.canvas
+    beats, downs = ed.tl.beats, ed.tl.downbeats
+    ed.seek(float(beats[2]))
+    QTest.keyClick(canvas, Qt.Key.Key_Right)
+    assert canvas.play_start.at == pytest.approx(beats[3]) and canvas.playhead == canvas.play_start.at
+    QTest.keyClick(canvas, Qt.Key.Key_Left)
+    QTest.keyClick(canvas, Qt.Key.Key_Left)
+    assert canvas.play_start.at == pytest.approx(beats[1])
+    QTest.keyClick(canvas, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+    assert canvas.play_start.at == pytest.approx(beats[1] + (beats[2] - beats[1]) / 8)
+    ed.seek(float(downs[0]))
+    QTest.keyClick(canvas, Qt.Key.Key_Right, Qt.KeyboardModifier.ControlModifier)
+    assert canvas.play_start.at == pytest.approx(downs[1])
+    QTest.keyClick(canvas, Qt.Key.Key_Right, Qt.KeyboardModifier.MetaModifier)  # Ctrl on a Mac keyboard
+    assert canvas.play_start.at == pytest.approx(downs[2])
+
+
+def test_zoom_buttons_keep_the_playhead_in_view(window):
+    ed = window.timeline
+    window.resize(1000, 700)
+    window.show()
+    ed.seek(ed.tl.duration * 0.6)
+    ed.zoom(4.0)
+    bar = ed.scroll_area.horizontalScrollBar()
+    view = ed.scroll_area.viewport().width()
+    x = ed.canvas.x_at(ed.canvas.playhead)
+    assert bar.maximum() > bar.value() > 0  # not pinned at either end, so it can be centred
+    assert abs(x - (bar.value() + view / 2)) <= 2

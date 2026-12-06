@@ -17,7 +17,7 @@ Below the buttons are a progress bar, a status line and a log.
 
 ## Music & clips
 
-- **Song**, with **Start at** / **End at** to trim it.
+- **Song**, with **Start at** / **End at** to trim it (the arrows step a tenth of a second).
 - **Video clips**: drop videos or folders onto the list, drag to reorder, **Add clips…** / **Remove**.
 - **Mark beats / split…** (or double-click a clip): mark the clip's visual beats, or cut it in two at a
   scene change the splitter missed. See [Preparing clips](clips.md).
@@ -37,6 +37,9 @@ Toolbar: **Play**, **+ Section at playhead**, **Suggest sections…**, **Tap tem
 |---|---|
 | Space | Play / pause the song with a moving playhead. Play always starts from the play-start marker |
 | T | Tap tempo: four or more taps on the beat set the current section's BPM and phase |
+| Left / Right | Step the playhead (and the play-start marker) to the previous / next beat |
+| Shift+Left / Right | Step an eighth of a beat |
+| Ctrl+Left / Right | Step a bar, downbeat to downbeat (Cmd on a Mac; the Mac's Ctrl key works too unless macOS uses it to switch Spaces) |
 | S | Add a section at the playhead |
 | Delete | Remove the selected shot |
 | Ctrl+Z / Ctrl+Y | Undo / redo every edit (Cmd on a Mac) |
@@ -45,7 +48,10 @@ Toolbar: **Play**, **+ Section at playhead**, **Suggest sections…**, **Tap tem
 gets the green play-start marker (a flag and a dashed line). Pausing leaves the red playhead where it
 stopped (so **S** and **T** still work there), but the next **Play** starts again from the marker, so you
 can run through one section over and over without moving the playhead back. Click somewhere else to
-move the marker. A marker at the very end plays from the top.
+move the marker. A marker at the very end plays from the top. The arrow keys (click the timeline first so
+it has the keyboard) move the playhead and the marker together, from wherever the playhead is, so you can
+nudge the start to the exact beat before pressing Space. **Zoom + / −** keep the playhead in the middle of
+the view.
 
 **Sections.** Right-click the section lane to add, rename or delete sections, or to suggest them from the
 song. Drag the white handles to move a boundary; it lands on the nearest line of the toolbar grid (beat, half

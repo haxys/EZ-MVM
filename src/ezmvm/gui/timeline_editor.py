@@ -34,7 +34,7 @@ from ezmvm.grid import SUBDIVISION_NAMES, SUBDIVISIONS, TIME_SIGNATURES, parse_m
 from ezmvm.gui.effects_editor import EffectsEditor
 from ezmvm.gui.widgets import VIDEO_FILTER, FilePicker, FlowLayout
 from ezmvm.media import ProbeCatalog, cache_dir, file_key, probe, thumbnail
-from ezmvm.playback import PlayStart
+from ezmvm.playback import BAR, BEAT, EIGHTH, PlayStart, step_from
 from ezmvm.plugins import Registry
 from ezmvm.presets import apply_preset_to_group, apply_presets, builtin_presets
 from ezmvm.song import SongAnalysis, analyse_song, song_key, suggest_song_sections
@@ -67,6 +67,7 @@ class TimelineCanvas(QWidget):
     context_requested = Signal(str, float, object)  # lane, time, global QPoint
     clips_dropped = Signal(int, int, list)  # shot index, slot index, file paths
     wheeled = Signal(object)  # the QWheelEvent: the editor zooms or scrolls the view
+    stepped = Signal(int, str)  # arrow key: direction (+1/-1), step (playback.BEAT / EIGHTH / BAR)
 
     def __init__(self, registry: Registry) -> None:
         super().__init__()
@@ -413,6 +414,23 @@ class TimelineCanvas(QWidget):
     def mouseDoubleClickEvent(self, e) -> None:
         if self.tl and self.lane_at(e.position().y()) == "sections":
             self.context_requested.emit("rename", self.t_at(e.position().x()), None)
+
+    def keyPressEvent(self, e) -> None:
+        """Left/Right step the playhead a beat; Shift: an eighth of a beat; Ctrl (Cmd on a Mac): a bar."""
+        direction = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: +1}.get(e.key())
+        if direction is None or self.tl is None:
+            super().keyPressEvent(e)
+            return
+        mods = e.modifiers()
+        # Qt reports Cmd as Control on a Mac, and the Ctrl key as Meta: either means a bar.
+        if mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier):
+            unit = BAR
+        elif mods & Qt.KeyboardModifier.ShiftModifier:
+            unit = EIGHTH
+        else:
+            unit = BEAT
+        self.stepped.emit(direction, unit)
+        e.accept()
 
     def wheelEvent(self, e) -> None:
         self.wheeled.emit(e)
@@ -1083,8 +1101,8 @@ class TimelineEditor(QWidget):
         add_btn.clicked.connect(lambda: self.add_section(self.canvas.playhead))
         suggest_btn.clicked.connect(lambda: self.suggest_sections())
         self.tap_btn.clicked.connect(self.tap)
-        zoom_in.clicked.connect(lambda: self.canvas.set_zoom(self.canvas.pps * 1.5))
-        zoom_out.clicked.connect(lambda: self.canvas.set_zoom(self.canvas.pps / 1.5))
+        zoom_in.clicked.connect(lambda: self.zoom(1.5))
+        zoom_out.clicked.connect(lambda: self.zoom(1 / 1.5))
         undo.clicked.connect(self.undo)
         redo.clicked.connect(self.redo)
         refresh.clicked.connect(lambda: self.reload(force=True))
@@ -1096,6 +1114,7 @@ class TimelineEditor(QWidget):
             sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             sc.activated.connect(fn)
         self.canvas.wheeled.connect(self._wheel)
+        self.canvas.stepped.connect(self.step)
 
         self.player: QMediaPlayer | None = None
         if HAS_PLAYBACK:
@@ -1443,6 +1462,21 @@ class TimelineEditor(QWidget):
         if self.history.redo(self.base()):
             self.refresh()
 
+    def zoom(self, factor: float) -> None:
+        """Zoom in (factor > 1) or out, keeping the playhead in the middle of the view where it can be."""
+        self.canvas.set_zoom(self.canvas.pps * factor)
+        self._scroll_to(self.canvas.playhead, centre=True)
+
+    def _scroll_to(self, t: float, centre: bool = False) -> None:
+        """Bring time `t` into view: centred, or (by default) only scrolling when it is near an edge."""
+        x = self.canvas.x_at(t)
+        bar = self.scroll_area.horizontalScrollBar()
+        view = self.scroll_area.viewport().width()
+        if centre:
+            bar.setValue(int(x - view / 2))
+        elif not bar.value() + 40 < x < bar.value() + view - 40:
+            bar.setValue(int(x - 80) if x > bar.value() else int(x - view + 80))
+
     def _wheel(self, e) -> None:
         if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
             t = self.canvas.t_at(e.position().x())
@@ -1530,6 +1564,14 @@ class TimelineEditor(QWidget):
         if self.player is not None and self._loaded_media:
             self.player.setPosition(int((self._audio_start() + t) * 1000))
 
+    def step(self, direction: int, unit: str = BEAT) -> None:
+        """Arrow keys: move the playhead (and so where Play starts) to the next or previous beat, eighth or bar."""
+        if self.tl is None:
+            return
+        t = step_from(self.canvas.playhead, direction, unit, self.tl.beats, self.tl.downbeats)
+        self.seek(min(t, self.tl.duration))
+        self._scroll_to(self.canvas.playhead)
+
     def _audio_start(self) -> float:
         """Where output time 0 is in the file being played (the song's trim, or 0 for a preview mix)."""
         if self._media_offset is not None:
@@ -1595,7 +1637,7 @@ class TimelineEditor(QWidget):
         bar = self.scroll_area.horizontalScrollBar()
         view = self.scroll_area.viewport().width()
         if not bar.value() + 40 < x < bar.value() + view - 40:
-            bar.setValue(int(x - 80))
+            bar.setValue(int(x - 80))  # playback runs forward: page on with the playhead near the left
 
     def tap(self) -> None:
         if self.tl is None:
