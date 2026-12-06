@@ -7,6 +7,7 @@ import numpy as np
 from ..choreography import Project, SectionSpec
 from ..grid import BEAT_TOLERANCE, LATE_START, section_meter
 from .colors import SECTION_COLORS
+from .key_beats import anchor_beats, resolve_keys
 from .model import TimelineSection
 
 
@@ -35,7 +36,12 @@ def section_grid(spec: SectionSpec, start: float, end: float, detected: np.ndarr
 def resolve_sections(project: Project, detected: np.ndarray, duration: float
                      ) -> tuple[list[SectionSpec], list[TimelineSection]]:
     """The sections that fall inside the song, each with its bounds, beat grid, tempo and meter, plus the
-    spec each came from. Gaps between sections join the section before them, so the video never goes blank."""
+    spec each came from. Gaps between sections join the section before them, so the video never goes blank.
+
+    `detected` are the beats as the detector found them; the key beats (see key_beats.py) line them up, the
+    first one starting bar 1. Each section lists the key beats inside it (`keys`), where auto-fill must cut."""
+    keys = resolve_keys(project, detected)
+    detected = anchor_beats(detected, keys, duration)
     specs = section_specs(project, duration)
     kept_specs: list[SectionSpec] = []
     sections: list[TimelineSection] = []
@@ -57,12 +63,26 @@ def resolve_sections(project: Project, detected: np.ndarray, duration: float
     sections[0].start, sections[-1].end = 0.0, duration
     for spec, sec in zip(kept_specs, sections):
         sec.beats = section_grid(spec, sec.start, sec.end, detected)
+        if spec.bpm:  # a fixed-tempo grid is re-phased on each key beat in it, like detected beats are
+            sec.beats = _rephase(sec.beats, 60.0 / spec.bpm, [k for k in keys if sec.start - 1e-6 <= k < sec.end],
+                                 sec.end)
+        if keys:  # a section's own BPM grid doesn't reach back before the first beat either
+            sec.beats = sec.beats[sec.beats >= keys[0] - 1e-6]
+        sec.keys = [k for k in keys if sec.start + BEAT_TOLERANCE < k < sec.end - BEAT_TOLERANCE]
         sec.bpm = spec.bpm or (float(60 / np.median(np.diff(sec.beats))) if len(sec.beats) > 2 else None)
-    number_bars(sections)
+    number_bars(sections, keys)
     return kept_specs, sections
 
 
-def number_bars(sections: list[TimelineSection]) -> None:
+def _rephase(grid: np.ndarray, period: float, keys: list[float], end: float) -> np.ndarray:
+    """A fixed-tempo grid restarted on each key beat: beats from half a beat before it on move onto it."""
+    for k in keys:
+        n = int(np.floor((end - 1e-9 - k) / period)) + 1
+        grid = np.concatenate([grid[grid < k - period / 2], k + period * np.arange(max(0, n))])
+    return grid[grid < end - 1e-9]
+
+
+def number_bars(sections: list[TimelineSection], keys: list[float] | None = None) -> None:
     """Lay one bar grid over the whole song, setting each section's `bar_phase` and `first_bar`.
 
     Bars run on across consecutive sections in the same time signature, so a section boundary never moves
@@ -73,10 +93,20 @@ def number_bars(sections: list[TimelineSection]) -> None:
     with nearly a full beat of silence, starts on that earlier beat. With no such section the run counts from
     its first beat. A section that changes the time signature starts a new bar on its first beat (again with
     that elasticity). Bar numbers run on through the song.
+
+    Key beats (times) override that: bar 1 starts on the first one, and a section that starts on a later key
+    beat starts a new bar there, like a time-signature change. (A key beat inside a section lines up its beats
+    and forces a cut, but leaves the bar count alone: put a section boundary on it to restart the bars.)
     """
+    keys = keys or []
+    first_key = keys[0] if keys else None
+
+    def starts_on_key(sec: TimelineSection) -> bool:
+        return any(abs(sec.start - k) <= BEAT_TOLERANCE for k in keys[1:])
+
     runs: list[list[TimelineSection]] = []
     for sec in sections:
-        if runs and runs[-1][-1].meter == sec.meter:
+        if runs and runs[-1][-1].meter == sec.meter and not starts_on_key(sec):
             runs[-1].append(sec)
         else:
             runs.append([sec])
@@ -100,7 +130,11 @@ def number_bars(sections: list[TimelineSection]) -> None:
             if len(times) else np.array([], dtype=int)
         first = next(((s, base) for s, base in zip(run, bases) if len(s.beats)), None)
         anchor = 0 if first is None else first[1]
-        if r == 0:  # the song's first run anchors on its first true "one"
+        pinned = np.flatnonzero(np.abs(times - first_key) <= 1e-6) if first_key is not None and r == 0 \
+            else np.array([], dtype=int)
+        if len(pinned):  # the song's first beat, set by hand or by a lead-in, is the "one" of bar 1
+            anchor = int(index[pinned[0]])
+        elif r == 0:  # the song's first run anchors on its first true "one"
             for sec, base in zip(run, bases):
                 if len(sec.beats) >= bpb and (start := _start_beat(sec, base, times, index, period)) is not None:
                     anchor = start

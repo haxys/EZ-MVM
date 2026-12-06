@@ -67,7 +67,7 @@ rules are enforced in CI; see [Architecture rules](import-rules.md).
 
 | Stage | Job |
 |---|---|
-| `sections` | Sections of the song and their beat grids |
+| `sections` | Sections of the song and their beat grids, lined up to the key beats (`key_beats.py`: the first is bar 1, each forces a cut) |
 | `plan` | Explicit shots, then a gap filler for the rest (`GridFill`, `VariedFill`, `PatternFill`) |
 | `section patterns` | Section-level rules such as `pattern = "alternate"` |
 | `transitions` | Every cut's transition: the shot's own, a layout-aware pick, or the pool |

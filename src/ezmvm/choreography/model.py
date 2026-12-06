@@ -40,6 +40,10 @@ class BeatSettings:
     # Beats per bar and how a beat divides: "4/4", "3/4", "6/8"... Bars count from each section's first beat.
     time_signature: str = "4/4"
     subdivision: int = 1       # timeline grid: 1 = beats, 2 = half beats, 3 = thirds, 4 = quarter beats
+    # Key beats (seconds from the start of the audio window): times a beat is known to land on. The detected
+    # beats are lined up to them, the first is beat 1 of bar 1 (earlier beats are ignored), and each forces a
+    # cut. A Lead-in section's end counts as the first. See ezmvm/timeline/key_beats.py.
+    key_beats: list[float] = field(default_factory=list)
 
 
 @dataclass
@@ -101,6 +105,7 @@ class VarietySettings:
 
 
 ENERGY_LEVELS = ("low", "mid", "high")  # a section's energy, as auto sections measures it
+LEAD_IN = "Lead-in"  # name of the section before the first beat (auto sections makes one for a pickup)
 
 # What Wild Card turns on. Not swing: that is the song's (or section's) feel, not a creative variation.
 VARIETY_TOGGLES = ("clips", "transitions", "lengths", "syncopation", "layouts")

@@ -11,6 +11,7 @@ A new way to fill a gap is a new class with a `fill(gap)` method and one line in
 
 from __future__ import annotations
 
+import dataclasses
 import random
 from dataclasses import dataclass
 from typing import Protocol
@@ -109,15 +110,25 @@ def explicit_shots(i: int, spec: SectionSpec, sec: TimelineSection, min_shot: fl
 def plan_section(i: int, spec: SectionSpec, sec: TimelineSection, project: Project,
                  variety: VarietySettings, rng: random.Random,
                  patterns: GapFiller | None = None) -> list[ShotDraft]:
-    """Cut one section into shots: explicit shots first, generated shots for whatever is left."""
+    """Cut one section into shots: explicit shots first, generated shots for whatever is left.
+
+    Auto-fill cuts on every key beat in what is left and counts its phrases again from there, so the shots
+    line up with the music again after a pause or a shift. Each stretch between key beats is filled as if it
+    were a section of its own."""
     every = spec.every or project.beats.every
     min_shot = project.beats.min_shot
     drafts, pos = explicit_shots(i, spec, sec, min_shot, every)
-    if pos < sec.end - 1e-6:
-        ahead = beats_after(sec.beats, pos)
-        gap = Gap(i, spec, sec, pos, len(sec.beats) - len(ahead),
+    stops = [k for k in sec.keys if k - pos >= min_shot - 0.03 and sec.end - k >= min_shot - 0.03] + [sec.end]
+    filler = choose_filler(variety, patterns)
+    for stop in stops:
+        if pos >= sec.end - 1e-6:
+            break
+        part = sec if stop >= sec.end else dataclasses.replace(sec, end=stop, beats=sec.beats[sec.beats < stop - 1e-6])
+        ahead = beats_after(part.beats, pos)
+        gap = Gap(i, spec, part, pos, len(part.beats) - len(ahead),
                   project.beats.offset if not drafts and i == 0 else 0, every, min_shot, len(drafts))
-        drafts += choose_filler(variety, patterns).fill(gap, variety, rng)
+        drafts += filler.fill(gap, variety, rng)
+        pos = stop
     return drafts
 
 

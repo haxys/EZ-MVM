@@ -25,7 +25,7 @@ Pinned shots are dropped (Undo brings everything back). Drag boundaries, rename 
 as usual, and correct a section's repeat group or energy in its panel. From the CLI, `--apply` writes them
 into the project file (add `--force` if that drops pinned shots).
 
-When the song starts on a pickup, the beats before the first downbeat get a short `Lead-in` section, so every
+When the song starts on a pickup, the beats before the first downbeat get a short `Lead-in` section (its end is the song's first beat, see [key beats](gui.md#timeline)), so every
 other section counts its bars from a real "one".
 
 In the project file, a section's repeat group and energy are `group = "A"` and `energy = "high"`.

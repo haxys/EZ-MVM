@@ -55,6 +55,7 @@ One table per clip, in order.
 | `min_shot` | 0.75 | Shortest shot, in seconds |
 | `time_signature` | `"4/4"` | Beats per bar (`"3/4"`, `"6/8"`...) |
 | `subdivision` | 1 | Timeline grid: 1 beats, 2 half beats, 3 thirds, 4 quarter beats |
+| `key_beats` | `[]` | Seconds (from the start of the song window) where a beat is known to land. The detected beats up to the next key beat are shifted so one lands on it; the first is beat 1 of bar 1 (earlier beats are ignored); each forces a cut. A `Lead-in` first section's end counts as the first one |
 | `options` | `{}` | Detector options. `fixed` needs `bpm` (and takes `first_beat`); `spectral` takes `bpm_min` (60), `bpm_max` (200), `prior_bpm` (120) and `tightness` (100) |
 
 ```toml

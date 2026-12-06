@@ -34,8 +34,14 @@ tempo yourself with the `fixed` detector (`options = { bpm = 128, first_beat = 0
 `bpm`, or play the song in the Timeline and **tap tempo** (T) to set a section's BPM and phase by ear.
 `ezmvm beats song.mp3` shows what the detector finds.
 
-**The bars count from the wrong beat.** Bars count from the first section that starts on a beat and holds at
-least a bar, and run on from there, so start that section on a "one". When the song starts on a pickup, Suggest sections adds a short `Lead-in` section for it.
+**The beats are a little early or late, or drift after a pause or a change.** Add a **key beat** (K in the
+Timeline) where a beat really lands, and nudge it with [ and ] until the cuts hit: everything from there to
+the next key beat lines up to it. The first key beat is beat 1 of bar 1. See [Key beats](gui.md#timeline).
+
+**The bars count from the wrong beat.** Put a key beat on the real "one" (K in the Timeline): the first key
+beat is always bar 1. Without one, bars count from the first section that starts on a beat and holds at
+least a bar, and run on from there, so start that section on a "one". When the song starts on a pickup,
+Suggest sections adds a short `Lead-in` section for it, and its end is the first beat.
 
 **The `librosa` detector fails.** It's optional: `uv sync --extra gui --extra librosa`.
 

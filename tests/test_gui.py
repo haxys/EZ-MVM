@@ -795,3 +795,27 @@ def test_zoom_buttons_keep_the_playhead_in_view(window):
     x = ed.canvas.x_at(ed.canvas.playhead)
     assert bar.maximum() > bar.value() > 0  # not pinned at either end, so it can be centred
     assert abs(x - (bar.value() + view / 2)) <= 2
+
+
+def test_key_beats_in_the_timeline(window, tmp_path):
+    ed = window.timeline
+    ed.canvas.playhead = 2.03
+    ed.toggle_key_beat(ed.canvas.playhead)          # K: add one at the playhead
+    assert window._loaded.beats.key_beats == [2.03]
+    assert ed.canvas.key_beats == [2.03]
+    assert 2.03 in [round(s.start, 3) for s in ed.tl.shots]  # a key beat forces a cut
+    assert ed.tl.beats[0] == 2.03                     # and nothing before it counts
+    ed.nudge_key_beat(-0.01)                          # [
+    assert window._loaded.beats.key_beats == [2.02]
+    ed._drag_key(0, 2.5, False)
+    ed._drag_key(0, 2.51, True)
+    assert window._loaded.beats.key_beats == [2.51]
+    ed.undo()
+    assert window._loaded.beats.key_beats == [2.02]
+    menu = ed.context_menu("ruler", 2.02)
+    assert any(a.text().startswith("Remove key beat") for a in menu.actions())
+    ed.toggle_key_beat(2.02)
+    assert window._loaded.beats.key_beats == [] and ed.canvas.key_beats == []
+    ed.toggle_key_beat(3.0)
+    save_project(window.project_from_widgets(), tmp_path / "k.toml")
+    assert load_project(tmp_path / "k.toml").beats.key_beats == [3.0]
