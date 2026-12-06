@@ -103,6 +103,18 @@ def changed_regions(width: int, height: int, old_panels: Sequence[Panel], new_pa
     Returns pieces of the new layout's panels (a panel that only partly keeps its picture is cut down to
     the part that changes), or None if nothing carries on.
     """
+    return continuity(width, height, old_panels, new_panels, old_place, new_place, follows, same_layout)[0]
+
+
+def continuity(width: int, height: int, old_panels: Sequence[Panel], new_panels: Sequence[Panel],
+               old_place: Sequence[Placement | None], new_place: Sequence[Placement | None],
+               follows: Sequence[int | None], same_layout: bool
+               ) -> tuple[tuple[Panel, ...] | None, tuple[Panel, ...]]:
+    """(changed, kept): the parts of the new layout's panels whose picture changes at the cut (None if
+    everything changes), and the parts that carry on pixel for pixel (a continued clip, same place on screen).
+
+    A transition must leave the kept parts alone, or it breaks the continuity of the clip playing there.
+    """
     def keeps(pn: Panel) -> int | None:
         """The old slot this new panel continues pixel-for-pixel, if any."""
         src = follows[pn.slot] if pn.slot < len(follows) else None
@@ -118,24 +130,30 @@ def changed_regions(width: int, height: int, old_panels: Sequence[Panel], new_pa
 
     full_height = all(p.y == 0 and p.h == height for p in (*old_panels, *new_panels))
     out: list[Panel] = []
-    kept = False
+    keep: list[Panel] = []
     if full_height and old_panels and new_panels:
         old_owner = _owners(old_panels, width)
         new_owner = _owners(new_panels, width)
         for pn_i, pn in enumerate(new_panels):
             src = keeps(pn)
             start = None
+            kstart = None
             for x in range(width + 1):
                 mine = x < width and new_owner[x] == pn_i
                 change = mine and not (src is not None and old_owner[x] >= 0
                                        and old_panels[old_owner[x]].slot == src
                                        and old_panels[old_owner[x]].hflip == pn.hflip)
-                kept = kept or (mine and not change)
+                same = mine and not change
                 if change and start is None:
                     start = x
                 elif not change and start is not None:
                     out.append(Panel(start, 0, x - start, height, pn.slot, pn.hflip))
                     start = None
+                if same and kstart is None:
+                    kstart = x
+                elif not same and kstart is not None:
+                    keep.append(Panel(kstart, 0, x - kstart, height, pn.slot, pn.hflip))
+                    kstart = None
     else:
         for pn in new_panels:
             src = keeps(pn)
@@ -143,10 +161,10 @@ def changed_regions(width: int, height: int, old_panels: Sequence[Panel], new_pa
                                       (pn.x, pn.y, pn.w, pn.h, pn.hflip) for o in old_panels):
                 out.append(pn)
             else:
-                kept = True
-    if not kept and not same_layout:
-        return None  # everything changes
-    return tuple(out)
+                keep.append(pn)
+    if not keep and not same_layout:
+        return None, ()  # everything changes
+    return tuple(out), tuple(keep)
 
 
 def _owners(panels: Sequence[Panel], width: int) -> list[int]:
@@ -172,4 +190,4 @@ def timeline_placements(tl, registry: Registry, width: int, height: int, fit: st
     return plan_placements(tl.shots, panels_of, size_of)
 
 
-__all__ = ["Placement", "cover", "carry", "plan_placements", "changed_regions", "timeline_placements"]
+__all__ = ["Placement", "cover", "carry", "plan_placements", "changed_regions", "continuity", "timeline_placements"]

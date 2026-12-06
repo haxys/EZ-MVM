@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ezmvm.plugins import Registry, Transition
+from ezmvm.builtin.layout_transitions import panel_transition
+from ezmvm.plugins import Registry, Transition, TransitionContext
 
 
 class Cut(Transition):
@@ -18,8 +19,14 @@ class XfadeTransition(Transition):
     """Base for transitions implemented by FFmpeg's `xfade` filter."""
 
     mode: str = "fade"
+    # Given the panels, a cut where some panels carry on runs the xfade only in the panels that change
+    # (each in its own rectangle), so a continued clip keeps playing untouched.
+    layout_aware = True
+    keeps_continuity = True
 
-    def filter(self, left, right, out, offset, duration, **kw):
+    def filter(self, left, right, out, offset, duration, ctx: TransitionContext | None = None, **kw):
+        if ctx is not None and ctx.kept:
+            return panel_transition(self.mode).filter(left, right, out, offset, duration, ctx=ctx)
         return f"[{left}][{right}]xfade=transition={self.mode}:duration={duration:.3f}:offset={offset:.3f}[{out}]"
 
 

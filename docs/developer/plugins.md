@@ -62,8 +62,13 @@ and writing `[out]`. The transition starts `offset` seconds into `left` (always 
 
 - `uses_duration = False` marks a hard cut: the planner gives it zero duration.
 - `layout_aware = True` makes the core pass `ctx`, a `TransitionContext` describing the layouts and panel
-  geometry on both sides of the cut (`from_panels`, `to_panels`, which panels `changed`, seams and column
-  spans). See `src/ezmvm/builtin/layout_transitions.py`.
+  geometry on both sides of the cut (`from_panels`, `to_panels`, which parts `changed` and which are `kept`,
+  seams and column spans). See `src/ezmvm/builtin/layout_transitions.py`.
+- Continued panels: where a slot `follow`s a clip that stays put on screen, that part of the frame
+  (`ctx.kept`) must not animate. By default the renderer lays the new shot's kept panels back over your
+  transition while it runs (`render.filters.pin_kept`), so any transition is continuity-safe without extra
+  work. Set `keeps_continuity = True` if your transition handles `ctx.kept` itself (the `panel_*` swaps, the
+  xfade family, `squeeze_*`, `seam_shift`), which skips that overlay.
 - To become auto-fill's pick when the layout changes, override the class method `suits(change)` (a
   `LayoutChange`: panel counts before and after, whether a two-panel seam stays put, whether a clip
   continues) and set `auto_priority` above the built-ins' 10 (they use 1 for fallbacks, 10 for a specific

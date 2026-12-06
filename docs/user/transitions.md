@@ -18,6 +18,23 @@ layout_change_duration = 0.6
 A section can set its own `transitions = [...]` pool, and a shot its own `transition` (into the next shot)
 and `transition_duration`. **Mix transitions** in the variety settings picks from the pool at random.
 
+## Continued panels never animate
+
+When a panel carries on the clip from the previous shot (a slot that `follow`s, like the centre of an
+[alternating side swap](choreography.md#alternating-side-swaps)), no transition touches it: only the panels
+that change animate, and the continued clip keeps playing straight through the cut. This holds for every
+transition:
+
+- **Basic transitions** (`fade`, `slideleft`, `circleopen`, ...) run inside each changing panel on its own, so
+  in a triptych where the left and right change, each side wipes, slides or fades separately while the
+  centre plays on.
+- **Layout transitions** (`columns_out`, `center_expand`, ...) run as usual over the rest of the frame, with the
+  continued panel held in place on top of them. Moves that fly or slide the whole picture therefore pass
+  behind the continued panel; if that looks odd for a cut, a `panel_*` swap usually suits it better.
+- `squeeze_in` / `squeeze_out`, `seam_shift` and the `panel_*` swaps already move only the changing parts.
+
+When nothing continues, every transition covers the whole frame as before.
+
 ## Basic transitions
 
 `cut` (hard cut on the beat) and FFmpeg's `xfade` family: `fade`, `fadeblack`, `fadewhite`, `dissolve`,

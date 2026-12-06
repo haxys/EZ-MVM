@@ -43,6 +43,9 @@ class TransitionContext:
     #: pixel for pixel (a slot `follow`s a clip that stays where it was on screen). None when everything
     #: changes.
     changed: tuple["Panel", ...] | None = None
+    #: Parts of the new layout's panels that carry on pixel for pixel (the rest of the frame from `changed`).
+    #: A transition must not animate them, or it breaks the continuity of the clip playing there.
+    kept: tuple["Panel", ...] = ()
 
     def unchanged(self, x0: int, x1: int) -> bool:
         """True if the columns x0..x1 show the same clip, at the same place, on both sides of the cut."""
@@ -122,6 +125,10 @@ class Transition(Plugin):
     #: How strongly this transition claims the layout changes `suits` accepts; auto-fill picks the highest
     #: (ties: by name). Built-ins use 1 (fallback), 10 (a specific change) and 100 (continued clips).
     auto_priority: ClassVar[int] = 0
+    #: True if the transition leaves continued panels (TransitionContext.kept) alone by itself. Otherwise the
+    #: renderer lays the new shot's continued panels back over the transition while it runs, so any
+    #: transition only animates the parts of the frame that change.
+    keeps_continuity: ClassVar[bool] = False
 
     @classmethod
     def suits(cls, change: LayoutChange) -> bool:

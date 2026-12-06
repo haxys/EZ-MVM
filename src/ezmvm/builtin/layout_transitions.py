@@ -271,6 +271,7 @@ class Squeeze(SplitTransition):
     """
 
     opening: ClassVar[bool] = True
+    keeps_continuity = True  # continued halves stay still; the seam just covers them
 
     def composite(self, a, b, out, d, W, H, S, C, fps, ctx):
         M = ctx.split_point()
@@ -321,6 +322,7 @@ class SeamShift(ColumnTransition):
     """
 
     name = "seam_shift"
+    keeps_continuity = True  # continued panels stay still; the seam reveals or covers them
     auto_priority = 10
 
     @classmethod
@@ -350,6 +352,8 @@ class SeamShift(ColumnTransition):
 
 # ----------------------------------------------------------------------------- per-panel swaps
 class PanelTransition(ColumnTransition):
+    keeps_continuity = True
+
     """Swaps only the parts of the frame whose clip changes; clips that continue carry on untouched.
 
     Each changed panel (or the part of it that changes, e.g. where a continued clip is revealed past its
@@ -407,6 +411,14 @@ PANEL_MODES = {
     "panel_flash": ("The changing panels flash white into the new clip.", "fadewhite", None, None),
     "panel_fade": ("The changing panels crossfade; the rest keep playing.", "fade", None, None),
 }
+
+
+def panel_transition(mode: str) -> PanelTransition:
+    """A per-panel swap running FFmpeg's xfade `mode` in each changing panel (the plain xfade transitions use
+    it when some panels carry on)."""
+    cls = type(f"Panel_xfade_{mode}", (PanelTransition,), {"name": f"panel_{mode}", "mode": mode,
+                                                         "__module__": __name__})
+    return cls()
 
 
 def register(registry: Registry) -> None:
