@@ -32,11 +32,16 @@ first frames of the next scene.
 
 ### Missed a cut?
 
-Split a clip by hand: double-click it on the *Music & clips* tab (or in the Timeline's clip bin), step to the
-first frame of the new scene with ←/→, and press **✂ Split here** (**C**). The two parts are saved next to
-the clip as `<clip>_a.mp4` and `<clip>_b.mp4` (frame-accurate, re-encoded as above) and take its place in
-the clip list; the original file is kept, and its marked beats go with the part they fall in. The dialog
-moves on to the second part, so you can keep going.
+Split a clip by hand, into as many parts as you like: double-click it on the *Music & clips* tab (or in
+the Timeline's clip bin), step to the first frame of a new scene with ←/→, and press **✂ Cut here** (**C**).
+A red dashed line marks the cut; nothing is written yet. Mark every cut you want the same way. To take one
+back, press **C** again on its frame or right-click it and choose **Remove cut**; **Cancel cuts** drops them
+all. Cuts stay marked on their clip while you move between clips.
+
+When the cuts look right, press **Commit cuts…** and confirm. The parts are saved next to the clip as
+`<clip>_a.mp4`, `<clip>_b.mp4`, `<clip>_c.mp4`… (frame-accurate, re-encoded as above) and take its place in
+the clip list; the original file is kept, and its marked beats go with the part they fall in. The dialog then
+shows the first part (PgDn for the next). Closing the dialog with uncommitted cuts asks before dropping them.
 
 From the CLI: `ezmvm cut CLIP SECONDS... [--project P] [--fast]`.
 
@@ -56,7 +61,7 @@ in the Timeline's clip bin).
 | , / . | Nudge the selected marker a frame |
 | Delete / Backspace | Remove the selected marker |
 | PgUp / PgDn | Previous / next clip, to work through a folder of scenes |
-| C | Split the clip here |
+| C | Mark a cut here (again on the same frame: remove it); **Commit cuts…** writes the parts |
 
 Drag markers to move them. **Snap taps to motion** (on by default) moves a tap, which lands a little late
 when made while watching, back to the strongest moment of impact in the quarter second before it, when

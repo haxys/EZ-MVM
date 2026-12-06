@@ -444,7 +444,7 @@ def test_number_fields_commit_when_finished(window):
         assert not spin.keyboardTracking()
 
 
-def test_split_a_clip_by_hand_in_the_beats_dialog(window, media, tmp_path):
+def _long_clip(window, media, tmp_path):
     import shutil
 
     src = tmp_path / "long.mp4"
@@ -452,29 +452,82 @@ def test_split_a_clip_by_hand_in_the_beats_dialog(window, media, tmp_path):
     window.add_clip_paths([str(src)])
     row = window.clip_list.count() - 1
     window.clip_list.set_clip(row, window.clip_at(row).__class__(str(src), beats=[1.0, 3.0]))
+    return src, row
+
+
+def test_cuts_are_marked_first_and_only_written_on_commit(window, media, tmp_path):
+    src, row = _long_clip(window, media, tmp_path)
     dlg = window.open_clip_beats(row)
-    assert dlg.split_btn.isVisibleTo(dlg)
+    assert dlg.cut_btn.isVisibleTo(dlg) and not dlg.commit_btn.isEnabled()
     dlg.seek(2.013)  # snapped to the start of the frame on screen
     assert dlg.split_point() == 2.0
-    assert dlg.split(wait=True)
+    assert dlg.toggle_cut() == ("added", 2.0)
+    dlg.seek(3.6)
+    dlg.toggle_cut()
+    dlg.seek(1.0)
+    dlg.toggle_cut()
+    assert dlg.strip.cuts == [1.0, 2.0, 3.6] and dlg.commit_btn.isEnabled()
+    assert dlg.toggle_cut() == ("removed", 1.0)  # C on a cut frame takes it away again
+    assert dlg.strip.remove_cut_near(dlg.strip.x_at(3.6)) == 3.6  # as right-click > Remove cut does
+    dlg.seek(3.6)
+    dlg.toggle_cut()
+    assert sorted(p.name for p in tmp_path.glob("*.mp4")) == ["long.mp4"]  # nothing written yet
+    asked = []
+    dlg.ask = lambda title, text: asked.append(text) or False  # "No" keeps the cuts pending
+    assert not dlg.commit(wait=True)
+    assert "3 clips" in asked[0] and dlg.strip.cuts == [2.0, 3.6]
+    dlg.ask = lambda title, text: True
+    assert dlg.commit(wait=True)
     names = [window.clip_at(i).path for i in range(window.clip_list.count())]
-    assert names[row:] == [str(tmp_path / "long_a.mp4"), str(tmp_path / "long_b.mp4")]
-    assert window.clip_at(row).beats == [1.0] and window.clip_at(row + 1).beats == [1.0]
-    assert dlg.index == row + 1 and "long_b.mp4" in dlg.title.text()  # carries on with the second part
-    # In the app the cut runs in the background, and moving between clips waits for it.
+    assert names[row:] == [str(tmp_path / f"long_{x}.mp4") for x in "abc"]
+    assert [window.clip_at(row + k).beats for k in range(3)] == [[1.0], [1.0], []]
+    assert src.exists()  # the original is kept
+    assert dlg.index == row and "long_a.mp4" in dlg.title.text() and dlg.strip.cuts == []
+
+
+def test_cancel_cuts_discards_them_and_cuts_wait_per_clip(window, media, tmp_path):
+    src, row = _long_clip(window, media, tmp_path)
+    window.add_clip_paths([str(media / "b.mp4")])
+    dlg = window.open_clip_beats(row)
+    dlg.seek(2.0)
+    dlg.toggle_cut()
+    dlg.show_clip(row + 1)
+    assert dlg.strip.cuts == [] and not dlg.commit_btn.isEnabled()
+    dlg.show_clip(row)
+    assert dlg.strip.cuts == [2.0]  # still pending on its own clip
+    dlg.cancel_cuts()
+    assert dlg.strip.cuts == [] and not dlg.cancel_cuts_btn.isEnabled()
+    dlg.seek(2.0)
+    dlg.toggle_cut()
+    asked = []
+    dlg.ask = lambda title, text: asked.append(text) or False
+    dlg.accept()  # closing with cuts pending asks before dropping them
+    assert dlg.isVisible() and "1 uncommitted cut" in asked[0]
+    dlg.ask = lambda title, text: True
+    dlg.reject()
+    assert not dlg.isVisible()
+    assert window.clip_list.count() == row + 2
+    assert sorted(p.name for p in tmp_path.glob("*.mp4")) == ["long.mp4"]
+
+
+def test_commit_runs_in_the_background_and_holds_navigation(window, media, tmp_path):
     from PySide6.QtTest import QTest
-    dlg.seek(1.5)
-    assert dlg.split() and not dlg.next_btn.isEnabled()
+
+    src, row = _long_clip(window, media, tmp_path)
+    dlg = window.open_clip_beats(row)
+    dlg.ask = lambda title, text: True
+    dlg.seek(2.5)
+    dlg.toggle_cut()
+    assert dlg.commit() and dlg.splitting and not dlg.cut_btn.isEnabled()
     for _ in range(600):
         if not dlg.splitting:
             break
         QTest.qWait(50)
     assert not dlg.splitting
     assert [window.clip_at(i).path for i in range(row, window.clip_list.count())] == [
-        str(tmp_path / n) for n in ("long_a.mp4", "long_b_a.mp4", "long_b_b.mp4")]
-    dlg.reject()  # Cancel keeps the cut
-    assert window.clip_list.count() == row + 3
-    assert any(c.path.endswith("long_b_b.mp4") for c in window.project_from_widgets().clips)
+        str(tmp_path / n) for n in ("long_a.mp4", "long_b.mp4")]
+    dlg.reject()  # closing the dialog keeps committed cuts
+    assert any(c.path.endswith("long_b.mp4") for c in window.project_from_widgets().clips)
 
 
 def test_section_variety_override(window):

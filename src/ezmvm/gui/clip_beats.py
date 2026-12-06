@@ -6,8 +6,9 @@ by dragging markers or nudging them a frame at a time. Two assists, both optiona
   moment of impact in the 0.25 s before it (if there is a clear one).
 * "Suggest beats": adds the impacts the motion detector finds; delete the ones you don't want.
 
-It is also where a clip is cut in two by hand ("Split here"), for a scene cut the scene splitter missed:
-the same player, frame stepping and strip are what it takes to find the exact frame.
+It is also where a clip is cut into parts by hand, e.g. at scene cuts the scene splitter missed: the same
+player, frame stepping and strip are what it takes to find the exact frames. C marks a cut (as many as you
+like, kept per clip); nothing is written until "Commit cuts…" is confirmed, and "Cancel cuts" drops them.
 """
 
 from __future__ import annotations
@@ -21,11 +22,13 @@ from typing import Callable
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QMenu,
-                               QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
+                               QMessageBox, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 from ezmvm.clip_analysis import MotionCurve, analyse_clip_cached
 from ezmvm.clipsync import merge_beats
 from ezmvm.choreography import Clip
+from ezmvm.cut_plan import CutPlan
+from ezmvm.gui.widgets import flow
 from ezmvm.media import probe
 from ezmvm.scenes import cut_clip
 
@@ -42,14 +45,16 @@ SPEEDS = {"1× speed": 1.0, "½× speed": 0.5, "¼× speed": 0.25}
 
 
 class BeatStrip(QWidget):
-    """The clip's length as a bar: trim shaded, motion curve, beat markers, playhead.
+    """The clip's length as a bar: trim shaded, motion curve, beat markers, pending cuts, playhead.
 
-    Click to seek, drag a marker to move it, double-click to add one, right-click a marker to delete it.
+    Click to seek, drag a marker to move it, double-click to add one, right-click a marker to delete it
+    (or a cut to remove it).
     """
 
     seek = Signal(float)
     edited = Signal()       # beats changed (finished drag, add, delete)
     selected_changed = Signal()
+    cut_removed = Signal(float)
 
     def __init__(self) -> None:
         super().__init__()
@@ -58,6 +63,7 @@ class BeatStrip(QWidget):
         self.setMouseTracking(True)
         self.duration = 1.0
         self.beats: list[float] = []
+        self.cuts: list[float] = []  # pending (not yet written) cuts, drawn as red dashed lines
         self.selected: int | None = None
         self.playhead = 0.0
         self.trim: tuple[float, float | None] = (0.0, None)
@@ -78,6 +84,17 @@ class BeatStrip(QWidget):
             if d <= 6 and (best is None or d < abs(self.x_at(self.beats[best]) - x)):
                 best = i
         return best
+
+    def cut_at(self, x: float) -> float | None:
+        near = [c for c in self.cuts if abs(self.x_at(c) - x) <= 6]
+        return min(near, key=lambda c: abs(self.x_at(c) - x)) if near else None
+
+    def remove_cut_near(self, x: float) -> float | None:
+        """Remove the pending cut drawn at `x` (if any) and announce it."""
+        c = self.cut_at(x)
+        if c is not None:
+            self.cut_removed.emit(c)
+        return c
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
@@ -118,6 +135,12 @@ class BeatStrip(QWidget):
             tri.lineTo(self.x_at(b), bar.bottom() + 1)
             tri.closeSubpath()
             p.drawPath(tri)
+        cut_pen = QPen(QColor("#ff4d4d"), 2, Qt.PenStyle.DashLine)
+        for c in self.cuts:
+            p.setPen(cut_pen)
+            p.drawLine(QPointF(self.x_at(c), 12), QPointF(self.x_at(c), h - 2))
+            p.setPen(QColor("#ff4d4d"))
+            p.drawText(QPointF(self.x_at(c) + 3, h - 3), "✂")
         p.setPen(QPen(QColor("white"), 1.5))
         p.drawLine(QPointF(self.x_at(self.playhead), 12), QPointF(self.x_at(self.playhead), h - 2))
 
@@ -160,12 +183,19 @@ class BeatStrip(QWidget):
             self.update()
 
     def contextMenuEvent(self, e) -> None:
-        i = self.marker_at(e.pos().x())
-        if i is None:
+        x = e.pos().x()
+        i, cut = self.marker_at(x), self.cut_at(x)
+        if i is None and cut is None:
             return
         menu = QMenu(self)
-        act = menu.addAction(f"Delete beat at {self.beats[i]:.2f}s")
-        if menu.exec(e.globalPos()) is act:
+        beat_act = menu.addAction(f"Delete beat at {self.beats[i]:.2f}s") if i is not None else None
+        cut_act = menu.addAction(f"Remove cut at {cut:.3f}s") if cut is not None else None
+        chosen = menu.exec(e.globalPos())
+        if chosen is None:
+            return
+        if chosen is cut_act:
+            self.remove_cut_near(x)
+        elif chosen is beat_act and i is not None:
             del self.beats[i]
             self.selected = None
             self.edited.emit()
@@ -191,21 +221,21 @@ class _Analyser(QObject):
 class _Cutter(QObject):
     """Cuts a clip file on a background thread; `done` fires on the GUI thread."""
 
-    done = Signal(int, float, object)  # clip index, cut time, list of new file paths
+    done = Signal(int, object, object)  # clip index, cut times, list of new file paths
     failed = Signal(str)
 
     def __init__(self) -> None:
         super().__init__()
         self.cancel = threading.Event()
 
-    def request(self, index: int, path: str, at: float) -> None:
+    def request(self, index: int, path: str, cuts: list[float]) -> None:
         def work():
             try:
-                files = cut_clip(path, [at], cancel=self.cancel)
+                files = cut_clip(path, cuts, cancel=self.cancel)
             except Exception as exc:
                 result = (self.failed, str(exc))
             else:
-                result = (self.done, index, at, files)
+                result = (self.done, index, cuts, files)
             if not self.cancel.is_set():  # closed mid-cut: nothing is left to tell (or written)
                 result[0].emit(*result[1:])
         threading.Thread(target=work, daemon=True).start()
@@ -214,9 +244,11 @@ class _Cutter(QObject):
 class ClipBeatsDialog(QDialog):
     """Mark the visual beats of one or more clips. `clips()` returns them with the edited beats.
 
-    With `on_split`, a clip can also be cut in two at the playhead: the new files are written next to it and
-    `on_split(index, parts)` is called straight away (Cancel does not undo a cut), with the clip at `index`
-    replaced by `parts` here too.
+    With `on_split`, a clip can also be cut into parts: cuts are marked first (kept per clip until committed
+    or cancelled), and only "Commit cuts…", once confirmed, writes the new files next to it. Then
+    `on_split(index, parts)` is called straight away (closing the dialog does not undo it), with the clip at
+    `index` replaced by `parts` here too. `ask(title, text) -> bool` asks the yes/no questions (replaceable
+    in tests).
     """
 
     def __init__(self, parent: QWidget | None, clips: list[Clip], index: int, resolve: Callable[[str], Path],
@@ -239,6 +271,9 @@ class ClipBeatsDialog(QDialog):
         self.cutter.done.connect(self._cut_done)
         self.cutter.failed.connect(self._cut_failed)
         self.splitting = False
+        self.pending: dict[int, list[float]] = {}  # clip index -> cuts marked but not yet written
+        self.plan = CutPlan(1.0)
+        self.ask: Callable[[str, str], bool] = self._ask
 
         self.title = QLabel()
         self.title.setTextFormat(Qt.TextFormat.RichText)
@@ -264,6 +299,7 @@ class ClipBeatsDialog(QDialog):
         self.strip.seek.connect(self.seek)
         self.strip.edited.connect(self._edited)
         self.strip.selected_changed.connect(self._update_status)
+        self.strip.cut_removed.connect(self.remove_cut)
 
         self.prev_btn, self.next_btn = QToolButton(text="◀ Previous clip"), QToolButton(text="Next clip ▶")
         self.play_btn = QToolButton(text="▶ Play")
@@ -277,12 +313,18 @@ class ClipBeatsDialog(QDialog):
         self.suggest_btn.setToolTip("Add the moments of impact the motion detector finds. Review them: "
                                     "delete what isn't a real beat.")
         clear = QPushButton("Clear")
-        self.split_btn = QPushButton("✂ Split here (C)")
-        self.split_btn.setToolTip("Cut this clip in two at the frame you're looking at, e.g. at a scene cut the "
-                                  "scene splitter missed. Both parts are saved as new files next to it and take "
-                                  "its place in the clip list (the original file is kept). Its marked beats go "
-                                  "with the part they're in.")
-        self.split_btn.setVisible(on_split is not None)
+        self.cut_btn = QPushButton("✂ Cut here (C)")
+        self.cut_btn.setToolTip("Mark a cut at the frame you're looking at (it starts the next part), e.g. at a "
+                                "scene cut the scene splitter missed. Mark as many as you like; press C on a cut "
+                                "again, or right-click it, to remove it. Nothing is written until you commit.")
+        self.commit_btn = QPushButton("Commit cuts…")
+        self.commit_btn.setToolTip("Write the parts as new files next to the clip (the original file is kept). "
+                                   "They take its place in the clip list, and its marked beats go with the part "
+                                   "they're in. Asks first.")
+        self.cancel_cuts_btn = QPushButton("Cancel cuts")
+        self.cancel_cuts_btn.setToolTip("Drop the cuts marked on this clip without writing anything")
+        for cut_widget in (self.cut_btn, self.commit_btn, self.cancel_cuts_btn):
+            cut_widget.setVisible(on_split is not None)
         self.snap = QCheckBox("Snap taps to motion")
         self.snap.setChecked(True)
         self.snap.setToolTip("Taps come a little late. Move each tap to the strongest impact in the "
@@ -292,16 +334,14 @@ class ClipBeatsDialog(QDialog):
         nav.addWidget(self.prev_btn)
         nav.addWidget(self.title, 1)
         nav.addWidget(self.next_btn)
-        controls = QHBoxLayout()
-        for w in (self.play_btn, back, fwd, self.speed, mark, delete, self.suggest_btn, clear, self.snap,
-                  self.split_btn):
-            controls.addWidget(w)
-        controls.addStretch(1)
+        controls = flow(self.play_btn, back, fwd, self.speed, mark, delete, self.suggest_btn, clear, self.snap,
+                        self.cut_btn, self.commit_btn, self.cancel_cuts_btn)  # wraps when the dialog is narrow
         self.status = QLabel()
         help_text = QLabel("Space play/pause · B mark a beat at the playhead · ←/→ step one frame · "
                            "drag a marker to move it, double-click the strip to add, right-click to delete · "
                            ",/. nudge the selected marker one frame · PgUp/PgDn previous/next clip"
-                           + (" · C split the clip here (the frame shown starts the second part)" if on_split else ""))
+                           + (" · C mark a cut here (the frame shown starts the next part; C again removes it), "
+                              "then Commit cuts… to write the parts" if on_split else ""))
         help_text.setWordWrap(True)
         help_text.setStyleSheet("color: gray")
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -327,12 +367,14 @@ class ClipBeatsDialog(QDialog):
         delete.clicked.connect(self.delete_selected)
         self.suggest_btn.clicked.connect(lambda: self.suggest())
         clear.clicked.connect(self.clear)
-        self.split_btn.clicked.connect(lambda: self.split())
+        self.cut_btn.clicked.connect(lambda: self.toggle_cut())
+        self.commit_btn.clicked.connect(lambda: self.commit())
+        self.cancel_cuts_btn.clicked.connect(self.cancel_cuts)
         for key, fn in (("Space", self.toggle_play), ("B", lambda: self.mark()), ("Delete", self.delete_selected),
                         ("Backspace", self.delete_selected), ("Left", lambda: self.step(-1)),
                         ("Right", lambda: self.step(1)), (",", lambda: self.nudge(-1)), (".", lambda: self.nudge(1)),
                         ("PgUp", lambda: self.show_clip(self.index - 1)),
-                        ("PgDown", lambda: self.show_clip(self.index + 1)), ("C", lambda: self.split())):
+                        ("PgDown", lambda: self.show_clip(self.index + 1)), ("C", lambda: self.toggle_cut())):
             sc = QShortcut(QKeySequence(key), self)
             sc.activated.connect(fn)
         for btn in self.findChildren(QPushButton) + self.findChildren(QToolButton):
@@ -375,6 +417,9 @@ class ClipBeatsDialog(QDialog):
             self.strip.duration, self.fps = 1.0, 30.0
             self.status.setText(f"Can't read this clip: {exc}")
         self.strip.beats = list(clip.beats)
+        self.plan = CutPlan(self.strip.duration, self.fps, self.pending.get(index, []))
+        self.strip.cuts = list(self.plan.cuts)
+        self._enable_cut_buttons()
         self.strip.selected = None
         self.strip.trim = (clip.start, clip.end)
         self.strip.curve = self.curves.get(path)
@@ -518,61 +563,124 @@ class ClipBeatsDialog(QDialog):
         text = f"{n} beat{'s' if n != 1 else ''} marked"
         if sel is not None and sel < n:
             text += f" · selected {self.strip.beats[sel]:.3f}s"
+        cuts = len(self.plan.cuts)
+        if cuts:
+            text += (f" · {cuts} cut{'s' if cuts != 1 else ''} marked: {self.plan.part_count} parts when "
+                     "committed (nothing written yet)")
         self.status.setText(text)
 
-    # ------------------------------------------------------------------ splitting
+    # ------------------------------------------------------------------ cutting
     def split_point(self) -> float:
         """The playhead, on the start of the frame it shows."""
-        return round(round(self.strip.playhead * self.fps) / self.fps, 3)
+        return self.plan.snap(self.strip.playhead)
 
-    def split(self, wait: bool = False) -> bool:
-        """Cut the current clip in two at the playhead (in the background unless `wait`). Returns if it started."""
+    def _cuts_changed(self) -> None:
+        if self.plan.cuts:
+            self.pending[self.index] = list(self.plan.cuts)
+        else:
+            self.pending.pop(self.index, None)
+        self.strip.cuts = list(self.plan.cuts)
+        self.strip.update()
+        self._enable_cut_buttons()
+        self._update_status()
+
+    def _enable_cut_buttons(self) -> None:
+        has = bool(self.plan.cuts) and not self.splitting
+        self.cut_btn.setEnabled(not self.splitting)
+        self.commit_btn.setEnabled(has)
+        self.cancel_cuts_btn.setEnabled(has)
+
+    def toggle_cut(self) -> tuple[str, float] | None:
+        """Mark a cut at the playhead, or remove the one on that frame. Returns ("added"|"removed", time)."""
         if self.on_split is None or self.splitting:
+            return None
+        if self.player is not None and self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+            self.toggle_play()
+        try:
+            result = self.plan.toggle(self.strip.playhead)
+        except ValueError as exc:
+            self.status.setText(str(exc))
+            return None
+        self._cuts_changed()
+        return result
+
+    def remove_cut(self, t: float) -> None:
+        if self.plan.remove_near(t, within=self.plan.frame) is not None:
+            self._cuts_changed()
+
+    def cancel_cuts(self) -> None:
+        """Drop this clip's marked cuts; nothing has been written."""
+        self.plan.clear()
+        self._cuts_changed()
+
+    def commit(self, wait: bool = False) -> bool:
+        """After asking, cut the current clip at its marked cuts (in the background unless `wait`).
+
+        Returns whether the cut started (False when there is nothing to cut or the answer was no).
+        """
+        if self.on_split is None or self.splitting or not self.plan.cuts:
             return False
         if self.player is not None and self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self.toggle_play()
-        at = self.split_point()
-        if at < 1 / self.fps or at > self.strip.duration - 1 / self.fps:
-            self.status.setText("Move the playhead to where the clip should be cut (not its very start or end).")
+        name = Path(self._clips[self.index].path).name
+        n = self.plan.part_count
+        if not self.ask("Commit cuts?", f"Cut {name} into {n} clips?\n\n{n} new files are written next to it "
+                        "and take its place in the clip list. The original file is kept on disk."):
             return False
+        cuts = list(self.plan.cuts)
         self._store()
         self._set_splitting(True)
-        self.status.setText(f"Splitting {Path(self._clips[self.index].path).name} at {at:.3f}s…")
+        self.status.setText(f"Cutting {name} into {n} clips…")
         if wait:
             try:
-                self._cut_done(self.index, at, cut_clip(self.path, [at]))
+                self._cut_done(self.index, cuts, cut_clip(self.path, cuts))
             except Exception as exc:
                 self._cut_failed(str(exc))
         else:
-            self.cutter.request(self.index, self.path, at)
+            self.cutter.request(self.index, self.path, cuts)
         return True
 
     def _set_splitting(self, on: bool) -> None:
         self.splitting = on
-        for w in (self.split_btn, self.prev_btn, self.next_btn):
+        for w in (self.prev_btn, self.next_btn):
             w.setEnabled(not on)
         if not on:
             self.prev_btn.setEnabled(self.index > 0)
             self.next_btn.setEnabled(self.index < len(self._clips) - 1)
+        self._enable_cut_buttons()
 
-    def _cut_done(self, index: int, at: float, files: list) -> None:
+    def _cut_done(self, index: int, cuts: list[float], files: list) -> None:
         self._set_splitting(False)
         clip = self._clips[index]
         folder = Path(clip.path).parent  # keep the list's relative/absolute style
-        parts = clip.parts([at], [str(folder / Path(f).name) for f in files])
+        parts = clip.parts(cuts, [str(folder / Path(f).name) for f in files])
         self._clips[index:index + 1] = parts
+        grow = len(parts) - 1  # cuts pending on later clips move down with them
+        self.pending = {(i + grow if i > index else i): c for i, c in self.pending.items() if i != index}
         if self.on_split is not None:
             self.on_split(index, parts)
         self.index = -1  # the strip still shows the old clip: don't store it over a part
-        self.show_clip(index + 1)  # carry on from the cut, in case there's another one further on
-        self.status.setText(f"Split into {', '.join(Path(p.path).name for p in parts)}. "
-                            "Now showing the second part.")
+        self.show_clip(index)  # carry on from the first part; PgDn walks through the rest
+        self.status.setText(f"Cut into {len(parts)} clips: {', '.join(Path(p.path).name for p in parts)}.")
 
     def _cut_failed(self, msg: str) -> None:
         self._set_splitting(False)
-        self.status.setText(f"Couldn't split the clip: {msg}")
+        self.status.setText(f"Couldn't cut the clip: {msg}")
+
+    def _ask(self, title: str, text: str) -> bool:
+        box = QMessageBox.question(self, title, text, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                   QMessageBox.StandardButton.No)
+        return box == QMessageBox.StandardButton.Yes
+
+    def _pending_count(self) -> int:
+        return sum(len(c) for c in self.pending.values())
 
     def done(self, r: int) -> None:
+        n = self._pending_count()
+        if n and not self.splitting and not self.ask(
+                "Discard cuts?", f"{n} uncommitted cut{'s' if n != 1 else ''} will be dropped (nothing was written). "
+                "Close anyway?"):
+            return
         self.cutter.cancel.set()  # stops a cut still running; its unfinished parts are deleted
         if self.player is not None:
             self.player.stop()

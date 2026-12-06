@@ -226,7 +226,7 @@ class MainWindow(QMainWindow):
         return dlg
 
     def _clip_split(self, row: int, parts: list[Clip]) -> None:
-        """A clip was cut in two in the beats dialog: its parts take its place in the list."""
+        """A clip was cut into parts in the beats dialog: they take its place in the list."""
         self.clip_list.remove_rows([row])
         self.clip_list.insert_clips(parts, row)
         if self.tabs.currentWidget() is self.timeline:

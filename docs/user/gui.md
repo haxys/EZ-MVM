@@ -19,8 +19,8 @@ Below the buttons are a progress bar, a status line and a log.
 
 - **Song**, with **Start at** / **End at** to trim it (the arrows step a tenth of a second).
 - **Video clips**: drop videos or folders onto the list, drag to reorder, **Add clips…** / **Remove**.
-- **Mark beats / split…** (or double-click a clip): mark the clip's visual beats, or cut it in two at a
-  scene change the splitter missed. See [Preparing clips](clips.md).
+- **Mark beats / split…** (or double-click a clip): mark the clip's visual beats, or cut it into parts at
+  scene changes the splitter missed (mark cuts with C, then Commit). See [Preparing clips](clips.md).
 - **Split videos into scenes…**: pre-process a folder of long videos into one clip per scene.
 - **Line up marked beats with the music**: turns visual beat sync on or off for the whole project.
 
