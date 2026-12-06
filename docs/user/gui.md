@@ -48,7 +48,8 @@ can run through one section over and over without moving the playhead back. Clic
 move the marker. A marker at the very end plays from the top.
 
 **Sections.** Right-click the section lane to add, rename or delete sections, or to suggest them from the
-song. Drag the white handles to move a boundary; it snaps to the grid (hold **Alt** to drag freely). Click a
+song. Drag the white handles to move a boundary; it lands on the nearest line of the toolbar grid (beat, half
+beat...; hold **Alt** to drag freely). Click a
 section to edit it in the inspector: name, tempo, time signature, cut pacing, layout, pattern, repeat
 group, energy, style preset, transition pool, variety overrides, allowed patterns, effects and color.
 In the variety boxes a partly-checked box means "same as the project".
@@ -57,7 +58,13 @@ In the variety boxes a partly-checked box means "same as the project".
 outgoing transition and its length, effects, and what goes in each slot: a label, or a clip and its
 in-point, whether it continues a clip from the previous shot, whether to line up its marked beats, and
 whether to play the clip's own sound. Editing a generated shot **pins** it: it becomes explicit and stops
-following the section's rules (**Unpin** hands it back).
+following the section's rules (**Unpin** hands it back). Editing a slot that shows a clip auto-fill picked
+(its Clip field says "picked: ...") pins that clip too, so a new in-point, beat sync or sound setting applies
+to the clip you see.
+
+If a change leaves a slot continuing a slot the previous shot no longer has (say you changed that shot's
+layout), the link is dropped and the status bar says so; the slot gets its own clip. An edit the timeline
+can't be built from at all is undone, with the reason in the status bar.
 
 Right-click a shot to:
 - **split** it at the nearest downbeat (or the nearest beat when it holds no downbeat, or the nearest grid

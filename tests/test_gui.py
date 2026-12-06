@@ -636,3 +636,57 @@ def test_play_restarts_from_the_clicked_point(window):
     ed.toggle_play()
     ed.seek(5.0)
     assert ed.canvas.play_start.at == 5.0
+
+
+def test_layout_change_repairs_continued_slots_instead_of_freezing(window):
+    """A layout change that leaves the next shot continuing a slot that's gone used to make every later
+    edit (even dragging a section boundary) fail with a composition warning. Now the link is dropped."""
+    from ezmvm.config import SlotSpec
+    ed = window.timeline
+    ed.select_shot(1)
+    ed.inspector.h_layout.setCurrentText("wide_left")
+    ed.select_shot(2)
+    ed.inspector.h_layout.setCurrentText("split")
+    p = window._loaded
+    p.sections[0].shots[2].layout = None
+    p.sections[0].shots[2].slots = [SlotSpec(follow="narrow")]
+    ed.refresh()
+    assert ed.tl.shots[2].slots[0].follow == "narrow"
+    ed.select_shot(1)
+    ed.inspector.h_layout.setCurrentText("split")
+    assert ed.tl.shots[1].layout == "split" and ed.tl.shots[2].slots[0].follow is None
+    assert "no longer continues 'narrow'" in ed.status.text()
+    ed.add_section(4.0)
+    ed._drag_boundary(1, 5.0, True)
+    assert [s.start for s in ed.tl.sections] == [0.0, 5.0]
+
+
+def test_an_edit_the_timeline_cannot_build_is_undone(window):
+    ed = window.timeline
+    before = window._loaded.sections[0].layout
+    assert not ed.apply(lambda p, tl: setattr(p.sections[0], "layout", "no_such_layout"))
+    assert window._loaded.sections[0].layout == before
+    assert "undone" in ed.status.text() and ed.tl is not None
+
+
+def test_boundary_drag_snaps_to_the_grid(window):
+    """Dragged boundaries land on the toolbar grid (here beats, every 0.5 s), however far the pointer is."""
+    ed = window.timeline
+    ed.add_section(4.0)
+    ed.grid_box.setCurrentIndex(ed.grid_box.findData(1))
+    ed._drag_boundary(1, 5.2, True)
+    assert window._loaded.sections[1].start == 5.0
+    ed._drag_boundary(1, 5.3, True)
+    assert window._loaded.sections[1].start == 5.5
+
+
+def test_slot_edit_on_a_generated_shot_keeps_the_picked_clip(window, media):
+    ed = window.timeline
+    ed.add_clips_cb([str(media / "a.mp4"), str(media / "talk.mp4")])
+    ed.footage_box.setChecked(True)
+    picked = ed.tl.shots[2].slots[0].clip
+    assert picked is not None and ed.tl.shots[2].spec_index is None
+    ed.select_shot(2)
+    ed.inspector.findChild(QtWidgets.QCheckBox, "slot0.sync").setChecked(False)
+    spec = window._loaded.sections[0].shots[2].slots[0]
+    assert spec.sync is False and spec.clip is not None and ed.tl.shots[2].slots[0].clip == picked

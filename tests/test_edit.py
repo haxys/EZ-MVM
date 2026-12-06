@@ -190,3 +190,64 @@ def test_remove_shot_keeps_follows_consistent(project):
     # Removing the section's first shot: the grown shot can't follow anything.
     edit.remove_shot(project, resolve(project), 0)
     assert all(s.follow is None for s in project.sections[0].shots[0].slots)
+
+
+def test_repair_follows_drops_links_the_previous_shot_cannot_serve(project):
+    """Changing a shot's layout must not leave the next shot continuing a slot that no longer exists."""
+    from ezmvm.config import ShotSpec, SlotSpec
+    project.sections[0].shots = [ShotSpec(beats=4), ShotSpec(beats=4, layout="wide_left"),
+                                 ShotSpec(beats=4, slots=[SlotSpec(follow="narrow")])]
+    resolve(project)  # valid as written
+    project.sections[0].shots[1].layout = "split"
+    with pytest.raises(ValueError, match="follows 'narrow'"):
+        resolve(project)
+    notes = edit.repair_follows(project, REG, None)
+    assert project.sections[0].shots[2].slots[0].follow is None
+    assert len(notes) == 1 and "narrow" in notes[0] and "Verse 3" in notes[0]
+    resolve(project)  # builds again
+    assert edit.repair_follows(project, REG, None) == []  # nothing left to fix
+
+
+def test_repair_follows_keeps_valid_links_and_follows_section_layout(project):
+    from ezmvm.config import ShotSpec, SlotSpec
+    project.sections[0].layout = "split"
+    project.sections[0].shots = [ShotSpec(beats=4), ShotSpec(beats=4, slots=[SlotSpec(follow="left")])]
+    assert edit.repair_follows(project, REG, None) == []
+    project.sections[0].layout = "triptych"  # the section's layout changes both pinned shots: 'left' still exists
+    assert edit.repair_follows(project, REG, None) == []
+    project.sections[0].layout = "single"
+    assert len(edit.repair_follows(project, REG, None)) == 1
+    assert project.sections[0].shots[1].slots[0].follow is None
+
+
+def test_repair_follows_first_shot_of_a_section_uses_the_timeline(project):
+    from ezmvm.config import ShotSpec, SlotSpec
+    edit.add_section(project, resolve(project), 8.0)
+    tl = resolve(project)  # the shot before section 2 is a generated single: it has no 'narrow'
+    project.sections[1].shots = [ShotSpec(beats=4, slots=[SlotSpec(follow="narrow")])]
+    assert len(edit.repair_follows(project, REG, tl)) == 1
+    assert project.sections[1].shots[0].slots[0].follow is None
+    # The very first shot of the song has nothing to continue.
+    project.sections[0].shots = [ShotSpec(beats=4, slots=[SlotSpec(follow="main")])]
+    assert len(edit.repair_follows(project, REG, tl)) == 1
+
+
+def test_edit_slot_pins_the_shot_and_keeps_a_picked_clip(project, media):
+    """Editing a slot of a generated shot pins it; a clip the sequencer picked stays once its slot is edited,
+    so the edit (here, its sound) applies to what's on screen instead of to a later pick."""
+    from ezmvm.config import Clip
+    project.clips = [Clip(str(media / "a.mp4")), Clip(str(media / "b.mp4"))]
+    tl = build_timeline(project, np.array([]), DUR, REG, footage=True, catalog=ProbeCatalog())
+    shown = tl.shots[2].slots[0]
+    assert shown.clip is not None and tl.shots[2].spec_index is None
+    edit.edit_slot(project, tl, 2, 0, audio=True)
+    spec = project.sections[0].shots[2].slots[0]
+    assert len(project.sections[0].shots) == 3  # pinned
+    assert spec.audio and spec.clip == edit.project_path(project, shown.clip) and spec.start == round(shown.start, 3)
+    # Choosing a clip, or continuing the previous shot, replaces the pick instead.
+    edit.edit_slot(project, tl, 1, 0, follow="main")
+    assert project.sections[0].shots[1].slots[0].clip is None
+    # In the animatic without footage there is no pick to keep.
+    tl = resolve(project)
+    edit.edit_slot(project, tl, 3, 0, label="hook")
+    assert project.sections[0].shots[3].slots[0].clip is None

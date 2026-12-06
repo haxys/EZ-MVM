@@ -703,6 +703,13 @@ class Inspector(QStackedWidget):
             fn(project.sections[sec_i].shots[shot_i])
         self.changed.emit(apply, True)
 
+    def _emit_slot(self, j: int, changes: dict) -> None:
+        """A slot field changed: pin the shot (and the clip the slot shows, see edit.edit_slot)."""
+        if self._loading or self._shot is None:
+            return
+        k = self._shot
+        self.changed.emit(lambda project, tl: edit.edit_slot(project, tl, k, j, **changes), True)
+
     def _unpin(self) -> None:
         k = self._shot
         if k is None:
@@ -751,7 +758,7 @@ class Inspector(QStackedWidget):
             spec_slot = spec_shot.slots[j] if spec_shot and j < len(spec_shot.slots) else None
             resolved = shot.slots[j] if j < len(shot.slots) else None
             box = SlotEditor(j, slot_name, spec_slot, resolved, prev_slots, slot_notes(project, resolved))
-            box.edited.connect(self._emit_shot)
+            box.edited.connect(partial(self._emit_slot, j))
             self.h_slots.addWidget(box)
         self._loading = False
         self.setCurrentIndex(2)
@@ -777,9 +784,9 @@ class Inspector(QStackedWidget):
 
 
 class SlotEditor(QGroupBox):
-    """The inspector's fields for one slot of the selected shot. Emits each edit as fn(shot_spec)."""
+    """The inspector's fields for one slot of the selected shot. Emits each edit as a dict of changed fields."""
 
-    edited = Signal(object)
+    edited = Signal(dict)
 
     def __init__(self, j: int, slot_name: str, spec_slot: SlotSpec | None, resolved: Slot | None,
                  prev_slots: list[str], notes: list[str]) -> None:
@@ -789,6 +796,8 @@ class SlotEditor(QGroupBox):
         label.setPlaceholderText(resolved.label if resolved is not None else "")
         clip = FilePicker("Choose clip", VIDEO_FILTER)
         clip.setText(spec_slot.clip if spec_slot and spec_slot.clip else "")
+        if resolved is not None and resolved.clip is not None:  # the sequencer's pick, kept if the slot is edited
+            clip.edit.setPlaceholderText(f"picked: {resolved.clip.name}")
         start = QDoubleSpinBox(minimum=0, maximum=24 * 3600, decimals=2, suffix=" s")
         start.setValue(spec_slot.start if spec_slot else 0)
         _commit_on_finish(start)
@@ -830,7 +839,7 @@ class SlotEditor(QGroupBox):
             g.addRow("", QLabel("This clip has no sound."))
 
         def emit(**change) -> None:
-            self.edited.emit(lambda s: edit.set_slot(s, j, **change))
+            self.edited.emit(change)
         sound.toggled.connect(lambda on: emit(audio=True if on else None))
         vol.valueChanged.connect(lambda v: emit(volume=None if v == 100 else v / 100))
         sync.toggled.connect(lambda on: emit(sync=None if on else False))
@@ -1158,10 +1167,14 @@ class TimelineEditor(QWidget):
         except Exception:
             return ""  # unserialisable mid-edit state: always rebuild
 
-    def refresh(self) -> None:
+    def refresh(self) -> bool:
+        """Re-resolve the timeline from the project and redraw. Returns whether the timeline could be built."""
         if self.analysis is None:
             self.reload()
-            return
+            return self.tl is not None
+        # Keep the choreography buildable: an edit (say, a new layout) can leave the next shot continuing a
+        # slot that's gone. Drop those links rather than refuse to build every edit from then on.
+        repaired = edit.repair_follows(self.base(), self.registry, self.tl)
         current = self.current()
         self._built_from = None
         self.footage_box.blockSignals(True)
@@ -1176,17 +1189,19 @@ class TimelineEditor(QWidget):
                                      self.registry, footage=current.animatic.use_clips, catalog=ProbeCatalog())
         except Exception as exc:
             self.status.setText(f"⚠ {exc}")
-            return
+            return False
         self._populate_bin(current)
         self._built_from = self._state_key(current) or None
         n_pinned = sum(1 for s in self.tl.shots if s.spec_index is not None)
-        self.status.setText(f"{len(self.tl.sections)} sections, {len(self.tl.shots)} shots ({n_pinned} pinned)")
+        self.status.setText(f"{len(self.tl.sections)} sections, {len(self.tl.shots)} shots ({n_pinned} pinned)"
+                            + "".join(f". Fixed {note}" for note in repaired))
         self.canvas.set_data(self.tl, self.analysis)
         # Keep the inspector in sync with what's selected.
         if self.canvas.selected_shot is not None and self.canvas.selected_shot < len(self.tl.shots):
             self.inspector.show_shot(self.base(), self.tl, self.canvas.selected_shot)
         elif self.canvas.selected_section is not None and self.canvas.selected_section < len(self.tl.sections):
             self.inspector.show_section(self.base(), self.tl, self.canvas.selected_section)
+        return True
 
     def apply(self, fn: Callable[[Project, Timeline], object]) -> bool:
         """Run one edit against the live project, with undo, then refresh. Returns success."""
@@ -1201,7 +1216,14 @@ class TimelineEditor(QWidget):
             self.history.undo(project)
             self.status.setText(f"⚠ {exc}")
             return False
-        self.refresh()
+        if not self.refresh():
+            # The edit left a project the timeline can't be built from: take it back rather than leave the
+            # view stuck on the old timeline while later edits pile up unseen.
+            problem = self.status.text()
+            self.history.undo(project)
+            self.refresh()
+            self.status.setText(f"{problem} (change undone)")
+            return False
         return True
 
     @property
@@ -1278,8 +1300,13 @@ class TimelineEditor(QWidget):
         from PySide6.QtWidgets import QApplication
         if not QApplication.keyboardModifiers() & Qt.KeyboardModifier.AltModifier:
             t = self.snap(t)
+        was = project.sections[spec_i].start
         edit.move_section_start(project, spec_i, t, self._built.duration)
-        self.refresh()
+        if not self.refresh():  # can't build there: stay at the last place that worked
+            problem = self.status.text()
+            project.sections[spec_i].start = was
+            self.refresh()
+            self.status.setText(problem)
         if finished:
             self._dragging = False
 
@@ -1288,15 +1315,19 @@ class TimelineEditor(QWidget):
         self.refresh()
 
     def snap(self, t: float) -> float:
-        """t moved to the nearest grid point (per the toolbar grid) if one is within 10 px."""
+        """t moved to the nearest point of the toolbar grid (beat, half beat...), as long as one is within a
+        beat or so: a stretch of the song without beats (silence) is left free."""
         if self.tl is None:
             return t
         sub = self.base().beats.subdivision
         ticks = np.concatenate([sec.grid.ticks(sub) for sec in self._built.sections] or [np.array([])])
         if not len(ticks):
             return t
-        near = float(ticks[np.argmin(np.abs(ticks - t))])
-        return near if abs(near - t) * self.canvas.pps <= 10 else t
+        ticks = np.unique(ticks)
+        k = int(np.argmin(np.abs(ticks - t)))
+        near = float(ticks[k])
+        spacing = float(np.median(np.diff(ticks))) if len(ticks) > 1 else 0.0
+        return near if spacing and abs(near - t) <= spacing else t
 
     def _apply_inspector(self, fn, _needs_pin) -> None:
         self.apply(fn)
