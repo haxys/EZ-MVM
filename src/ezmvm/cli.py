@@ -81,17 +81,63 @@ def cmd_export(args) -> int:
 
 def cmd_beats(args) -> int:
     from .song import analyse_song
+    from .timeline.key_beats import anchor_beats, resolve_keys
 
-    project = Project(audio=AudioSettings(path=str(Path(args.audio).resolve())))
-    project.beats.detector = args.detector
+    if args.project:
+        project = load_project(args.project)
+    elif args.audio:
+        project = Project(audio=AudioSettings(path=str(Path(args.audio).resolve())))
+        project.beats.detector = args.detector
+    else:
+        print("error: give an audio file or --project", file=sys.stderr)
+        return 2
+    project.beats.key_beats += list(args.key_beat or [])
     song = analyse_song(project)
-    beats, duration = song.beats, song.duration
+    keys = resolve_keys(project, song.beats)
+    beats, duration = anchor_beats(song.beats, keys, song.duration), song.duration
     if song.bpm is not None:
         print(f"{len(beats)} beats in {duration:.1f}s, ~{song.bpm:.1f} BPM")
     else:
         print(f"{len(beats)} beats found in {duration:.1f}s")
+    if keys:
+        print(f"First beat {keys[0]:.3f}s; key beats: " + ", ".join(f"{k:.3f}" for k in keys))
     if args.list:
         print("\n".join(f"{b:.3f}" for b in beats))
+    return 0
+
+
+def cmd_keybeats(args) -> int:
+    from . import edit
+    from .song import audio_window
+    from .timeline.key_beats import key_beats, lead_in_end
+
+    project = load_project(args.project)
+    changes = bool(args.add or args.remove or args.move or args.clear)
+    if changes:
+        duration = audio_window(project)[2]
+        if args.clear:
+            project.beats.key_beats = []
+        for t in args.remove or []:
+            if not edit.remove_key_beat(project, t):
+                print(f"No key beat at {t:.3f}s to remove" + (" (the lead-in's end stays one: move it instead)"
+                                                              if lead_in_end(project) == t else ""))
+        for old, new in args.move or []:
+            i = edit.key_beat_near(project, old)
+            if i is None:
+                print(f"No key beat at {old:.3f}s to move")
+            else:
+                edit.move_key_beat(project, i, new, duration)
+        for t in args.add or []:
+            edit.add_key_beat(project, t, duration)
+        save_project(project, args.project)
+    keys = key_beats(project)
+    end = lead_in_end(project)
+    if not keys:
+        print("No key beats: the first beat detected is the first beat.")
+    for k in keys:
+        note = "  (first beat" + (", end of the lead-in" if end is not None and abs(k - end) < 1e-6 else "") + ")" \
+            if k == keys[0] else ""
+        print(f"{k:.3f}{note}")
     return 0
 
 
@@ -389,11 +435,28 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--list", action="store_true", help="list the export formats")
     p.set_defaults(func=cmd_export)
 
-    p = sub.add_parser("beats", help="detect beats in an audio file")
-    p.add_argument("audio")
+    p = sub.add_parser("beats", help="detect beats in an audio file (or a project's song)",
+                       description="Detect beats, lined up to any key beats (the first key beat is beat 1).")
+    p.add_argument("audio", nargs="?")
     p.add_argument("-d", "--detector", default="spectral")
+    p.add_argument("--project", help="use this project's song window, detector, lead-in and key beats")
+    p.add_argument("-k", "--key-beat", type=float, action="append", metavar="SECONDS",
+                   help="a time a beat is known to land on (repeatable); the first is beat 1")
     p.add_argument("--list", action="store_true", help="print every beat time")
     p.set_defaults(func=cmd_beats)
+
+    p = sub.add_parser("keybeats", help="list, add, move or remove a project's key beats",
+                       description="Key beats line the detected beats up with the song: the first is beat 1 of "
+                                   "bar 1 (a Lead-in section ends on it), later ones re-align the grid where the "
+                                   "song pauses or shifts. Each forces a cut. Times are seconds from the start of "
+                                   "the song window.")
+    p.add_argument("project")
+    p.add_argument("--add", type=float, action="append", metavar="SECONDS")
+    p.add_argument("--remove", type=float, action="append", metavar="SECONDS")
+    p.add_argument("--move", type=float, nargs=2, action="append", metavar=("FROM", "TO"),
+                   help="nudge a key beat, e.g. --move 12.40 12.43")
+    p.add_argument("--clear", action="store_true", help="remove every key beat set by hand")
+    p.set_defaults(func=cmd_keybeats)
 
     p = sub.add_parser("sections", help="suggest the song's sections (where it changes, what repeats, energy)",
                        description="Find where the music changes, snapped to 4- or 8-bar phrases. Sections that "

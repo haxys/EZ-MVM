@@ -39,6 +39,7 @@ from ezmvm.plugins import Registry
 from ezmvm.presets import apply_preset_to_group, apply_presets, builtin_presets
 from ezmvm.song import SongAnalysis, analyse_song, song_key, suggest_song_sections
 from ezmvm.timeline import Timeline, build_timeline
+from ezmvm.timeline.key_beats import SAME as KEY_SAME, key_beats, resolve_keys
 from ezmvm.timeline.model import Slot
 
 log = logging.getLogger(__name__)
@@ -54,6 +55,7 @@ LANE_Y = {"ruler": 0, "sections": RULER, "wave": RULER + SECTIONS, "beats": RULE
           "shots": RULER + SECTIONS + WAVE + BEATS}
 HEIGHT = RULER + SECTIONS + WAVE + BEATS + SHOTS + 8
 HANDLE = 5  # px either side of a section boundary that grabs it
+KEY_NUDGE = 0.01  # seconds a key beat moves per [ or ]
 
 
 _fmt_time = clock
@@ -68,6 +70,7 @@ class TimelineCanvas(QWidget):
     clips_dropped = Signal(int, int, list)  # shot index, slot index, file paths
     wheeled = Signal(object)  # the QWheelEvent: the editor zooms or scrolls the view
     stepped = Signal(int, str)  # arrow key: direction (+1/-1), step (playback.BEAT / EIGHTH / BAR)
+    key_dragged = Signal(int, float, bool)  # key beat index, time, finished
 
     def __init__(self, registry: Registry) -> None:
         super().__init__()
@@ -84,6 +87,8 @@ class TimelineCanvas(QWidget):
         self.message = "Choose a song on the first tab to start."
         self.subdivision = 1  # grid lines drawn between beats (1 = none, 2 = halves, 4 = quarters)
         self._drag: int | None = None
+        self.key_beats: list[float] = []  # where the beat grid is lined up (the first is beat 1 of bar 1)
+        self._key_drag: int | None = None
         self.thumbs: dict[str, QPixmap] = {}   # clip path -> thumbnail, filled by the editor
         self.drop_target: tuple[int, int] | None = None
         self.setAcceptDrops(True)
@@ -129,6 +134,13 @@ class TimelineCanvas(QWidget):
                 return i
         return None
 
+    def key_near(self, x: float) -> int | None:
+        """Index of the key beat flag under x, if any."""
+        for i, k in enumerate(self.key_beats):
+            if abs(self.x_at(k) - x) <= HANDLE + 1:
+                return i
+        return None
+
     # ------------------------------------------------------------ painting
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
@@ -144,6 +156,7 @@ class TimelineCanvas(QWidget):
         self._paint_wave(p)
         self._paint_beats(p)
         self._paint_shots(p)
+        self._paint_key_beats(p)
         self._paint_play_start(p)
         x = self.x_at(self.playhead)
         p.setPen(QPen(QColor("#e53935"), 2))
@@ -159,6 +172,22 @@ class TimelineCanvas(QWidget):
         p.setBrush(colour)
         p.drawPolygon(QPolygonF([QPointF(x, 0), QPointF(x + 9, 5), QPointF(x, 10)]))
         p.setBrush(Qt.BrushStyle.NoBrush)
+
+    def _paint_key_beats(self, p: QPainter) -> None:
+        """Key beats: a purple line through the wave and beat lanes and a flag on the ruler ("1" on the first
+        beat), which can be dragged to nudge it."""
+        colour = QColor("#8e24aa")
+        p.setFont(QFont(self.font().family(), 7, QFont.Weight.Bold))
+        for i, k in enumerate(self.key_beats):
+            x = self.x_at(k)
+            p.setPen(QPen(colour, 2))
+            p.drawLine(QPointF(x, LANE_Y["wave"]), QPointF(x, LANE_Y["shots"]))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(colour)
+            p.drawRect(QRectF(x - 6, RULER - 12, 12, 12))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(Qt.GlobalColor.white)
+            p.drawText(QRectF(x - 6, RULER - 12, 12, 12), Qt.AlignmentFlag.AlignCenter, "1" if i == 0 else "K")
 
     def _paint_ruler(self, p: QPainter) -> None:
         text = self.palette().text().color()
@@ -385,6 +414,10 @@ class TimelineCanvas(QWidget):
             self.context_slot = self.slot_at(pos.x(), pos.y())
             self.context_requested.emit(lane, t, e.globalPosition().toPoint())
             return
+        key = self.key_near(pos.x()) if lane in ("ruler", "beats") else None
+        if key is not None:
+            self._key_drag = key
+            return
         if lane == "sections":
             b = self.boundary_near(pos.x())
             if b is not None:
@@ -403,13 +436,21 @@ class TimelineCanvas(QWidget):
         if self._drag is not None:
             self.boundary_dragged.emit(self._drag, self.t_at(pos.x()), False)
             return
-        near = self.lane_at(pos.y()) == "sections" and self.boundary_near(pos.x()) is not None
+        if self._key_drag is not None:
+            self.key_dragged.emit(self._key_drag, self.t_at(pos.x()), False)
+            return
+        lane = self.lane_at(pos.y())
+        near = (lane == "sections" and self.boundary_near(pos.x()) is not None) or \
+            (lane in ("ruler", "beats") and self.key_near(pos.x()) is not None)
         self.setCursor(Qt.CursorShape.SizeHorCursor if near else Qt.CursorShape.ArrowCursor)
 
     def mouseReleaseEvent(self, e) -> None:
         if self._drag is not None:
             self.boundary_dragged.emit(self._drag, self.t_at(e.position().x()), True)
             self._drag = None
+        if self._key_drag is not None:
+            self.key_dragged.emit(self._key_drag, self.t_at(e.position().x()), True)
+            self._key_drag = None
 
     def mouseDoubleClickEvent(self, e) -> None:
         if self.tl and self.lane_at(e.position().y()) == "sections":
@@ -1028,6 +1069,12 @@ class TimelineEditor(QWidget):
         zoom_in, zoom_out = QToolButton(text="Zoom +"), QToolButton(text="Zoom −")
         undo, redo = QToolButton(text="Undo"), QToolButton(text="Redo")
         refresh = QToolButton(text="Re-detect beats")
+        refresh.setToolTip("Analyse the song again. Beats are lined up to the key beats (purple flags).")
+        self.key_btn = QToolButton(text="Key beat", objectName="key_beat")
+        self.key_btn.setToolTip("Add a key beat at the playhead, or remove the one there (K). A key beat is a "
+                                "time a beat is known to land on: the beats from it to the next key beat are "
+                                "lined up to it, and it forces a cut. The first one is beat 1 of bar 1 (a "
+                                "Lead-in section ends on it). Drag a flag, or press [ and ], to nudge it.")
         self.grid_box = QComboBox()
         for n in SUBDIVISIONS:
             self.grid_box.addItem(f"Grid: {SUBDIVISION_NAMES[n]}", n)
@@ -1035,7 +1082,8 @@ class TimelineEditor(QWidget):
                                  "lane, where right-click splits land, the step of a shot's length, and where "
                                  "dragged section boundaries snap (hold Alt to drag freely).")
         self.status = QLabel()
-        for wdg in (self.play_btn, add_btn, suggest_btn, self.tap_btn, zoom_in, zoom_out, undo, redo, refresh, self.grid_box):
+        for wdg in (self.play_btn, add_btn, suggest_btn, self.tap_btn, self.key_btn, zoom_in, zoom_out, undo, redo, refresh,
+                    self.grid_box):
             bar.addWidget(wdg)
         bar.addWidget(self.status)
 
@@ -1107,7 +1155,11 @@ class TimelineEditor(QWidget):
         redo.clicked.connect(self.redo)
         refresh.clicked.connect(lambda: self.reload(force=True))
         self.grid_box.currentIndexChanged.connect(self._grid_changed)
+        self.key_btn.clicked.connect(lambda: self.toggle_key_beat(self.canvas.playhead))
+        self.canvas.key_dragged.connect(self._drag_key)
         for key, fn in (("Space", self.toggle_play), ("T", self.tap), ("S", lambda: self.add_section(self.canvas.playhead)),
+                        ("K", lambda: self.toggle_key_beat(self.canvas.playhead)),
+                        ("[", lambda: self.nudge_key_beat(-KEY_NUDGE)), ("]", lambda: self.nudge_key_beat(KEY_NUDGE)),
                         (QKeySequence.StandardKey.Undo, self.undo), (QKeySequence.StandardKey.Redo, self.redo),
                         (QKeySequence.StandardKey.Delete, lambda: self.remove_shot())):
             sc = QShortcut(QKeySequence(key), self)
@@ -1209,6 +1261,7 @@ class TimelineEditor(QWidget):
         except Exception as exc:
             self.status.setText(f"⚠ {exc}")
             return False
+        self.canvas.key_beats = resolve_keys(current, self.analysis.beats)
         self._populate_bin(current)
         self._built_from = self._state_key(current) or None
         n_pinned = sum(1 for s in self.tl.shots if s.spec_index is not None)
@@ -1329,6 +1382,55 @@ class TimelineEditor(QWidget):
         if finished:
             self._dragging = False
 
+    # ------------------------------------------------------------ key beats
+    def _removable_key(self, i: int) -> bool:
+        p = self.base()
+        k = key_beats(p)[i]
+        return any(abs(k - h) <= KEY_SAME for h in p.beats.key_beats)
+
+    def toggle_key_beat(self, t: float) -> None:
+        """Add a key beat at t, or remove the one there (within a few pixels)."""
+        if self.tl is None:
+            return
+        near = edit.key_beat_near(self.base(), t, within=max(KEY_SAME, HANDLE / self.canvas.pps))
+        if near is None:
+            done: list[float] = []
+            if self.apply(lambda p, tl: done.append(edit.add_key_beat(p, t, tl.duration))):
+                first = key_beats(self.base())[0] == done[0]
+                self.status.setText(f"Key beat at {done[0]:.3f} s" + (" (the first beat)" if first else ""))
+        elif self._removable_key(near):
+            at = key_beats(self.base())[near]
+            if self.apply(lambda p, tl: edit.remove_key_beat(p, at)):
+                self.status.setText(f"Removed the key beat at {at:.3f} s")
+        else:
+            self.status.setText("The Lead-in ends on the first beat: drag its flag to move it")
+
+    def nudge_key_beat(self, dt: float) -> None:
+        """[ and ]: move the key beat nearest the playhead 10 ms earlier or later."""
+        if self.tl is None or not self.canvas.key_beats:
+            return
+        i = edit.key_beat_near(self.base(), self.canvas.playhead, within=float("inf"))
+        if i is None:
+            return
+        target = self.canvas.key_beats[i] + dt
+        done: list[float] = []
+        if self.apply(lambda p, tl: done.append(edit.move_key_beat(p, i, target, tl.duration))):
+            self.status.setText(f"Key beat nudged to {done[0]:.3f} s")
+
+    def _drag_key(self, i: int, t: float, finished: bool) -> None:
+        """A key beat flag dragged: free (no snapping), since it is there to fine-tune where the beat lands."""
+        project = self.base()
+        if not self._dragging:
+            self.history.record(project)
+            self._dragging = True
+        if i < len(key_beats(project)):
+            used = edit.move_key_beat(project, i, t, self._built.duration)
+            keys = key_beats(project)
+            self.canvas._key_drag = int(np.argmin([abs(k - used) for k in keys]))  # it may pass a neighbour
+            self.refresh()
+        if finished:
+            self._dragging = False
+
     def _grid_changed(self, _i: int) -> None:
         self.base().beats.subdivision = int(self.grid_box.currentData())
         self.refresh()
@@ -1340,6 +1442,8 @@ class TimelineEditor(QWidget):
             return t
         sub = self.base().beats.subdivision
         ticks = np.concatenate([sec.grid.ticks(sub) for sec in self._built.sections] or [np.array([])])
+        if self.analysis is not None and len(ticks):  # detected beats before the first beat (e.g. a lead-in's)
+            ticks = np.concatenate([self.analysis.beats[self.analysis.beats < ticks.min()], ticks])
         if not len(ticks):
             return t
         ticks = np.unique(ticks)
@@ -1361,6 +1465,17 @@ class TimelineEditor(QWidget):
         """The right-click menu for a lane at time t (the shots lane also uses canvas.context_slot)."""
         i = edit.section_at(self._built, t)
         menu = QMenu(self)
+        if lane in ("ruler", "beats"):
+            near = edit.key_beat_near(self.base(), t, within=HANDLE / self.canvas.pps + 0.02)
+            if near is None:
+                menu.addAction(f"Add key beat at {_fmt_time(t)}", lambda: self.toggle_key_beat(t))
+            else:
+                key_t = self.canvas.key_beats[near]
+                act = menu.addAction(f"Remove key beat at {_fmt_time(key_t)}", lambda: self.toggle_key_beat(key_t))
+                if not self._removable_key(near):
+                    act.setEnabled(False)
+                    act.setText("The first beat ends the Lead-in (drag it, or move the boundary)")
+            menu.addSeparator()
         if lane in ("sections", "ruler", "wave", "beats"):
             menu.addAction(f"Add section at {_fmt_time(t)}", lambda: self.add_section(t))
             menu.addAction(f"Rename '{self._built.sections[i].name}'…", lambda: self.rename_section(i))

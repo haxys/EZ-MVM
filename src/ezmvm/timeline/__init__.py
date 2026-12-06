@@ -7,6 +7,7 @@ the rest of each section. A project with no sections behaves as one section cove
 
     model.py     Timeline, TimelineSection, TimelineShot, Slot, describe()
     sections.py  section bounds and beat grids
+    key_beats.py key beats: the first beat and later re-alignment points the beat grid is lined up to
     resolve.py   build_timeline: runs the pipeline
     pipeline.py  the resolver stages: sections -> plan -> section patterns -> transitions -> cast -> clip sync
                  -> time effects -> follows, each reading and extending one Resolution

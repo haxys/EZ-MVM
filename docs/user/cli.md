@@ -11,7 +11,8 @@ options. `-v` / `--verbose` (before the command) prints more detail; `--version`
 | `animatic PROJECT` | Quick low-res preview with color fields (`--with-clips` shows real footage where it exists) |
 | `timeline PROJECT` | Print the resolved sections, shots and transitions as a table (`--with-clips` resolves footage as the render would) |
 | `export [PROJECT]` | Write the timeline for another editor; see [Export](export.md) (`-o`, `-f FORMAT`, `--list`) |
-| `beats AUDIO` | Detect the beats in an audio file and show the tempo (`-d DETECTOR`, `--list` prints every beat) |
+| `beats AUDIO` | Detect the beats in an audio file and show the tempo (`-d DETECTOR`, `--list` prints every beat, `-k SECONDS` lines them up to a key beat, repeatable; `--project P` uses the project's song, lead-in and key beats instead) |
+| `keybeats PROJECT` | List a project's key beats (`--add SECONDS`, `--remove SECONDS`, `--move FROM TO` to nudge one, `--clear`) |
 | `sections PROJECT` | Suggest the song's sections; see [Suggested sections](sections-and-presets.md) |
 | `presets [PROJECT]` | Style sections with presets by energy and repeat group (`--list`, `--apply`, `--seed`, `--set GROUP=PRESET`) |
 | `split INPUT OUTPUT` | Split every video in a folder into one clip per scene; see [Preparing clips](clips.md) |
@@ -33,6 +34,7 @@ options. `-v` / `--verbose` (before the command) prints more detail; `--version`
 ./ezmvm.sh render my_video.toml
 ./ezmvm.sh export my_video.toml                       # my_video.otio, next to the video
 ./ezmvm.sh beats song.mp3
+./ezmvm.sh keybeats my_video.toml --add 1.32 --move 64.10 64.13   # first beat, then nudge a later one
 ./ezmvm.sh split raw/ clips/ -r                       # every scene of every video under raw/
 ./ezmvm.sh clipbeats clips/*.mp4 --project my_video.toml
 ./ezmvm.sh sections my_video.toml --apply --presets

@@ -64,6 +64,7 @@ class TimelineSection:
     meter: Meter = field(default_factory=Meter)  # time signature
     bar_phase: int = 0         # beats before the first downbeat (the bar grid runs on from earlier sections)
     first_bar: int = 1         # song-wide number of the section's first downbeat
+    keys: list[float] = field(default_factory=list)  # key beats inside the section: auto-fill cuts on them
 
     @property
     def grid(self) -> BeatGrid:

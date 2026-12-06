@@ -20,6 +20,7 @@ from .grid import SUBDIVISION_NAMES, tidy
 from .plugins import Registry
 from .timeline import Timeline
 from .timeline.colors import SECTION_COLORS
+from .timeline.key_beats import SAME, key_beats, lead_in_end
 
 MIN_SECTION = 0.5  # seconds
 
@@ -147,8 +148,58 @@ def move_section_start(project: Project, index: int, t: float, duration: float) 
     lo = project.sections[index - 1].start + MIN_SECTION
     hi = (project.sections[index + 1].start if index + 1 < len(project.sections) else duration) - MIN_SECTION
     t = round(float(np.clip(t, lo, hi)), 3)
+    old = lead_in_end(project) if index == 1 else None
     project.sections[index].start = t
+    if old is not None:  # the lead-in ends on the first beat: a key beat set there moves with it
+        project.beats.key_beats = sorted(t if abs(k - old) <= SAME else k for k in project.beats.key_beats)
     return t
+
+
+def _clamp(t: float, duration: float) -> float:
+    return round(float(np.clip(t, 0.0, max(0.0, duration - MIN_SECTION))), 3)
+
+
+def add_key_beat(project: Project, t: float, duration: float) -> float:
+    """Add a key beat at `t` (one already that close is kept as it is). Returns the time used."""
+    t = _clamp(t, duration)
+    near = [k for k in key_beats(project) if abs(k - t) <= SAME]
+    if near:
+        return near[0]
+    project.beats.key_beats = sorted([*project.beats.key_beats, t])
+    return t
+
+
+def remove_key_beat(project: Project, t: float) -> bool:
+    """Remove the key beat at `t`. The end of a Lead-in section stays one (False): move the boundary instead,
+    or remove the lead-in."""
+    kept = [k for k in project.beats.key_beats if abs(k - t) > SAME]
+    removed = len(kept) < len(project.beats.key_beats)
+    project.beats.key_beats = kept
+    return removed
+
+
+def key_beat_near(project: Project, t: float, within: float = SAME) -> int | None:
+    """Index (in key_beats order) of the key beat nearest `t`, if one is within `within` seconds."""
+    keys = key_beats(project)
+    if not keys:
+        return None
+    i = int(np.argmin([abs(k - t) for k in keys]))
+    return i if abs(keys[i] - t) <= within else None
+
+
+def move_key_beat(project: Project, index: int, new: float, duration: float) -> float:
+    """Move key beat number `index` (in key_beats order) to `new`, e.g. to nudge it onto the real beat. It is
+    then exact: a Lead-in section's end moves with the first beat and stops snapping to a detected beat.
+    Returns the time used."""
+    keys = key_beats(project)
+    old = keys[index]
+    new = _clamp(new, duration)
+    end = lead_in_end(project)
+    if index == 0 and end is not None and old <= end + SAME:
+        new = move_section_start(project, 1, new, duration)
+    others = [k for k in project.beats.key_beats if abs(k - old) > SAME and abs(k - new) > SAME]
+    project.beats.key_beats = sorted([*others, new])
+    return new
 
 
 def beats_in(tl: Timeline, shot_index: int) -> float:
@@ -416,7 +467,7 @@ def tap_tempo(taps: list[float]) -> tuple[float, float] | None:
 
 @dataclass
 class History:
-    """Undo/redo of a project's choreography (sections and transition settings)."""
+    """Undo/redo of a project's choreography (sections, transition settings and key beats)."""
 
     limit: int = 100
     _undo: list = field(default_factory=list)
@@ -424,7 +475,7 @@ class History:
 
     @staticmethod
     def _snap(project: Project):
-        return copy.deepcopy((project.sections, project.transitions))
+        return copy.deepcopy((project.sections, project.transitions, project.beats.key_beats))
 
     def record(self, project: Project) -> None:
         """Call before every edit."""
@@ -436,14 +487,14 @@ class History:
         if not self._undo:
             return False
         self._redo.append(self._snap(project))
-        project.sections, project.transitions = self._undo.pop()
+        project.sections, project.transitions, project.beats.key_beats = self._undo.pop()
         return True
 
     def redo(self, project: Project) -> bool:
         if not self._redo:
             return False
         self._undo.append(self._snap(project))
-        project.sections, project.transitions = self._redo.pop()
+        project.sections, project.transitions, project.beats.key_beats = self._redo.pop()
         return True
 
 

@@ -30,7 +30,7 @@ The Timeline tab shows the song's waveform, its sections, the beat grid, every s
 its layout) and the transitions between them. Generated shots are drawn dashed and pinned (hand-edited)
 shots solid; orange ticks are cuts and diamonds are transitions. Ctrl+wheel zooms.
 
-Toolbar: **Play**, **+ Section at playhead**, **Suggest sections…**, **Tap tempo**, **Zoom + / −**,
+Toolbar: **Play**, **+ Section at playhead**, **Suggest sections…**, **Tap tempo**, **Key beat**, **Zoom + / −**,
 **Undo**, **Redo**, **Re-detect beats** (rebuilds the cached analysis) and **Grid** (beat, ½, ⅓ or ¼).
 
 | Key | Action |
@@ -41,6 +41,8 @@ Toolbar: **Play**, **+ Section at playhead**, **Suggest sections…**, **Tap tem
 | Shift+Left / Right | Step an eighth of a beat |
 | Ctrl+Left / Right | Step a bar, downbeat to downbeat (Cmd on a Mac; the Mac's Ctrl key works too unless macOS uses it to switch Spaces) |
 | S | Add a section at the playhead |
+| K | Add a key beat at the playhead, or remove the one there |
+| [ / ] | Nudge the key beat nearest the playhead 10 ms earlier / later |
 | Delete | Remove the selected shot |
 | Ctrl+Z / Ctrl+Y | Undo / redo every edit (Cmd on a Mac) |
 
@@ -52,6 +54,23 @@ move the marker. A marker at the very end plays from the top. The arrow keys (cl
 it has the keyboard) move the playhead and the marker together, from wherever the playhead is, so you can
 nudge the start to the exact beat before pressing Space. **Zoom + / −** keep the playhead in the middle of
 the view.
+
+**Key beats.** A key beat is a time you know a beat lands on, shown as a purple flag on the ruler with a
+line down through the beat lane. The detected beats from it up to the next key beat all move together so
+that one lands exactly on it (the detected tempo is kept), so when detection is a little early or late you
+fix it with one point. The first key beat (flag **1**) is the song's first beat: beats before it are
+ignored, bar 1 starts there, and the first shot runs up to it. Later key beats (flags **K**) re-align the
+grid where the song pauses, drops out or shifts. Every key beat forces a cut, and auto-fill counts its
+phrases again from there. A section that starts on a key beat also starts a new bar; one inside a section
+lines up the beats but leaves the bar count alone.
+
+To set one, put the playhead on the beat (click, or step with the arrow keys while listening) and press
+**K** or **Key beat**; right-click the ruler or beat lane to add or remove one there. To fine-tune, drag
+its flag (it moves freely, without snapping) or press **[** and **]**. If the song starts with a
+`Lead-in` section, the lead-in's end is the first beat: it picks the detected beat the next section starts on
+(a boundary dragged a hair after the drop still means the drop), and dragging or nudging the **1** flag moves
+the lead-in's end with it, exactly. **Re-detect beats** keeps your key beats and lines the new beats up to
+them.
 
 **Sections.** Right-click the section lane to add, rename or delete sections, or to suggest them from the
 song. Drag the white handles to move a boundary; it lands on the nearest line of the toolbar grid (beat, half

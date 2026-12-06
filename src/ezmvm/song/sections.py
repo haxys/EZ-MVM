@@ -22,9 +22,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..choreography import ENERGY_LEVELS
+from ..choreography import ENERGY_LEVELS, LEAD_IN
 PHRASES = (4, 8)            # bars a boundary can snap to
-LEAD_IN = "Lead-in"         # the beats before the first downbeat, when the song starts on a pickup
 
 _N_FFT = 2048
 _HOP = 512
