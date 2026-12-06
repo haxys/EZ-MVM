@@ -1032,6 +1032,8 @@ class TimelineEditor(QWidget):
     """The Timeline tab. `base()` returns the project being edited (mutable), `current()` returns
     a resolved copy that includes the other tabs' settings."""
 
+    analysed = Signal(object)  # the SongAnalysis after each (re-)analysis, or None when there is none
+
     def __init__(self, registry: Registry, base: Callable[[], Project], current: Callable[[], Project],
                  add_clips: Callable[[list[str]], None] | None = None,
                  remove_clips: Callable[[list[str]], None] | None = None,
@@ -1072,8 +1074,6 @@ class TimelineEditor(QWidget):
                                 "detected one, which is far more precise; taps set the phase only without key beats.")
         zoom_in, zoom_out = QToolButton(text="Zoom +"), QToolButton(text="Zoom −")
         undo, redo = QToolButton(text="Undo"), QToolButton(text="Redo")
-        refresh = QToolButton(text="Re-detect beats")
-        refresh.setToolTip("Analyse the song again. Beats are lined up to the key beats (purple flags).")
         self.key_btn = QToolButton(text="Key beat", objectName="key_beat")
         self.key_btn.setToolTip("Add a key beat at the playhead, or remove the one there (K). A key beat is a "
                                 "time a beat is known to land on: the beats from it to the next key beat are "
@@ -1099,7 +1099,7 @@ class TimelineEditor(QWidget):
                                  "dragged section boundaries snap (hold Alt to drag freely).")
         self.status = QLabel()
         for wdg in (self.play_btn, add_btn, suggest_btn, self.tap_btn, self.key_btn, self.steady_box, self.tempo_box,
-                    zoom_in, zoom_out, undo, redo, refresh, self.grid_box):
+                    zoom_in, zoom_out, undo, redo, self.grid_box):
             bar.addWidget(wdg)
         bar.addWidget(self.status)
 
@@ -1169,7 +1169,6 @@ class TimelineEditor(QWidget):
         zoom_out.clicked.connect(lambda: self.zoom(1 / 1.5))
         undo.clicked.connect(self.undo)
         redo.clicked.connect(self.redo)
-        refresh.clicked.connect(lambda: self.reload(force=True))
         self.grid_box.currentIndexChanged.connect(self._grid_changed)
         self.steady_box.toggled.connect(self._steady_changed)
         self.tempo_box.valueChanged.connect(self._tempo_changed)
@@ -1214,6 +1213,7 @@ class TimelineEditor(QWidget):
         self.canvas.selected_shot = self.canvas.selected_section = None
         self.canvas.play_start.reset()
         self.canvas.playhead = 0.0
+        self.analysed.emit(None)
 
     def reload(self, force: bool = False) -> None:
         """Re-analyse the song if it changed, then re-resolve and redraw."""
@@ -1223,6 +1223,7 @@ class TimelineEditor(QWidget):
             self.analysis, self.tl = None, None
             self.canvas.message = "Choose a song on the first tab to start."
             self.canvas.set_data(None, None)
+            self.analysed.emit(None)
             return
         if not force and self.analysis is not None and self.analysis.key == key and self.tl is not None \
                 and self._built_from == self._state_key(p):
@@ -1239,9 +1240,11 @@ class TimelineEditor(QWidget):
                 self.analysis, self.tl = None, None
                 self.canvas.message = f"Could not analyse the song: {exc}"
                 self.canvas.set_data(None, None)
+                self.analysed.emit(None)
                 return
             finally:
                 QApplication.restoreOverrideCursor()
+            self.analysed.emit(self.analysis)
         self.refresh()
 
     @staticmethod

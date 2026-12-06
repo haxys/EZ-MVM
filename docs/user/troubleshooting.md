@@ -71,7 +71,7 @@ keyframes. Split again without it.
 
 **A clip's sound is missing.** Clips without an audio stream are skipped with a warning in the log.
 
-**Thumbnails or clip lengths look stale.** Press **Re-detect beats** on the Timeline tab, which rebuilds the
+**Thumbnails or clip lengths look stale.** Press **Re-detect beats** at the bottom of the window, which rebuilds the
 cached analysis.
 
 ## Rendering

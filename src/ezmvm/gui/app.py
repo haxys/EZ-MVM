@@ -83,6 +83,7 @@ class MainWindow(QMainWindow):
         self.timeline = TimelineEditor(self.registry, base=lambda: self._loaded, current=self.project_from_widgets,
                                        add_clips=self.add_clip_paths, remove_clips=self.remove_clip_paths,
                                        mark_beats=self.mark_beats_for)
+        self.timeline.analysed.connect(self._show_analysis)
         tabs = QTabWidget()
         self.tabs = tabs
         self.media = MediaTab(on_drop=self.drop_clip_paths, on_add=self._add_clips, on_beats=self.open_clip_beats,
@@ -119,7 +120,10 @@ class MainWindow(QMainWindow):
             act = QAction(self, shortcut=QKeySequence(keys))
             act.triggered.connect(slot)
             self.addAction(act)
-        self.analyse_btn = QPushButton("Detect beats")
+        self.analyse_btn = QPushButton("Detect beats", objectName="detect_beats")
+        self.analyse_btn.setToolTip("Analyse the song: its tempo (Beats tab) and the Timeline's beats, lined up to "
+                                    "the key beats. The Timeline analyses the song by itself when first opened; "
+                                    "afterwards this reads Re-detect beats and rebuilds the analysis.")
         self.analyse_btn.clicked.connect(self.analyse)
         self.animatic_btn = QPushButton("Preview animatic")
         self.animatic_btn.setToolTip("Quick low-res render: color fields instead of footage, with beats, "
@@ -368,18 +372,18 @@ class MainWindow(QMainWindow):
             self.setWindowModified(modified)
 
     def analyse(self) -> None:
-        from ezmvm.song import analyse_song
-        p = self.project_from_widgets()
-        try:
-            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-            song = analyse_song(p, self.registry)
-        except Exception as exc:
-            QMessageBox.warning(self, "Beat detection failed", str(exc))
-            return
-        finally:
-            QApplication.restoreOverrideCursor()
-        if song.bpm is not None:
-            cuts = max(1, len(song.beats) // p.beats.every)
+        """Detect (or re-detect) the song's beats: one analysis, shared by the Beats tab and the Timeline."""
+        self.timeline.reload(force=True)
+        if self.timeline.analysis is None and self.project_from_widgets().audio.path:
+            QMessageBox.warning(self, "Beat detection failed", self.timeline.canvas.message)
+
+    def _show_analysis(self, song) -> None:
+        """After every analysis: the tempo on the Beats tab, and Detect beats becomes Re-detect beats."""
+        self.analyse_btn.setText("Re-detect beats" if song is not None else "Detect beats")
+        if song is None:
+            self.edit.bpm_label.setText("Not analysed yet.")
+        elif song.bpm is not None:
+            cuts = max(1, len(song.beats) // max(1, self._loaded.beats.every))
             self.edit.bpm_label.setText(f"~{song.bpm:.1f} BPM, {len(song.beats)} beats, about {cuts} cuts")
         else:
             self.edit.bpm_label.setText("No clear beat found. Try the 'fixed' detector.")

@@ -348,7 +348,7 @@ def test_switching_back_to_an_unchanged_timeline_reuses_it(window, media, monkey
     assert ed.tl is not tl and len(builds) == 1 and ed.bin.count() == 1
     ed.split_shot(1, 2.6)  # edits always rebuild
     assert len(builds) == 2
-    ed.reload(force=True)  # "Re-detect beats"
+    window.analyse()  # "Re-detect beats"
     assert len(builds) == 3
 
 
@@ -846,3 +846,18 @@ def test_steady_beats_toggle_tempo_and_tap(window):
     assert abs(p.beats.bpm - 120) < 0.5 and not p.sections
     ed.steady_box.setChecked(False)
     assert p.beats.grid == "detected"
+
+
+def test_one_detect_beats_button_that_becomes_re_detect(window, tmp_path):
+    """Kristen (2026-12-06): "Detect beats" and the Timeline's "Re-detect beats" did the same job (the first only
+    showed the tempo; the Timeline analysed separately). One button now, shared, renamed once beats exist."""
+    from PySide6.QtWidgets import QToolButton
+
+    assert window.analyse_btn.text() == "Re-detect beats"  # the Timeline tab analysed the song on opening
+    assert not [b for b in window.timeline.findChildren(QToolButton) if "detect" in b.text().lower()]
+    assert "BPM" in window.edit.bpm_label.text()
+    first = window.timeline.analysis
+    window.analyse()
+    assert window.timeline.analysis is not first and window.analyse_btn.text() == "Re-detect beats"
+    window.new_project(ask=lambda: None)
+    assert window.analyse_btn.text() == "Detect beats" and window.edit.bpm_label.text() == "Not analysed yet."

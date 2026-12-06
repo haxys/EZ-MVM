@@ -8,7 +8,7 @@ The window has five tabs and a row of buttons along the bottom:
 |---|---|
 | **New project** (Ctrl+N; Cmd on a Mac) | Start an empty project with default settings |
 | **Open project…** (Ctrl+O), **Save project** (Ctrl+S), **Save as…** (Ctrl+Shift+S) | Project files are plain TOML, so the CLI opens them too. The app asks before Open, New or closing throws away unsaved changes. |
-| **Detect beats** | Analyse the song and show its tempo |
+| **Detect beats** | Analyse the song: its tempo (Beats tab) and the Timeline's beats. The Timeline analyses the song by itself when first opened; after that the button reads **Re-detect beats** and rebuilds the analysis (and the clip thumbnails and lengths) |
 | **Preview animatic** | Quick low-res render with color fields instead of footage, with beats, sections and transitions marked. Needs only the song. |
 | **Export to editor…** | Save the timeline for Kdenlive or Resolve; see [Export to Kdenlive](export.md) |
 | **Render video** / **Cancel** | Render the final video |
@@ -32,7 +32,7 @@ shots solid; orange ticks are cuts and diamonds are transitions. Ctrl+wheel zoom
 
 Toolbar: **Play**, **+ Section at playhead**, **Suggest sections…**, **Tap tempo**, **Key beat**, **Steady beats** and
 its tempo box, **Zoom + / −**,
-**Undo**, **Redo**, **Re-detect beats** (rebuilds the cached analysis) and **Grid** (beat, ½, ⅓ or ¼).
+**Undo**, **Redo** and **Grid** (beat, ½, ⅓ or ¼). **Re-detect beats** is the button at the bottom of the window.
 
 | Key | Action |
 |---|---|
