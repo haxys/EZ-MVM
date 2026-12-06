@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt
+from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout,
                                QLineEdit, QListWidget, QListWidgetItem, QPushButton, QScrollArea,
-                               QWidget)
+                               QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 from ezmvm.app import collect_media, filter_exts
 from ezmvm.choreography import Clip
@@ -312,3 +312,59 @@ def scrolling(widget: QWidget) -> QScrollArea:
     area = QScrollArea(widgetResizable=True, frameShape=QFrame.Shape.NoFrame)
     area.setWidget(widget)
     return area
+
+
+class CollapsibleBox(QFrame):
+    """A framed group with a clickable header (arrow + title) that hides or shows its body.
+
+    Put the contents in `body`. `toggled(expanded)` fires when the user clicks the header.
+    """
+
+    toggled = Signal(bool)
+
+    def __init__(self, title: str, expanded: bool = True) -> None:
+        super().__init__()
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)  # never grow past contents
+        self._title = title
+        self.header = QToolButton()
+        self.header.setCheckable(True)
+        self.header.setAutoRaise(True)
+        self.header.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.header.setStyleSheet("QToolButton { font-weight: bold; border: none; }")
+        self.header.setToolTip("Click to collapse or expand")
+        self.set_title(title)
+        self.body = QWidget()
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(4, 2, 4, 4)
+        lay.setSpacing(2)
+        lay.addWidget(self.header)
+        lay.addWidget(self.body)
+        self.set_expanded(expanded)
+        self.header.toggled.connect(self._clicked)
+
+    def _clicked(self, on: bool) -> None:
+        self._show(on)
+        self.toggled.emit(on)
+
+    def _show(self, on: bool) -> None:
+        self.header.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)
+        self.body.setVisible(on)
+
+    def set_expanded(self, on: bool) -> None:
+        """Set the state without emitting `toggled` (for restoring a remembered state)."""
+        self.header.blockSignals(True)
+        self.header.setChecked(on)
+        self.header.blockSignals(False)
+        self._show(on)
+
+    def is_expanded(self) -> bool:
+        return self.header.isChecked()
+
+    def title(self) -> str:
+        return self._title
+
+    def set_title(self, title: str, extra: str = "") -> None:
+        """`extra` is shown after the title, e.g. a summary that matters most while the box is collapsed."""
+        self._title = title
+        self.header.setText(f"{title}  {extra}" if extra else title)

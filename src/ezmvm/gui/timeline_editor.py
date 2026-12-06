@@ -34,7 +34,7 @@ from ezmvm.app import SHAPE_FILTERS, PreviewAudio, clock, shot_summary, slot_not
 from ezmvm.choreography import ENERGY_LEVELS, Project, SectionVariety, SlotSpec
 from ezmvm.grid import SUBDIVISION_NAMES, SUBDIVISIONS, TIME_SIGNATURES, parse_meter, tidy
 from ezmvm.gui.effects_editor import EffectsEditor
-from ezmvm.gui.widgets import VIDEO_FILTER, FilePicker, FlowLayout
+from ezmvm.gui.widgets import VIDEO_FILTER, CollapsibleBox, FilePicker, FlowLayout
 from ezmvm.media import ProbeCatalog, cache_dir, file_key, probe, thumbnail
 from ezmvm.playback import BAR, BEAT, EIGHTH, PlayStart, step_from
 from ezmvm.plugins import Registry
@@ -539,6 +539,7 @@ class Inspector(QStackedWidget):
         self._section_spec: int | None = None
         self._section_color = "#888888"
         self._meter_shown: str | None = None
+        self._collapsed: set[str] = set()  # keys of the shot page's collapsed groups, see _remember
         self.setMinimumWidth(280)
         empty = QLabel("Click a section or a shot to edit it.\n\nRight-click the section lane to add "
                        "or remove sections. Drag the white handles to move them.")
@@ -774,8 +775,10 @@ class Inspector(QStackedWidget):
         f.addRow("Transition length", self.h_dur)
         _commit_on_finish(self.h_beats, self.h_dur)
         lay.addLayout(f)
-        fx = QGroupBox("Effects")
-        fx_lay = QVBoxLayout(fx)
+        fx = self.h_fx_box = CollapsibleBox("Effects")
+        fx.toggled.connect(partial(self._remember, "effects"))
+        fx_lay = QVBoxLayout(fx.body)
+        fx_lay.setContentsMargins(0, 0, 0, 0)
         self.h_fx_note = QLabel()
         self.h_fx_note.setWordWrap(True)
         self.h_effects = EffectsEditor(self.registry)
@@ -853,6 +856,9 @@ class Inspector(QStackedWidget):
         self.h_fx_reset.setEnabled(own)
         self.h_fx_note.setText("" if own else "Same as the section. Changing them here sets them for this shot only.")
         self.h_fx_note.setVisible(not own)
+        n_fx = len(shot.effects or [])
+        self.h_fx_box.set_title("Effects", f"({n_fx} on)" if n_fx else "(none)")
+        self.h_fx_box.set_expanded("effects" not in self._collapsed)
 
         while self.h_slots.count():
             item = self.h_slots.takeAt(0)
@@ -867,6 +873,9 @@ class Inspector(QStackedWidget):
             resolved = shot.slots[j] if j < len(shot.slots) else None
             box = SlotEditor(j, slot_name, spec_slot, resolved, prev_slots, slot_notes(project, resolved))
             box.edited.connect(partial(self._emit_slot, j))
+            key = f"slot:{slot_name}"
+            box.set_expanded(key not in self._collapsed)
+            box.toggled.connect(partial(self._remember, key))
             self.h_slots.addWidget(box)
         self._loading = False
         self.setCurrentIndex(2)
@@ -874,6 +883,14 @@ class Inspector(QStackedWidget):
             target = self.findChild(QWidget, refocus)
             if target is not None and target.isEnabled():
                 target.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _remember(self, key: str, expanded: bool) -> None:
+        """Keep a group's collapsed state for the rest of the session, so it survives selecting another shot.
+        Slots are remembered by name ("left", "main"...), so collapsing "left" applies to every layout's left."""
+        if expanded:
+            self._collapsed.discard(key)
+        else:
+            self._collapsed.add(key)
 
     def _focused_slot_field(self) -> str | None:
         """The name of the slot field that has keyboard focus, so it can get it back after a rebuild."""
@@ -891,7 +908,7 @@ class Inspector(QStackedWidget):
         self.setCurrentIndex(0)
 
 
-class SlotEditor(QGroupBox):
+class SlotEditor(CollapsibleBox):
     """The inspector's fields for one slot of the selected shot. Emits each edit as a dict of changed fields."""
 
     edited = Signal(dict)
@@ -899,7 +916,10 @@ class SlotEditor(QGroupBox):
     def __init__(self, j: int, slot_name: str, spec_slot: SlotSpec | None, resolved: Slot | None,
                  prev_slots: list[str], notes: list[str]) -> None:
         super().__init__(f"Slot: {slot_name}")
-        g = QFormLayout(self)
+        g = QFormLayout(self.body)
+        g.setContentsMargins(4, 0, 4, 0)
+        if resolved is not None and resolved.clip is not None:
+            self.set_title(f"Slot: {slot_name}", f"· {resolved.clip.name}")  # which clip, even when collapsed
         label = QLineEdit(spec_slot.label if spec_slot and spec_slot.label else "")
         label.setPlaceholderText(resolved.label if resolved is not None else "")
         clip = FilePicker("Choose clip", VIDEO_FILTER)
@@ -933,6 +953,8 @@ class SlotEditor(QGroupBox):
             if note.startswith("✕"):
                 text.setObjectName(f"slot{j}.invalid")
                 text.setStyleSheet(f"color: {INVALID.name()}; font-weight: bold")
+                self.set_title(f"Slot: {slot_name}", "✕ invalid")  # still visible when collapsed
+                self.header.setStyleSheet(f"QToolButton {{ font-weight: bold; border: none; color: {INVALID.name()}; }}")
             g.addRow("", text)
         sound = QCheckBox("Play the clip's own sound with the music")
         sound.setToolTip("Mix this clip's audio over the song for this shot. It follows beat-sync speed "

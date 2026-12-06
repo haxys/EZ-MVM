@@ -960,3 +960,26 @@ def test_clip_beats_long_status_wraps_without_widening(window, media):
     assert dlg.status.wordWrap()
     assert dlg.minimumSizeHint().width() == before
     dlg.close()
+
+
+def test_shot_groups_collapse_and_stay_collapsed(window):
+    """Kristen: the inspector's Effects group and each slot group collapse, and stay so when the selection changes."""
+    from ezmvm.gui.timeline_editor import SlotEditor
+    ed = window.timeline
+    ins = ed.inspector
+    ed.select_shot(0)
+    fx = ins.h_fx_box
+    assert fx.is_expanded() and fx.body.isVisibleTo(ins)
+    fx.header.click()
+    assert not fx.is_expanded() and not fx.body.isVisibleTo(ins) and fx.isVisibleTo(ins)
+    slot = ins.findChildren(SlotEditor)[0]
+    name = slot.title()
+    slot.header.click()
+    assert not slot.is_expanded()
+    ed.select_shot(1)  # the slot groups are rebuilt; the remembered state is applied to them
+    assert not fx.is_expanded()
+    for box in (b for b in ins.findChildren(SlotEditor) if b.isVisibleTo(ins)):
+        assert box.is_expanded() == (box.title() != name)
+    fx.header.click()
+    ed.select_shot(0)
+    assert fx.is_expanded()
