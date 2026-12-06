@@ -11,13 +11,19 @@ also add the new clips to the open project.
 How cuts are found (the `adaptive` scene detector): each frame is compared with the one before on both a
 small HSV copy of the picture and its color histogram, and a cut is called only when that change jumps well
 above the frames around it. So pans and shaky footage, where every frame changes, don't split; a flash that
-returns to the same picture within about 0.35 s doesn't split; and scenes shorter than 0.6 s merge into the
-next. Slow fades and dissolves have no single frame that jumps, so they stay inside one clip.
+returns to the same picture within about 0.35 s doesn't split. Slow fades and dissolves have no single frame
+that jumps, so they stay inside one clip.
+
+**Shortest scene** (`--min-length`, 0.6 s) is a hard floor: no clip shorter than it is ever saved, whichever
+detector you use. A too-short scene merges into the next one, and a too-short last scene joins the one before
+it (judged against where the picture ends, not a soundtrack that runs on past it). In `--fast` mode two cuts
+can snap to keyframes close together; any sliver that makes is deleted, the remaining clips are renumbered
+without gaps, and the log says how many were "too short to keep".
 
 | Option | Default | Effect |
 |---|---|---|
-| `--threshold` | 3 | How many times above nearby frames a change must be; lower finds more cuts |
-| `--min-length` | 0.6 s | Shortest scene; shorter ones merge into the next |
+| `--threshold` | 2 | How many times above nearby frames a change must be; lower finds more cuts (the app's *Sensitivity*) |
+| `--min-length` | 0.6 s | Shortest scene; no shorter clip is saved (see above) |
 | `--min-score` | 12 | Smallest change (0-255) that can count as a cut |
 | `--fast` | off | Stream copy instead of re-encoding (see below) |
 | `-r` | off | Include sub-folders, mirrored in OUTPUT |

@@ -41,7 +41,8 @@ Progress = Callable[[float, str], None]
 @dataclass
 class SplitOptions:
     detector: str = "adaptive"
-    detector_options: dict = field(default_factory=dict)   # e.g. threshold, min_score, min_length
+    detector_options: dict = field(default_factory=dict)   # e.g. threshold, min_score
+    min_length: float = 0.6     # shortest scene in seconds: shorter ones merge, and no shorter clip is saved
     accurate: bool = True       # re-encode for frame-accurate cuts; False = stream copy (fast, keyframe-bound)
     recursive: bool = False     # also process sub-folders, mirroring them in the output
     overwrite: bool = False     # redo videos that already have clips in the output folder
@@ -56,6 +57,8 @@ class VideoResult:
     cuts: list[float]
     duration: float | None
     clips: list[Path] = field(default_factory=list)
+    spans: list[tuple[float, float]] = field(default_factory=list)  # (start, end) in the source, per clip
+    dropped: int = 0             # clips under the shortest scene that were not kept (fast mode keyframe snaps)
     skipped: str | None = None   # reason, if the video was not processed
     error: str | None = None
 
@@ -144,27 +147,58 @@ def analysis_frames(path: str | Path, size: tuple[int, int], cancel: threading.E
         raise FFmpegError(f"Could not decode video {path}:\n{''.join(tail).strip()}")
 
 
+def shortest_scene(options: SplitOptions) -> float:
+    """The shortest scene to keep (an explicit `min_length` detector option wins, for older callers)."""
+    return float(options.detector_options.get("min_length", options.min_length))
+
+
 def make_detector(options: SplitOptions, registry: Registry | None = None) -> SceneDetector:
     reg = registry or default_registry()
-    det = reg.create("scene_detectors", options.detector, **options.detector_options)
+    det_opts = {**options.detector_options, "min_length": shortest_scene(options)}
+    det = reg.create("scene_detectors", options.detector, **det_opts)
     assert isinstance(det, SceneDetector)
     return det
 
 
+def enforce_min_length(cuts: list[float], end: float | None, min_length: float) -> list[float]:
+    """Drop cuts that would leave a scene shorter than `min_length`.
+
+    A too-short scene merges into the next one (its cut is dropped); a too-short last scene joins the one
+    before it. Applied whatever the detector did, so a plugin that ignores `min_length` cannot make snippets.
+    """
+    kept: list[float] = []
+    last = 0.0
+    for t in sorted(cuts):
+        if t - last >= min_length:
+            kept.append(t)
+            last = t
+    while kept and end is not None and end - kept[-1] < min_length:
+        kept.pop()
+    return kept
+
+
 def detect_cuts(path: str | Path, detector: SceneDetector, cancel: threading.Event | None = None,
-                on_progress: Callable[[float], None] | None = None) -> tuple[list[float], float | None]:
-    """Return (scene start times excluding 0, duration) for one video."""
+                on_progress: Callable[[float], None] | None = None,
+                min_length: float = 0.0) -> tuple[list[float], float | None]:
+    """Return (scene start times excluding 0, duration) for one video, with no scene under `min_length`."""
     info = probe(path)
     if not info.has_video:
         raise ValueError(f"{path} has no video stream")
     duration = info.duration
+    seen: list[float] = []   # the last two frame times: where the picture really ends
 
     def on_time(t: float) -> None:
+        seen[:] = [*seen[-1:], t]
         if on_progress and duration:
             on_progress(max(0.0, min(1.0, t / duration)))
 
     cuts = detector.detect(analysis_frames(path, detector.analysis_size, cancel, on_time), duration)
-    return [c for c in cuts if c > 0 and (duration is None or c < duration)], duration
+    # The container's length can include sound running on past the last frame; the picture is what counts.
+    end = seen[-1] + (seen[-1] - seen[0] if len(seen) > 1 else 0.0) if seen else duration
+    if duration is not None and end is not None:
+        end = min(end, duration)
+    cuts = [c for c in cuts if c > 0 and (end is None or c < end)]
+    return enforce_min_length(cuts, end, min_length), duration
 
 
 # --------------------------------------------------------------------------- splitting
@@ -184,6 +218,21 @@ def split_video(source: Path, cuts: list[float], out_dir: Path, options: SplitOp
                 duration: float | None = None, cancel: threading.Event | None = None,
                 on_progress: Callable[[float], None] | None = None) -> list[Path]:
     """Write one clip per scene. With no cuts the whole video becomes a single clip."""
+    return [p for p, _ in split_segments(source, cuts, out_dir, options, duration, cancel, on_progress)
+            if p is not None]
+
+
+def split_segments(source: Path, cuts: list[float], out_dir: Path, options: SplitOptions,
+                   duration: float | None = None, cancel: threading.Event | None = None,
+                   on_progress: Callable[[float], None] | None = None,
+                   min_length: float = 0.0) -> list[tuple[Path | None, tuple[float, float]]]:
+    """Like `split_video`, with each clip's (start, end) in the source.
+
+    A fast split reports where the segment muxer actually cut (on keyframes). Clips shorter than `min_length`
+    are deleted (listed with path None) and the rest renumbered without gaps. Only a fast
+    (keyframe-bound) split makes such clips once the cuts respect `min_length`: two cuts can snap to
+    keyframes close together.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
     clips = clip_paths(out_dir, source, len(cuts) + 1, options.accurate)
     ext = clips[0].suffix
@@ -197,16 +246,51 @@ def split_video(source: Path, cuts: list[float], out_dir: Path, options: SplitOp
         args += ["-segment_format_options", "movflags=+faststart"]
     else:
         args += ["-c", "copy"]
-    args += ["-f", "segment", "-reset_timestamps", "1", "-segment_start_number", "1"]
+    seg_list = out_dir / f".{source.stem}.segments.csv"
+    args += ["-f", "segment", "-reset_timestamps", "1", "-segment_start_number", "1",
+             "-segment_list", str(seg_list), "-segment_list_type", "csv"]
     if cuts:
         args += ["-segment_times", ",".join(f"{t:.6f}" for t in cuts)]
     else:
         args += ["-segment_time", str(10 ** 7)]  # one segment
     args.append(pattern)
-    run_ffmpeg(args, expected_duration=duration, on_progress=on_progress, cancel=cancel)
-    written = [p for p in clips if p.exists()]
+    try:
+        run_ffmpeg(args, expected_duration=duration, on_progress=on_progress, cancel=cancel)
+        listed = {} if options.accurate else _read_segment_list(seg_list)
+    finally:
+        seg_list.unlink(missing_ok=True)
     # Stream copy can merge scenes that share a keyframe interval, leaving fewer files than scenes.
-    return written
+    bounds = [0.0, *cuts, duration if duration is not None else float("nan")]
+    kept: list[tuple[Path, tuple[float, float]]] = []
+    dropped: list[tuple[None, tuple[float, float]]] = []
+    for i, path in enumerate(p for p in clips if p.exists()):
+        span = listed.get(path.name) or (bounds[min(i, len(bounds) - 2)], bounds[min(i + 1, len(bounds) - 1)])
+        if min_length > 0 and span[1] - span[0] < min_length - 1e-3:
+            log.info("%s: dropped %s, %.2f s is under the shortest scene", source.name, path.name,
+                     span[1] - span[0])
+            path.unlink()
+            dropped.append((None, span))
+            continue
+        kept.append((path, span))
+    for k, (path, span) in enumerate(kept):  # renumber so the kept clips run on without gaps
+        if path != clips[k]:
+            path.replace(clips[k])
+            kept[k] = (clips[k], span)
+    return [*kept, *dropped]
+
+
+def _read_segment_list(path: Path) -> dict[str, tuple[float, float]]:
+    """{clip file name: (start, end)} from the segment muxer's CSV list (empty if it wrote none)."""
+    if not path.exists():
+        return {}
+    spans = {}
+    with path.open(newline="", encoding="utf-8") as fh:
+        for row in csv.reader(fh):
+            try:
+                spans[Path(row[0]).name] = (float(row[1]), float(row[2]))
+            except (IndexError, ValueError):
+                continue
+    return spans
 
 
 def _unused(path: Path) -> Path:
@@ -292,15 +376,20 @@ def batch_split(input_dir: str | Path, output_dir: str | Path, options: SplitOpt
             detector = make_detector(options, registry)  # fresh state per video
             split_share = 0.0 if options.dry_run else (0.5 if options.accurate else 0.1)
             res.cuts, res.duration = detect_cuts(
-                video, detector, cancel, lambda f: report(k, f * (1 - split_share), f"Finding scenes in {rel}"))
+                video, detector, cancel, lambda f: report(k, f * (1 - split_share), f"Finding scenes in {rel}"),
+                min_length=shortest_scene(options))
             log.info("%s: %d scenes", rel, len(res.cuts) + 1)
             if options.dry_run:
                 continue
             for p in old:
                 p.unlink()
-            res.clips = split_video(
+            segments = split_segments(
                 video, res.cuts, out_dir, options, res.duration, cancel,
-                lambda f: report(k, (1 - split_share) + f * split_share, f"Writing clips from {rel}"))
+                lambda f: report(k, (1 - split_share) + f * split_share, f"Writing clips from {rel}"),
+                min_length=shortest_scene(options))
+            res.clips = [p for p, _ in segments if p is not None]
+            res.spans = [span for p, span in segments if p is not None]
+            res.dropped = sum(1 for p, _ in segments if p is None)
         except Cancelled:
             raise
         except Exception as exc:  # one bad file must not stop the batch
@@ -325,9 +414,12 @@ def write_manifest(path: Path, results: list[VideoResult], root: Path) -> None:
             continue
         bounds = [0.0, *r.cuts, r.duration if r.duration is not None else float("nan")]
         for i, clip in enumerate(r.clips):
-            end = bounds[i + 1] if i + 1 < len(bounds) else bounds[-1]
+            if i < len(r.spans):
+                start, end = r.spans[i]
+            else:
+                start, end = bounds[i], bounds[i + 1] if i + 1 < len(bounds) else bounds[-1]
             rows.append({"clip": str(clip.relative_to(root)), "source": str(r.source),
-                         "start": f"{bounds[i]:.3f}", "end": f"{end:.3f}"})
+                         "start": f"{start:.3f}", "end": f"{end:.3f}"})
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=["clip", "source", "start", "end"])

@@ -104,6 +104,15 @@ def test_scene_split_dialog_adds_clips(window, media, tmp_path):
     dlg.close()
 
 
+def test_scene_split_dialog_defaults_and_shortest_scene(window):
+    dlg = window.open_scene_split()
+    assert dlg.threshold.value() == 2.0
+    dlg.min_length.setValue(1.5)
+    opts = dlg.options()
+    assert opts.min_length == 1.5 and "min_length" not in opts.detector_options
+    dlg.close()
+
+
 def test_mark_clip_beats_dialog(window, media, tmp_path):
     window.add_clip_paths([str(media / "bounce.mp4"), str(media / "a.mp4")])
     dlg = window.open_clip_beats(0)

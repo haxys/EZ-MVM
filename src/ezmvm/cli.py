@@ -173,9 +173,9 @@ def cmd_presets(args) -> int:
 def cmd_split(args) -> int:
     from .scenes import SplitOptions, batch_split
 
-    det_opts = {k: v for k, v in (("threshold", args.threshold), ("min_score", args.min_score),
-                                  ("min_length", args.min_length)) if v is not None}
-    opts = SplitOptions(detector=args.detector, detector_options=det_opts, accurate=not args.fast,
+    det_opts = {k: v for k, v in (("threshold", args.threshold), ("min_score", args.min_score)) if v is not None}
+    opts = SplitOptions(detector=args.detector, detector_options=det_opts, min_length=args.min_length,
+                        accurate=not args.fast,
                         recursive=args.recursive, overwrite=args.overwrite, dry_run=args.dry_run)
     last = [""]
 
@@ -202,7 +202,8 @@ def cmd_split(args) -> int:
         else:
             n = len(r.cuts) + 1
             what = f"{n} scene{'s' if n != 1 else ''}"
-            print(f"{name}: {what}" + ("" if args.dry_run else f", {len(r.clips)} clips written"))
+            dropped = f", {r.dropped} too short to keep" if r.dropped else ""
+            print(f"{name}: {what}" + ("" if args.dry_run else f", {len(r.clips)} clips written{dropped}"))
             if args.dry_run and r.cuts:
                 print("  cuts at " + ", ".join(f"{t:.2f}s" for t in r.cuts))
     return 1 if failed else 0
@@ -432,11 +433,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("output", help="folder for the clips (created if missing)")
     p.add_argument("-d", "--detector", default="adaptive", help="scene detector plugin (default: adaptive)")
     p.add_argument("--threshold", type=float,
-                   help="adaptive: how many times above nearby frames a change must be to count (default 3; "
+                   help="adaptive: how many times above nearby frames a change must be to count (default 2; "
                         "lower finds more cuts)")
     p.add_argument("--min-score", type=float,
                    help="smallest frame change, 0-255, that can be a cut (adaptive default 12, threshold 30)")
-    p.add_argument("--min-length", type=float, help="shortest scene in seconds; shorter ones merge (default 0.6)")
+    p.add_argument("--min-length", type=float, default=0.6,
+                   help="shortest scene in seconds: shorter ones merge into a neighbour and no clip shorter "
+                        "than this is saved (default 0.6)")
     p.add_argument("--fast", action="store_true",
                    help="stream-copy instead of re-encoding: much faster and lossless, but cuts snap to the "
                         "next keyframe, so clips can start late")

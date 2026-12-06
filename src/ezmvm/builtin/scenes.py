@@ -70,7 +70,7 @@ class AdaptiveSceneDetector(SceneDetector):
     name = "adaptive"
     description = "Hard cuts: HSV + color-histogram change vs. neighbouring frames; ignores pans and flashes"
 
-    def __init__(self, threshold: float = 3.0, min_score: float = 12.0, min_length: float = 0.6,
+    def __init__(self, threshold: float = 2.0, min_score: float = 12.0, min_length: float = 0.6,
                  window: int = 2, flash_window: float = 0.35, **options) -> None:
         super().__init__(threshold=threshold, min_score=min_score, min_length=min_length, window=window,
                          flash_window=flash_window, **options)

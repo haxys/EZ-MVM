@@ -181,3 +181,72 @@ def test_cut_cli_replaces_the_clip_in_a_project(media, tmp_path):
     back = load_project(tmp_path / "p.toml")
     assert [(c.path, c.beats) for c in back.clips[:2]] == [("long_a.mp4", [1.0]), ("long_b.mp4", [1.5])]
     assert len(back.clips) == 3
+
+
+# --------------------------------------------------------------------------- shortest scene (Kristen, 2026-12-06)
+def test_enforce_min_length_merges_forward_and_folds_the_tail():
+    from ezmvm.scenes import enforce_min_length
+    assert enforce_min_length([1.0, 1.3, 4.5], end=6.0, min_length=0.6) == [1.0, 4.5]
+    assert enforce_min_length([1.0, 5.7], end=6.0, min_length=0.6) == [1.0]   # short tail joins the scene before
+    assert enforce_min_length([0.2, 3.0], end=6.0, min_length=0.6) == [3.0]   # short opening joins the next
+    assert enforce_min_length([1.0, 1.3], end=6.0, min_length=0.0) == [1.0, 1.3]
+
+
+def _fixed_cuts_registry(cuts):
+    from ezmvm.plugins import SceneDetector
+
+    class Fixed(SceneDetector):
+        name = "fixed"
+
+        def detect(self, frames, duration=None):
+            for _ in frames:
+                pass
+            return list(cuts)
+
+    reg = default_registry()
+    reg.register(Fixed)
+    return reg
+
+
+def test_a_detector_that_ignores_the_shortest_scene_cannot_make_snippets(library, tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    shutil.copy(library / "three.mp4", src / "three.mp4")
+    reg = _fixed_cuts_registry([2.0, 2.2, 4.9])   # a 0.2 s scene and a 0.1 s tail
+    res = batch_split(src, tmp_path / "out", SplitOptions(detector="fixed", min_length=0.6), registry=reg)[0]
+    assert res.cuts == pytest.approx([2.0])
+    assert [p.name for p in res.clips] == ["three_scene001.mp4", "three_scene002.mp4"]
+
+
+def test_a_tail_past_the_last_frame_counts_as_short(tmp_path):
+    # The sound runs 2 s past the picture: the container says 6 s, the picture ends at 4 s.
+    src = tmp_path / "src"
+    src.mkdir()
+    make(src / "long_sound.mp4", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=25:d=4", "-f", "lavfi", "-i",
+         "sine=d=6")
+    reg = _fixed_cuts_registry([2.0, 3.8])
+    res = batch_split(src, tmp_path / "out", SplitOptions(detector="fixed", min_length=0.6, dry_run=True),
+                      registry=reg)[0]
+    assert res.cuts == pytest.approx([2.0])
+
+
+def test_fast_mode_drops_snippets_made_by_keyframe_snapping(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    # Keyframes at 0, 2.0 and 2.2 only: cuts at 1.5 and 2.15 snap to 2.0 and 2.2, a 0.2 s snippet.
+    make(src / "gop.mp4", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=25:d=5", "-c:v", "libx264", "-g", "1000",
+         "-sc_threshold", "0", "-force_key_frames", "2.0,2.2")
+    reg = _fixed_cuts_registry([1.5, 2.15])
+    out = tmp_path / "out"
+    res = batch_split(src, out, SplitOptions(detector="fixed", min_length=0.6, accurate=False), registry=reg)[0]
+    assert res.dropped == 1
+    assert [p.name for p in res.clips] == ["gop_scene001.mp4", "gop_scene002.mp4"]   # renumbered, no gap
+    assert sorted(p.name for p in out.glob("*.mp4")) == [p.name for p in res.clips]
+    assert all(probe(p).duration >= 0.6 for p in res.clips)
+    rows = list(csv.DictReader((out / "scenes.csv").open()))
+    assert [r["clip"] for r in rows] == ["gop_scene001.mp4", "gop_scene002.mp4"]
+    assert float(rows[1]["start"]) == pytest.approx(2.2, abs=0.1)
+
+
+def test_default_sensitivity_is_2():
+    assert detector().threshold == 2.0
