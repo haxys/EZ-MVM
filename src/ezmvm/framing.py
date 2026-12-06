@@ -1,9 +1,12 @@
 """Where each clip sits on screen, so a clip that continues across a cut keeps its framing.
 
-A fresh clip is scaled to cover its panel and centred in it. A slot that `follow`s a slot of the previous
+A fresh clip is scaled to cover its panel and centred in it, or lined up with the panel's left or right edge
+if its slot sets `align` (the overflow on the other side is cut off). A slot that `follow`s a slot of the previous
 shot keeps that clip's on-screen placement (same size, same position): the new panel just shows a different
 window of it. Going from full frame to the wide 2/3 of `wide_left` therefore keeps the clip's left edge on
 the frame's left edge, and a triptych column that continues it shows exactly the pixels that were there.
+
+A continued slot that sets `align` is re-framed at the cut as if fresh (a visible jump, so it transitions).
 
 When the old placement doesn't cover the new panel, the clip moves as little as it can: it slides until it
 covers the panel (so it lines up with the panel's edge), or, if it is too small, it is scaled up around its
@@ -52,10 +55,18 @@ def _scaled(cw: int, ch: int, w: int, h: int) -> tuple[int, int]:
     return max(w, _even_up(cw * s)), max(h, _even_up(ch * s))
 
 
-def cover(pn: Panel, cw: int, ch: int) -> Placement:
-    """The clip scaled to cover the panel, centred in it."""
+ALIGN_FRACTION = {"left": 0.0, "center": 0.5, "right": 1.0}
+
+
+def align_fraction(align: str | None) -> float:
+    """Where a clip wider than its panel sits: 0 = left edges meet, 0.5 = centred, 1 = right edges meet."""
+    return ALIGN_FRACTION.get(align or "center", 0.5)
+
+
+def cover(pn: Panel, cw: int, ch: int, align: float = 0.5) -> Placement:
+    """The clip scaled to cover the panel, centred in it (or lined up with its left/right edge, see align_fraction)."""
     sw, sh = _scaled(cw, ch, pn.w, pn.h)
-    return Placement(pn.x + (pn.w - sw) // 2, pn.y + (pn.h - sh) // 2, sw, sh)
+    return Placement(pn.x + math.floor((pn.w - sw) * align), pn.y + (pn.h - sh) // 2, sw, sh)
 
 
 def carry(prev: Placement, pn: Panel, cw: int, ch: int) -> Placement:
@@ -90,7 +101,9 @@ def plan_placements(shots: Sequence, panels_of: Callable[[str], Sequence[Panel]]
                 continue
             prev = out[k - 1][slot.follows] if k and slot.follows is not None and slot.follows < len(out[k - 1]) \
                 else None
-            row.append(carry(prev, pn, *size) if prev is not None else cover(pn, *size))
+            align = getattr(slot, "align", None)
+            row.append(carry(prev, pn, *size) if prev is not None and align is None
+                       else cover(pn, *size, align_fraction(align)))
         out.append(row)
     return out
 
@@ -190,4 +203,4 @@ def timeline_placements(tl, registry: Registry, width: int, height: int, fit: st
     return plan_placements(tl.shots, panels_of, size_of)
 
 
-__all__ = ["Placement", "cover", "carry", "plan_placements", "changed_regions", "continuity", "timeline_placements"]
+__all__ = ["Placement", "align_fraction", "cover", "carry", "plan_placements", "changed_regions", "continuity", "timeline_placements"]

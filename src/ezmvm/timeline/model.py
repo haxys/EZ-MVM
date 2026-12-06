@@ -30,6 +30,7 @@ class Slot:
     time_map: TimeMap | None = None  # set by a retiming effect (speed ramp); overrides `rate`
     name: str = ""             # the layout's name for this slot, e.g. "left"
     follow: str | None = None  # name of the previous shot's slot this one continues (see `follows`)
+    align: str | None = None   # "left", "center" or "right"; None: centred, or kept in place if it follows
     misfit: str | None = None  # why the clip can't fill its panel (a vertical clip in a wide one), else None
 
 

@@ -113,8 +113,8 @@ In the variety boxes a partly-checked box means "same as the project".
 
 **Shots.** Click a shot to set its length in beats (fractions too: 2.5 ends on a half beat), layout,
 outgoing transition and its length, effects, and what goes in each slot: a label, or a clip and its
-in-point, whether it continues a clip from the previous shot, whether to line up its marked beats, and
-whether to play the clip's own sound. Editing a generated shot **pins** it: it becomes explicit and stops
+in-point, whether it continues a clip from the previous shot, how it is aligned in its panel (left, center
+or right), whether to line up its marked beats, and whether to play the clip's own sound. Editing a generated shot **pins** it: it becomes explicit and stops
 following the section's rules (**Unpin** hands it back). Editing a slot that shows a clip auto-fill picked
 (its Clip field says "picked: ...") pins that clip too, so a new in-point, beat sync or sound setting applies
 to the clip you see.

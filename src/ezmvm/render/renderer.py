@@ -25,7 +25,7 @@ from .. import render_cache
 from ..choreography import INTRO_BACKGROUND, INTRO_SCALE, CreditsSettings, Project, credits_background_image
 from ..credits import CreditsPlan, plan_credits
 from ..effects import frame_filter, make as make_effect, setpts_expr, shot_context
-from ..framing import Placement, continuity, timeline_placements
+from ..framing import Placement, align_fraction, continuity, timeline_placements
 from ..media import Cancelled, ProbeCatalog, default_font, filter_script_args, probe, raster_image
 from ..plugins import Layout, OverlayContext, Registry, TransitionContext, default_registry
 from ..render_cache import RenderCache
@@ -221,6 +221,7 @@ class Renderer:
                 continue
             if slot.clip is not None:
                 place = placements[j] if j < len(placements) else None
+                align = align_fraction(slot.align)
                 tm = slot.time_map
                 if tm is not None:
                     # Speed ramp: fast, then slow from the landing beat. Smoothing slow motion is costly, so
@@ -228,7 +229,7 @@ class Renderer:
                     inputs += ["-ss", f"{tm.start:.3f}", "-t", f"{tm.span(length) + 0.5:.3f}", "-i", str(slot.clip)]
                     big = max(mine, key=lambda pn: pn.w * pn.h)
                     smooth = tm.smooth != "none" and not self.animatic  # previews stay fast
-                    pre = ((f"scale={place.w}:{place.h},setsar=1," if place else f"{fit_filter(big.w, big.h, f.fit)},")
+                    pre = ((f"scale={place.w}:{place.h},setsar=1," if place else f"{fit_filter(big.w, big.h, f.fit, align)},")
                            if smooth else "")
                     speed = f"setpts='{setpts_expr(tm)}',{pre}"
                     rate_filter = frame_filter(tm, f.fps) if smooth else f"fps={f.fps}"
@@ -251,7 +252,7 @@ class Renderer:
                         scale = "" if tm is not None and smooth else f"scale={place.w}:{place.h},setsar=1,"
                         geo = f"{scale}crop={pnl.w}:{pnl.h}:{cx}:{cy}"
                     else:
-                        geo = fit_filter(pnl.w, pnl.h, f.fit)
+                        geo = fit_filter(pnl.w, pnl.h, f.fit, align)
                     graph.append(f"[{nm}]{geo}{flip}[p{j}_{k}]")
                     labels.append((f"p{j}_{k}", pnl.x, pnl.y))
                     order.append(layer[id(pnl)])

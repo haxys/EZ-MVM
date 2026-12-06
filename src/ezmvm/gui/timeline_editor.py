@@ -942,6 +942,18 @@ class SlotEditor(CollapsibleBox):
         g.addRow("Continues", follow)
         g.addRow("Clip", clip)
         g.addRow("Clip starts at", start)
+        following = follow.currentData() is not None
+        align = QComboBox()
+        align.addItem("Same place as before" if following else "Center", None)
+        for value, text in (("left", "Left"), ("center", "Center"), ("right", "Right")):
+            if following or value != "center":
+                align.addItem(text, value)
+        align.setToolTip("Which side of a clip wider than its panel stays in view; the rest is cut off on the "
+                         "other side. Left lines the clip's left edge up with the panel's, Right its right edge. "
+                         "A continued clip keeps its place on screen unless you set this, which re-frames it at "
+                         "the cut.")
+        align.setCurrentIndex(max(0, align.findData(spec_slot.align)) if spec_slot and spec_slot.align else 0)
+        g.addRow("Align", align)
         sync = QCheckBox("Line up marked beats with the music")
         sync.setToolTip("Move the in-point (and nudge the speed up to 10%) so the clip's marked visual "
                         "beats land on the music's beats. Untick to keep the in-point exactly as set.")
@@ -982,12 +994,12 @@ class SlotEditor(CollapsibleBox):
         clip.edit.editingFinished.connect(lambda: emit(clip=clip.text() or None))
         clip.edit.textChanged.connect(lambda _t: emit(clip=clip.text() or None) if not clip.edit.hasFocus() else None)
         start.valueChanged.connect(lambda v: emit(start=v))
-        following = follow.currentData() is not None
+        align.currentIndexChanged.connect(lambda _i: emit(align=align.currentData()))
         for w in (clip, start, sync):
             w.setEnabled(not following)
         fields: tuple[tuple[str, QWidget], ...] = (
             ("label", label), ("follow", follow), ("clip", clip.edit), ("start", start), ("sync", sync),
-            ("sound", sound), ("volume", vol))
+            ("sound", sound), ("volume", vol), ("align", align))
         for name, field in fields:
             field.setObjectName(f"slot{j}.{name}")
         follow.currentIndexChanged.connect(lambda _i: emit(follow=follow.currentData()))
