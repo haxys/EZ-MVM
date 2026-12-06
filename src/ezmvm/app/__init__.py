@@ -12,7 +12,8 @@
 The GUI and CLI call these; the domain packages (choreography, timeline, autofill, ...) never import them.
 """
 
-from .clip_bin import SHAPE_FILTERS, BinEntry, BinRow, bin_entries, bin_rows, selection_clips
+from .clip_bin import (SHAPE_FILTERS, BinEntry, BinRow, bin_entries, bin_rows, drop_misfits, selection_clips,
+                       selection_panel_shape)
 from .document import ProjectDocument
 from .export import ExportResult, default_export_path, export_project, exporter_for, exporters
 from .labels import VARIETY_LABELS, WILD_CARD_LABEL
@@ -22,6 +23,6 @@ from .section_suggestions import SUGGESTION_COLUMNS, suggestion_rows
 from .media_import import ClipImport, clip_index, clips_to_remove, collect_media, filter_exts, plan_clip_import
 
 __all__ = ["SHAPE_FILTERS", "BinEntry", "BinRow", "ClipImport", "ProjectDocument", "VARIETY_LABELS", "WILD_CARD_LABEL", "clip_index", "clips_to_remove",
-           "collect_media", "filter_exts", "bin_entries", "bin_rows", "selection_clips", "clock", "plan_clip_import", "PreviewAudio", "wants_clip_sound", "shot_summary", "slot_notes",
+           "collect_media", "filter_exts", "bin_entries", "bin_rows", "selection_clips", "selection_panel_shape", "drop_misfits", "clock", "plan_clip_import", "PreviewAudio", "wants_clip_sound", "shot_summary", "slot_notes",
            "SUGGESTION_COLUMNS", "suggestion_rows", "ExportResult", "default_export_path", "export_project", "exporter_for",
            "exporters"]

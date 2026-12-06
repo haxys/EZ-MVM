@@ -25,6 +25,7 @@ from ..clipsync import sync_timeline
 from ..effects import apply_time_effects
 from ..footage import FootageCatalog
 from ..plugins import Registry
+from .fit import mark_misfits
 from .follows import resolve_follows
 from .model import Timeline, TimelineSection, TimelineShot
 from .sections import resolve_sections
@@ -124,6 +125,11 @@ def follows(r: Resolution) -> None:
     resolve_follows(r.built, r.follows)
 
 
+def fit(r: Resolution) -> None:
+    """Mark slots whose clip can't fill its panel (a vertical clip in a square or wide one) as invalid."""
+    mark_misfits(r.built, r.registry, r.catalog, r.project.output.width, r.project.output.height)
+
+
 STAGES: tuple[tuple[str, Stage], ...] = (
     ("sections", find_sections),
     ("plan", plan_shots),
@@ -133,6 +139,7 @@ STAGES: tuple[tuple[str, Stage], ...] = (
     ("clip sync", clip_sync),
     ("time effects", time_effects),
     ("follows", follows),
+    ("fit", fit),
 )
 
 

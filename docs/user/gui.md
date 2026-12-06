@@ -46,6 +46,7 @@ its tempo box, **Zoom + / −**,
 | [ / ] | Nudge the key beat nearest the playhead 10 ms earlier / later |
 | Ctrl+= or + / Ctrl+- or _ | Zoom in / out around the playhead, like a web browser (Cmd on a Mac) |
 | Delete | Remove the selected shot |
+| Esc | Deselect the shot or section (**Fill empty slots** then fills the whole project) |
 | Ctrl+Z / Ctrl+Y | Undo / redo every edit (Cmd on a Mac) |
 
 **Playing a passage again.** Click the ruler or the waveform to move the playhead there; that spot also
@@ -112,8 +113,8 @@ In the variety boxes a partly-checked box means "same as the project".
 
 **Shots.** Click a shot to set its length in beats (fractions too: 2.5 ends on a half beat), layout,
 outgoing transition and its length, effects, and what goes in each slot: a label, or a clip and its
-in-point, whether it continues a clip from the previous shot, whether to line up its marked beats, and
-whether to play the clip's own sound. Editing a generated shot **pins** it: it becomes explicit and stops
+in-point, whether it continues a clip from the previous shot, how it is aligned in its panel (left, center
+or right), whether to line up its marked beats, and whether to play the clip's own sound. Editing a generated shot **pins** it: it becomes explicit and stops
 following the section's rules (**Unpin** hands it back). Editing a slot that shows a clip auto-fill picked
 (its Clip field says "picked: ...") pins that clip too, so a new in-point, beat sync or sound setting applies
 to the clip you see.
@@ -138,11 +139,17 @@ with clips you placed in shots (bold) first.
 - Select clips in the bin and every panel on the timeline that shows one is outlined in amber, with an amber
   bar above its shot.
 - With a shot selected, clips too short to fill it are dimmed and listed after the ones that fit (except the
-  shot's own clips, which stay on top); click a panel of the shot to check against that slot. The shape menu shows only vertical, square (within 5% of 1:1) or horizontal clips.
+  shot's own clips, which stay on top); click a panel of the shot to check against that slot. Vertical clips
+  are grayed out the same way when the selected panel is square or horizontal (or, with a whole shot
+  selected, when none of its panels is tall). The shape menu shows only vertical, square (within 5% of 1:1)
+  or horizontal clips.
 - Drag a clip from the bin, or files from Explorer/Finder, onto a slot. Dropping several clips fills that
-  slot and the ones after it. Dropped files are added to the clip list.
+  slot and the ones after it. Dropped files are added to the clip list. Dragging a vertical clip over a
+  square or wide panel highlights it red; dropping it there marks the panel invalid (red hatching and
+  **✕ vertical**) and the video won't render until you change the clip or the layout.
 - **Fill empty slots** writes the footage auto-fill would choose into every empty slot and pins every shot,
-  so you can then swap clips one at a time.
+  so you can then swap clips one at a time. With a section selected it fills (and pins) only that section,
+  and the button says so (**Fill empty slots in Chorus**); press Esc to deselect and fill the whole project.
 - **Show footage** draws thumbnails in the shots and makes **Preview animatic** use real footage where a
   slot has it.
 

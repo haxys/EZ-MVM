@@ -24,10 +24,14 @@ def shot_summary(tl: Timeline, index: int) -> str:
 
 
 def slot_notes(project: Project, slot: Slot | None) -> list[str]:
-    """How the resolved slot plays its clip: beat sync (when the clip has marked beats), a speed ramp or a beat warp."""
+    """Whether the clip can fill its panel, and how the resolved slot plays it: beat sync (when the clip has marked beats), a speed ramp or a beat warp."""
     if slot is None:
         return []
     notes = []
+    if slot.misfit:
+        notes.append(f"✕ Invalid: {slot.misfit[0].lower()}{slot.misfit[1:]}. It would have to be zoomed in until "
+                     "it looks grainy, so it won't render. Use a tall panel (a triptych column, a split half or "
+                     "the narrow side of wide_left/right) or another clip.")
     if slot.clip is not None and slot.sync and slot.time_map is None:
         marked = next((c.beats for c in project.clips if str(project.resolve(c.path)) == str(slot.clip)), [])
         if marked:

@@ -297,14 +297,41 @@ def test_clip_bin_fit_and_shape_filter(window, media):
         return [ed.bin.item(i).data(0x0101) is True for i in range(ed.bin.count())]
 
     assert names() == ["a.mp4", "b.mp4", "tall.mp4"] and not any(dimmed())  # nothing selected: alphabetical
-    ed.select_shot(0)
-    assert names() == ["a.mp4", "tall.mp4", "b.mp4"] and dimmed() == [False, False, True]
+    ed.select_shot(0)  # a full-frame shot: b.mp4 is too short and tall.mp4 can't fill it, both grayed out
+    assert names() == ["a.mp4", "b.mp4", "tall.mp4"] and dimmed() == [False, True, True]
+    assert "can't fill a horizontal panel" in ed.bin.item(2).toolTip()
     for value, expect in (("vertical", ["tall.mp4"]), ("square", ["b.mp4"]), ("horizontal", ["a.mp4"])):
         ed.shape_filter.setCurrentIndex(ed.shape_filter.findData(value))
         assert names() == expect
     ed.shape_filter.setCurrentIndex(0)
     ed.select_section(0)
     assert names() == ["a.mp4", "b.mp4", "tall.mp4"]
+
+
+def test_vertical_clip_in_a_wide_panel_is_invalid(window, media):
+    """Kristen's rule: a vertical clip dropped on a full-frame panel is marked invalid (red, in the inspector
+    too); a triptych column takes it, and with a column selected the bin no longer grays it out."""
+    from ezmvm import edit
+    ed = window.timeline
+    window.add_clip_paths([str(media / "a.mp4"), str(media / "tall.mp4")])
+    window._loaded.sections[0].every = 8
+    ed.refresh()
+    assert ed._drop_misfits(0, 0, [str(media / "tall.mp4")]) == [str(media / "tall.mp4")]
+    assert ed._drop_misfits(0, 0, [str(media / "a.mp4")]) == []
+    ed.assign_clips(0, 0, [str(media / "tall.mp4")])
+    assert ed.tl.shots[0].slots[0].misfit == "Vertical clip in a horizontal panel"
+    assert "can't fill this panel" in ed.status.text()
+    assert ed.inspector.findChild(QtWidgets.QLabel, "slot0.invalid") is not None
+    ed.canvas.grab()  # paints the invalid panel without errors
+
+    def to_triptych(p, tl):
+        sec_i, shot_i = edit.pin_shot(p, tl, 0)
+        p.sections[sec_i].shots[shot_i].layout = "triptych"
+    assert ed.apply(to_triptych)
+    assert ed.tl.shots[0].slots[0].misfit is None
+    ed.select_shot(0, 1)
+    tall = next(i for i in range(ed.bin.count()) if ed.bin.item(i).data(0x0100).endswith("tall.mp4"))
+    assert ed.bin.item(tall).data(0x0101) is not True
 
 
 def test_clip_bin_lists_placed_clips_first(window, media):
@@ -933,3 +960,62 @@ def test_clip_beats_long_status_wraps_without_widening(window, media):
     assert dlg.status.wordWrap()
     assert dlg.minimumSizeHint().width() == before
     dlg.close()
+
+
+def test_slot_align_dropdown(window, media):
+    from PySide6.QtWidgets import QComboBox
+
+    ed = window.timeline
+    ed.select_shot(0)
+    ed.inspector.h_layout.setCurrentText("triptych")
+    ed.assign_clips(0, 0, [str(media / "a.mp4")])
+    align = ed.inspector.findChild(QComboBox, "slot0.align")
+    assert align.currentData() is None and align.findData("center") < 0  # fresh clips: Center is the default
+    align.setCurrentIndex(align.findData("right"))
+    assert window.project_from_widgets().sections[0].shots[0].slots[0].align == "right"
+    assert ed.tl.shots[0].slots[0].align == "right"
+    assert ed.inspector.findChild(QComboBox, "slot0.align").currentData() == "right"  # survives the rebuild
+
+
+def test_shot_groups_collapse_and_stay_collapsed(window):
+    """Kristen: the inspector's Effects group and each slot group collapse, and stay so when the selection changes."""
+    from ezmvm.gui.timeline_editor import SlotEditor
+    ed = window.timeline
+    ins = ed.inspector
+    ed.select_shot(0)
+    fx = ins.h_fx_box
+    assert fx.is_expanded() and fx.body.isVisibleTo(ins)
+    fx.header.click()
+    assert not fx.is_expanded() and not fx.body.isVisibleTo(ins) and fx.isVisibleTo(ins)
+    slot = ins.findChildren(SlotEditor)[0]
+    name = slot.title()
+    slot.header.click()
+    assert not slot.is_expanded()
+    ed.select_shot(1)  # the slot groups are rebuilt; the remembered state is applied to them
+    assert not fx.is_expanded()
+    for box in (b for b in ins.findChildren(SlotEditor) if b.isVisibleTo(ins)):
+        assert box.is_expanded() == (box.title() != name)
+    fx.header.click()
+    ed.select_shot(0)
+    assert fx.is_expanded()
+
+
+def test_fill_empty_slots_fills_only_the_selected_section(window, media):
+    from ezmvm.config import SectionSpec as Spec
+    ed = window.timeline
+    window.add_clip_paths([str(media / "a.mp4"), str(media / "b.mp4")])
+    ed.apply(lambda p, tl: p.sections.append(Spec("Chorus", 2.0, bpm=120, first_beat=2.0)))
+    assert len(ed.tl.sections) == 2
+    assert ed.fill_btn.text() == "Fill empty slots"
+    ed.select_section(1)
+    assert ed.fill_btn.text() == "Fill empty slots in Chorus" and "Chorus" in ed.fill_btn.toolTip()
+    ed.fill_empty_slots()
+    assert "in Chorus" in ed.status.text()
+    shots = ed.tl.shots
+    assert all(sl.clip for s in shots if s.section == 1 for sl in s.slots)
+    assert all(s.spec_index is None for s in shots if s.section == 0)
+    assert not ed.base().sections[0].shots
+    ed.clear_selection()  # Esc
+    assert ed.fill_btn.text() == "Fill empty slots" and ed.canvas.selected_section is None
+    ed.fill_empty_slots()
+    assert all(s.spec_index is not None and all(sl.clip for sl in s.slots) for s in ed.tl.shots)

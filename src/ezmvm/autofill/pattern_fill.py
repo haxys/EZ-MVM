@@ -7,7 +7,7 @@ from __future__ import annotations
 import random
 
 from ..choreography import Pattern, Project, SectionSpec, SlotSpec, VarietySettings
-from ..footage import FootageCatalog, shape_of_size
+from ..footage import FootageCatalog, fits_panel, shape_of_size
 from ..plugins import Registry
 from ..timeline.model import TimelineSection
 from .casting import source_clips
@@ -71,7 +71,8 @@ class PatternFill:
 
     def _footage_ok(self, pattern: Pattern, durations: list[float]) -> bool:
         """Can the clips play this pattern? Every role needs its own clip of the right shape that lasts its
-        whole time on screen; roles never on screen together may share one (the sequencer spreads them)."""
+        whole time on screen; roles never on screen together may share one (the sequencer spreads them).
+        A vertical clip can't play a role that is ever in a square or wide panel."""
         if not self.clips:
             return True  # nothing to check against (no footage yet): plan the edit anyway
         rows = self._roles(pattern)
@@ -81,11 +82,14 @@ class PatternFill:
                 if r in need:
                     need[r][0] += durations[k]
                     need[r][3] = k
+                    if not fits_panel(need[r][1], self._shape(st.layout, j)):  # carried into a wider panel
+                        need[r][1] = self._shape(st.layout, j)
                 else:
                     need[r] = [durations[k], self._shape(st.layout, j), k, k]
         busy: dict[int, list[tuple[int, int]]] = {}
         for secs, shape, a, b in sorted(need.values(), key=lambda x: -x[0]):
-            same = [n for n, (ln, sh) in enumerate(self.clips) if sh == shape] or list(range(len(self.clips)))
+            same = ([n for n, (ln, sh) in enumerate(self.clips) if sh == shape]
+                    or [n for n, (ln, sh) in enumerate(self.clips) if fits_panel(sh, shape)])
             free = [n for n in same if self.clips[n][0] >= secs - 0.05
                     and all(b < c or a > d for c, d in busy.get(n, []))]
             if not free:

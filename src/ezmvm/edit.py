@@ -540,19 +540,23 @@ def assign_clips(project: Project, tl: Timeline, shot_index: int, slot_index: in
         set_slot(shot, j, clip=project_path(project, path), start=trims.get(str(project.resolve(path)), 0.0))
 
 
-def autofill(project: Project, footage_tl: Timeline) -> int:
+def autofill(project: Project, footage_tl: Timeline, section: int | None = None) -> int:
     """Write the footage the sequencer would pick into every slot that has no clip yet.
 
     `footage_tl` must be resolved with footage (build_timeline(..., footage=True)). Every shot gets
-    pinned, so the result is fully explicit and can then be adjusted shot by shot. Returns how many
-    slots were filled.
+    pinned, so the result is fully explicit and can then be adjusted shot by shot. With `section` (an
+    index into footage_tl.sections), only that section's slots are filled and only its shots pinned;
+    the rest of the project is left as it was. Returns how many slots were filled.
     """
     ensure_sections(project)
     tl = footage_tl
+    if section is not None and not 0 <= section < len(tl.sections):
+        raise ValueError(f"no section {section}")
     # Pin each section once, through its last shot (pin_shot pins everything before it too).
     last_in_section = {}
     for k, shot in enumerate(tl.shots):
-        last_in_section[shot.section] = k
+        if section is None or shot.section == section:
+            last_in_section[shot.section] = k
     for k in last_in_section.values():
         pin_shot(project, tl, k)
     filled = 0
@@ -560,6 +564,8 @@ def autofill(project: Project, footage_tl: Timeline) -> int:
     for k, shot in enumerate(tl.shots):
         shot_i = position.get(shot.section, 0)
         position[shot.section] = shot_i + 1
+        if section is not None and shot.section != section:
+            continue
         spec = project.sections[tl.sections[shot.section].spec_index].shots[shot_i]
         for j, slot in enumerate(shot.slots):
             existing = spec.slots[j] if j < len(spec.slots) else None

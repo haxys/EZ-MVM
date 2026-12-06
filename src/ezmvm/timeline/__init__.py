@@ -11,8 +11,9 @@ the rest of each section. A project with no sections behaves as one section cove
     key_beats.py key beats: the first beat and later re-alignment points the beat grid is lined up to
     resolve.py   build_timeline: runs the pipeline
     pipeline.py  the resolver stages: sections -> plan -> section patterns -> transitions -> cast -> clip sync
-                 -> time effects -> follows, each reading and extending one Resolution
+                 -> time effects -> follows -> fit, each reading and extending one Resolution
     follows.py   continued clips
+    fit.py       marks a vertical clip in a square or wide panel as invalid
     colors.py    placeholder colors
 """
 

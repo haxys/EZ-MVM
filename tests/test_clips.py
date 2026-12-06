@@ -1,3 +1,4 @@
+import pytest
 import numpy as np
 
 from ezmvm.media import ProbeCatalog
@@ -51,3 +52,27 @@ def test_assign_and_autofill(media):
     assert all(s.spec_index is not None for s in after.shots)
     assert all(sl.clip is not None for s in after.shots for sl in s.slots)
     assert [sl.clip.name for sl in after.shots[k].slots][1:] == ["tall.mp4", "a.mp4"]  # kept the manual picks
+
+
+def test_autofill_one_section_leaves_the_others_alone(media):
+    p = _project(media)
+    footage_tl = build_timeline(p, np.array([]), 8.0, REG, footage=True, catalog=ProbeCatalog())
+    chorus = next(i for i, s in enumerate(footage_tl.sections) if s.name == "Chorus")
+    filled = edit.autofill(p, footage_tl, chorus)
+    after = build_timeline(p, np.array([]), 8.0, REG, footage=False, catalog=ProbeCatalog())
+    in_chorus = [s for s in after.shots if s.section == chorus]
+    others = [s for s in after.shots if s.section != chorus]
+    assert filled == sum(len(s.slots) for s in in_chorus) > 0
+    assert all(s.spec_index is not None and all(sl.clip for sl in s.slots) for s in in_chorus)
+    assert others and all(s.spec_index is None and not any(sl.clip for sl in s.slots) for s in others)
+    assert not p.sections[0].shots  # the Verse wasn't pinned
+    # Filling the whole project afterwards fills the rest.
+    footage_tl = build_timeline(p, np.array([]), 8.0, REG, footage=True, catalog=ProbeCatalog())
+    assert edit.autofill(p, footage_tl) == sum(len(s.slots) for s in others)
+
+
+def test_autofill_rejects_a_missing_section(media):
+    p = _project(media)
+    footage_tl = build_timeline(p, np.array([]), 8.0, REG, footage=True, catalog=ProbeCatalog())
+    with pytest.raises(ValueError):
+        edit.autofill(p, footage_tl, len(footage_tl.sections))

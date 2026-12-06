@@ -9,11 +9,15 @@ from ..plugins import Transition, TransitionContext
 AUDIO_FMT = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
 
 
-def fit_filter(w: int, h: int, fit: str) -> str:
+def fit_filter(w: int, h: int, fit: str, align: float = 0.5) -> str:
+    """Fit footage to a w x h panel. `align` places it across the panel: 0 = left edges meet, 0.5 = centred,
+    1 = right edges meet (framing.align_fraction)."""
     if fit == "pad":
-        return f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+        x = "(ow-iw)/2" if align == 0.5 else f"(ow-iw)*{align:g}"
+        return f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:{x}:(oh-ih)/2,setsar=1"
     if fit == "crop":
-        return f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1"
+        pos = "" if align == 0.5 else f":(iw-ow)*{align:g}:(ih-oh)/2"
+        return f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}{pos},setsar=1"
     raise ValueError("output.fit must be 'crop' or 'pad'")
 
 

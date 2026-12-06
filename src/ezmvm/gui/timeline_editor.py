@@ -20,7 +20,7 @@ from typing import Callable
 
 import numpy as np
 from PySide6.QtCore import QMimeData, QObject, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import (QColor, QFont, QIcon, QKeySequence, QPainter, QPainterPath, QPen,
+from PySide6.QtGui import (QBrush, QColor, QFont, QIcon, QKeySequence, QPainter, QPainterPath, QPen,
                            QPixmap, QPolygonF, QShortcut)
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton,
@@ -29,11 +29,12 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 
 from ezmvm.storage import project_to_dict
 from ezmvm import edit
-from ezmvm.app import SHAPE_FILTERS, PreviewAudio, clock, shot_summary, slot_notes, VARIETY_LABELS, WILD_CARD_LABEL, BinEntry, bin_entries, bin_rows, selection_clips
+from ezmvm.app import SHAPE_FILTERS, PreviewAudio, clock, shot_summary, slot_notes, VARIETY_LABELS, WILD_CARD_LABEL, BinEntry, bin_entries, bin_rows, selection_clips, \
+    selection_panel_shape, drop_misfits
 from ezmvm.choreography import ENERGY_LEVELS, Project, SectionVariety, SlotSpec
 from ezmvm.grid import SUBDIVISION_NAMES, SUBDIVISIONS, TIME_SIGNATURES, parse_meter, tidy
 from ezmvm.gui.effects_editor import EffectsEditor
-from ezmvm.gui.widgets import VIDEO_FILTER, FilePicker, FlowLayout
+from ezmvm.gui.widgets import VIDEO_FILTER, CollapsibleBox, FilePicker, FlowLayout
 from ezmvm.media import ProbeCatalog, cache_dir, file_key, probe, thumbnail
 from ezmvm.playback import BAR, BEAT, EIGHTH, PlayStart, step_from
 from ezmvm.plugins import Registry
@@ -59,6 +60,7 @@ HEIGHT = RULER + SECTIONS + WAVE + BEATS + SHOTS + 8
 HANDLE = 5  # px either side of a section boundary that grabs it
 KEY_NUDGE = 0.01  # seconds a key beat moves per [ or ]
 CLIP_MARK = QColor(255, 190, 0)  # amber: panels showing a clip selected in the clip bin
+INVALID = QColor(220, 30, 30)    # red: a panel showing a clip it can't take (a vertical clip in a wide panel)
 
 
 _fmt_time = clock
@@ -95,6 +97,9 @@ class TimelineCanvas(QWidget):
         self.thumbs: dict[str, QPixmap] = {}   # clip path -> thumbnail, filled by the editor
         self.marked_clips: set[str] = set()    # clips selected in the clip bin: their panels are outlined
         self.drop_target: tuple[int, int] | None = None
+        self.drop_invalid = False  # the clips being dragged can't fill the panel under the cursor
+        # (shot, slot, paths) -> the dropped clips that panel can't take; set by the editor
+        self.drop_misfits: Callable[[int, int, list[str]], list[str]] | None = None
         self.setAcceptDrops(True)
         self.setMinimumHeight(HEIGHT)
         self.setMouseTracking(True)
@@ -311,8 +316,29 @@ class TimelineCanvas(QWidget):
                     p.scale(-1, 1)
                 p.drawPixmap(pr, pix, src)
                 p.restore()
+            if slot is not None and slot.misfit:
+                self._paint_invalid(p, pr)
             if self.drop_target == (k, pn.slot):
-                p.fillRect(pr, QColor(255, 255, 255, 140))
+                p.fillRect(pr, QColor(255, 80, 80, 150) if self.drop_invalid else QColor(255, 255, 255, 140))
+
+    def _paint_invalid(self, p: QPainter, pr: QRectF) -> None:
+        """Mark a panel whose clip can't fill it: red hatching, a red border and an X, like a wrong move."""
+        p.save()
+        p.setClipRect(pr)
+        tint = QColor(INVALID)
+        tint.setAlpha(90)
+        p.fillRect(pr, tint)
+        p.fillRect(pr, QBrush(INVALID, Qt.BrushStyle.BDiagPattern))
+        p.setPen(QPen(INVALID, 2))
+        p.drawRect(pr.adjusted(1, 1, -1, -1))
+        if pr.width() > 14 and pr.height() > 14:
+            text = "✕" if pr.width() < 70 else "✕ vertical"
+            box = QRectF(p.fontMetrics().boundingRect(text)).adjusted(-4, -2, 4, 2)
+            box.moveCenter(pr.center())
+            p.fillRect(box, INVALID)
+            p.setPen(Qt.GlobalColor.white)
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+        p.restore()
 
     def _outline_marked(self, p: QPainter, shot, r: QRectF) -> None:
         """Outline the panels showing a clip selected in the bin, and a bar above the shot that stays
@@ -347,6 +373,10 @@ class TimelineCanvas(QWidget):
     def dragMoveEvent(self, e) -> None:
         pos = e.position()
         self.drop_target = self.slot_at(pos.x(), pos.y())
+        self.drop_invalid = False
+        if self.drop_target is not None and self.drop_misfits is not None:
+            paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+            self.drop_invalid = bool(self.drop_misfits(self.drop_target[0], self.drop_target[1], paths))
         self.update()
         if self.drop_target is not None:
             e.acceptProposedAction()
@@ -509,6 +539,7 @@ class Inspector(QStackedWidget):
         self._section_spec: int | None = None
         self._section_color = "#888888"
         self._meter_shown: str | None = None
+        self._collapsed: set[str] = set()  # keys of the shot page's collapsed groups, see _remember
         self.setMinimumWidth(280)
         empty = QLabel("Click a section or a shot to edit it.\n\nRight-click the section lane to add "
                        "or remove sections. Drag the white handles to move them.")
@@ -744,8 +775,10 @@ class Inspector(QStackedWidget):
         f.addRow("Transition length", self.h_dur)
         _commit_on_finish(self.h_beats, self.h_dur)
         lay.addLayout(f)
-        fx = QGroupBox("Effects")
-        fx_lay = QVBoxLayout(fx)
+        fx = self.h_fx_box = CollapsibleBox("Effects")
+        fx.toggled.connect(partial(self._remember, "effects"))
+        fx_lay = QVBoxLayout(fx.body)
+        fx_lay.setContentsMargins(0, 0, 0, 0)
         self.h_fx_note = QLabel()
         self.h_fx_note.setWordWrap(True)
         self.h_effects = EffectsEditor(self.registry)
@@ -823,6 +856,9 @@ class Inspector(QStackedWidget):
         self.h_fx_reset.setEnabled(own)
         self.h_fx_note.setText("" if own else "Same as the section. Changing them here sets them for this shot only.")
         self.h_fx_note.setVisible(not own)
+        n_fx = len(shot.effects or [])
+        self.h_fx_box.set_title("Effects", f"({n_fx} on)" if n_fx else "(none)")
+        self.h_fx_box.set_expanded("effects" not in self._collapsed)
 
         while self.h_slots.count():
             item = self.h_slots.takeAt(0)
@@ -837,6 +873,9 @@ class Inspector(QStackedWidget):
             resolved = shot.slots[j] if j < len(shot.slots) else None
             box = SlotEditor(j, slot_name, spec_slot, resolved, prev_slots, slot_notes(project, resolved))
             box.edited.connect(partial(self._emit_slot, j))
+            key = f"slot:{slot_name}"
+            box.set_expanded(key not in self._collapsed)
+            box.toggled.connect(partial(self._remember, key))
             self.h_slots.addWidget(box)
         self._loading = False
         self.setCurrentIndex(2)
@@ -844,6 +883,14 @@ class Inspector(QStackedWidget):
             target = self.findChild(QWidget, refocus)
             if target is not None and target.isEnabled():
                 target.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _remember(self, key: str, expanded: bool) -> None:
+        """Keep a group's collapsed state for the rest of the session, so it survives selecting another shot.
+        Slots are remembered by name ("left", "main"...), so collapsing "left" applies to every layout's left."""
+        if expanded:
+            self._collapsed.discard(key)
+        else:
+            self._collapsed.add(key)
 
     def _focused_slot_field(self) -> str | None:
         """The name of the slot field that has keyboard focus, so it can get it back after a rebuild."""
@@ -861,7 +908,7 @@ class Inspector(QStackedWidget):
         self.setCurrentIndex(0)
 
 
-class SlotEditor(QGroupBox):
+class SlotEditor(CollapsibleBox):
     """The inspector's fields for one slot of the selected shot. Emits each edit as a dict of changed fields."""
 
     edited = Signal(dict)
@@ -869,7 +916,10 @@ class SlotEditor(QGroupBox):
     def __init__(self, j: int, slot_name: str, spec_slot: SlotSpec | None, resolved: Slot | None,
                  prev_slots: list[str], notes: list[str]) -> None:
         super().__init__(f"Slot: {slot_name}")
-        g = QFormLayout(self)
+        g = QFormLayout(self.body)
+        g.setContentsMargins(4, 0, 4, 0)
+        if resolved is not None and resolved.clip is not None:
+            self.set_title(f"Slot: {slot_name}", f"· {resolved.clip.name}")  # which clip, even when collapsed
         label = QLineEdit(spec_slot.label if spec_slot and spec_slot.label else "")
         label.setPlaceholderText(resolved.label if resolved is not None else "")
         clip = FilePicker("Choose clip", VIDEO_FILTER)
@@ -892,13 +942,32 @@ class SlotEditor(QGroupBox):
         g.addRow("Continues", follow)
         g.addRow("Clip", clip)
         g.addRow("Clip starts at", start)
+        following = follow.currentData() is not None
+        align = QComboBox()
+        align.addItem("Same place as before" if following else "Center", None)
+        for value, text in (("left", "Left"), ("center", "Center"), ("right", "Right")):
+            if following or value != "center":
+                align.addItem(text, value)
+        align.setToolTip("Which side of a clip wider than its panel stays in view; the rest is cut off on the "
+                         "other side. Left lines the clip's left edge up with the panel's, Right its right edge. "
+                         "A continued clip keeps its place on screen unless you set this, which re-frames it at "
+                         "the cut.")
+        align.setCurrentIndex(max(0, align.findData(spec_slot.align)) if spec_slot and spec_slot.align else 0)
+        g.addRow("Align", align)
         sync = QCheckBox("Line up marked beats with the music")
         sync.setToolTip("Move the in-point (and nudge the speed up to 10%) so the clip's marked visual "
                         "beats land on the music's beats. Untick to keep the in-point exactly as set.")
         sync.setChecked(not (spec_slot and spec_slot.sync is False))
         g.addRow("Beat sync", sync)
         for note in notes:
-            g.addRow("", QLabel(note))
+            text = QLabel(note)
+            text.setWordWrap(True)
+            if note.startswith("✕"):
+                text.setObjectName(f"slot{j}.invalid")
+                text.setStyleSheet(f"color: {INVALID.name()}; font-weight: bold")
+                self.set_title(f"Slot: {slot_name}", "✕ invalid")  # still visible when collapsed
+                self.header.setStyleSheet(f"QToolButton {{ font-weight: bold; border: none; color: {INVALID.name()}; }}")
+            g.addRow("", text)
         sound = QCheckBox("Play the clip's own sound with the music")
         sound.setToolTip("Mix this clip's audio over the song for this shot. It follows beat-sync speed "
                          "changes (pitch kept) and fades with the transitions.")
@@ -925,12 +994,12 @@ class SlotEditor(QGroupBox):
         clip.edit.editingFinished.connect(lambda: emit(clip=clip.text() or None))
         clip.edit.textChanged.connect(lambda _t: emit(clip=clip.text() or None) if not clip.edit.hasFocus() else None)
         start.valueChanged.connect(lambda v: emit(start=v))
-        following = follow.currentData() is not None
+        align.currentIndexChanged.connect(lambda _i: emit(align=align.currentData()))
         for w in (clip, start, sync):
             w.setEnabled(not following)
         fields: tuple[tuple[str, QWidget], ...] = (
             ("label", label), ("follow", follow), ("clip", clip.edit), ("start", start), ("sync", sync),
-            ("sound", sound), ("volume", vol))
+            ("sound", sound), ("volume", vol), ("align", align))
         for name, field in fields:
             field.setObjectName(f"slot{j}.{name}")
         follow.currentIndexChanged.connect(lambda _i: emit(follow=follow.currentData()))
@@ -1018,9 +1087,10 @@ class ClipBin(QListWidget):
         return data
 
     def populate(self, entries: list[BinEntry], thumbs: dict[str, QPixmap], need: float | None = None,
-                 shape: str = "all", selection: set[str] | frozenset[str] = frozenset()) -> None:
+                 shape: str = "all", selection: set[str] | frozenset[str] = frozenset(),
+                 panel: str | None = None) -> None:
         """Show the clips of one shape, in app.bin_rows order: the selected shot's or section's clips first and
-        tinted, placed clips in bold, too-short ones dimmed."""
+        tinted, placed clips in bold, too-short ones and ones that can't fill the selected panel grayed out."""
         selected = {it.data(Qt.ItemDataRole.UserRole) for it in self.selectedItems()}
         self.clear()
         dim = self.palette().text().color()
@@ -1028,7 +1098,7 @@ class ClipBin(QListWidget):
         tint = QColor(CLIP_MARK)
         tint.setAlpha(90)
         self.blockSignals(True)  # clear() and re-adding would announce a selection change per item
-        for row in bin_rows(entries, need, shape, selection):
+        for row in bin_rows(entries, need, shape, selection, panel):
             e = row.entry
             item = QListWidgetItem(e.label)
             item.setData(Qt.ItemDataRole.UserRole, e.path)
@@ -1043,7 +1113,7 @@ class ClipBin(QListWidget):
                 item.setFont(font)
             if e.path in thumbs:
                 item.setIcon(QIcon(thumbs[e.path]))
-            if row.too_short:
+            if row.dimmed:
                 item.setForeground(dim)
                 item.setData(Qt.ItemDataRole.UserRole + 1, True)
                 if e.path in thumbs:  # a faded thumbnail too
@@ -1082,6 +1152,7 @@ class TimelineEditor(QWidget):
         self.history = edit.History()
         self.analysis: SongAnalysis | None = None
         self.tl: Timeline | None = None
+        self._out_size = (1920, 1080)  # the output size the timeline was built for
         self._taps: list[float] = []
         self._tap_section: int | None = None
         self._dragging = False  # a section boundary drag is in progress (one undo step for all of it)
@@ -1152,9 +1223,7 @@ class TimelineEditor(QWidget):
                                  "double-click to mark beats)"))
         add_clips_btn = QPushButton("Add clips…")
         rm_clips_btn = QPushButton("Remove")
-        fill = QPushButton("Fill empty slots")
-        fill.setToolTip("Put footage into every slot that has none, matching vertical clips to tall slots and "
-                        "widescreen clips to wide ones. This pins every shot.")
+        self.fill_btn = fill = QPushButton("Fill empty slots", objectName="fill_empty")
         self.footage_box = QCheckBox("Show footage")
         self.footage_box.setToolTip("Show the clips the final render would use, here and in the animatic")
         self.shape_filter = QComboBox()
@@ -1195,6 +1264,7 @@ class TimelineEditor(QWidget):
         self.canvas.boundary_dragged.connect(self._drag_boundary)
         self.canvas.context_requested.connect(self._context)
         self.canvas.clips_dropped.connect(self.assign_clips)
+        self.canvas.drop_misfits = self._drop_misfits
         self.canvas.thumbs = self.thumbs
         self.inspector.changed.connect(self._apply_inspector)
         self.play_btn.clicked.connect(self.toggle_play)
@@ -1211,7 +1281,7 @@ class TimelineEditor(QWidget):
         self.key_btn.clicked.connect(lambda: self.toggle_key_beat(self.canvas.playhead))
         self.canvas.key_dragged.connect(self._drag_key)
         for key, fn in (("Space", self.toggle_play), ("T", self.tap), ("S", lambda: self.add_section(self.canvas.playhead)),
-                        ("K", lambda: self.toggle_key_beat(self.canvas.playhead)),
+                        ("K", lambda: self.toggle_key_beat(self.canvas.playhead)), ("Esc", self.clear_selection),
                         ("[", lambda: self.nudge_key_beat(-KEY_NUDGE)), ("]", lambda: self.nudge_key_beat(KEY_NUDGE)),
                         (QKeySequence.StandardKey.Undo, self.undo), (QKeySequence.StandardKey.Redo, self.redo),
                         (QKeySequence.StandardKey.Delete, lambda: self.remove_shot())):
@@ -1253,6 +1323,7 @@ class TimelineEditor(QWidget):
         self.analysis = None
         self.inspector.clear()
         self.canvas.selected_shot = self.canvas.selected_section = None
+        self._sync_fill_button()
         self.canvas.play_start.reset()
         self.canvas.playhead = 0.0
         self.analysed.emit(None)
@@ -1332,6 +1403,7 @@ class TimelineEditor(QWidget):
         except Exception as exc:
             self.status.setText(f"⚠ {exc}")
             return False
+        self._out_size = (current.output.width, current.output.height)
         self.canvas.key_beats = resolve_keys(current, self.analysis.beats)
         self._populate_bin(current)
         self._built_from = self._state_key(current) or None
@@ -1339,6 +1411,7 @@ class TimelineEditor(QWidget):
         self.status.setText(f"{len(self.tl.sections)} sections, {len(self.tl.shots)} shots ({n_pinned} pinned)"
                             + "".join(f". Fixed {note}" for note in repaired))
         self.canvas.set_data(self.tl, self.analysis)
+        self._sync_fill_button()  # a renamed or removed section
         # Keep the inspector in sync with what's selected.
         if self.canvas.selected_shot is not None and self.canvas.selected_shot < len(self.tl.shots):
             self.inspector.show_shot(self.base(), self.tl, self.canvas.selected_shot)
@@ -1392,6 +1465,13 @@ class TimelineEditor(QWidget):
         edit.ensure_sections(self.base())
         self.inspector.show_section(self.base(), self._built, i)
 
+    def clear_selection(self) -> None:
+        """Esc: select nothing (Fill empty slots then works on the whole project)."""
+        self.canvas.selected_section = self.canvas.selected_shot = self.canvas.selected_slot = None
+        self.canvas.update()
+        self.inspector.clear()
+        self._show_bin()
+
     def add_section(self, at: float) -> None:
         if self.apply(lambda p, tl: edit.add_section(p, tl, at)):
             self.select_section(edit.section_at(self._built, at))
@@ -1419,6 +1499,7 @@ class TimelineEditor(QWidget):
             return False
         self.inspector.clear()
         self.canvas.selected_section = self.canvas.selected_shot = None
+        self._sync_fill_button()
         self.status.setText(f"{len(found)} sections suggested. Drag a boundary to move it; Undo restores the old ones.")
         return True
 
@@ -1427,6 +1508,7 @@ class TimelineEditor(QWidget):
         if self.apply(lambda p, tl: edit.remove_section(p, idx)):
             self.inspector.clear()
             self.canvas.selected_section = None
+            self._sync_fill_button()
 
     def rename_section(self, i: int) -> None:
         spec_i = self._built.sections[i].spec_index
@@ -1705,10 +1787,21 @@ class TimelineEditor(QWidget):
         j = self.canvas.selected_slot
         return edit.footage_needed(self._built, k, j if j is not None and j < len(self._built.shots[k].slots) else None)
 
+    def _bin_panel(self) -> str | None:
+        """The selected panel's shape when vertical clips can't fill it (they are grayed out), else None."""
+        return selection_panel_shape(self.registry, self.tl, self.canvas.selected_shot, self.canvas.selected_slot,
+                                     *self._out_size)
+
+    def _drop_misfits(self, k: int, j: int, paths: list[str]) -> list[str]:
+        if self.tl is None or k >= len(self.tl.shots):
+            return []
+        return drop_misfits(self.registry, self.tl.shots[k].layout, j, paths, *self._out_size, ProbeCatalog())
+
     def _show_bin(self) -> None:
+        self._sync_fill_button()
         selection = selection_clips(self.tl, self.canvas.selected_shot, self.canvas.selected_section)
         self.bin.populate(self._bin_entries, self.thumbs, self._bin_need(), self.shape_filter.currentData(),
-                          selection)
+                          selection, self._bin_panel())
         if selection:
             self.bin.scrollToTop()
 
@@ -1724,7 +1817,10 @@ class TimelineEditor(QWidget):
         for i in range(self.bin.count()):
             item = self.bin.item(i)
             if item.data(Qt.ItemDataRole.UserRole) == path:
-                item.setIcon(QIcon(self.thumbs[path]))
+                icon = QIcon(self.thumbs[path])
+                if item.data(Qt.ItemDataRole.UserRole + 1):  # grayed out: a faded thumbnail too
+                    icon = QIcon(icon.pixmap(self.bin.iconSize(), QIcon.Mode.Disabled))
+                item.setIcon(icon)
         self.canvas.update()
 
     def _browse_clips(self) -> None:
@@ -1748,6 +1844,31 @@ class TimelineEditor(QWidget):
             self.add_clips_cb(new)
         if self.apply(lambda p, tl: edit.assign_clips(p, tl, shot_index, slot_index, paths)):
             self.select_shot(shot_index, slot_index)
+            wrong = self._drop_misfits(shot_index, slot_index, paths)
+            if wrong:
+                self.status.setText(f"✕ {Path(wrong[0]).name} is vertical: it can't fill this panel (marked "
+                                    "invalid). Use a tall panel, such as a triptych column, or another clip.")
+
+    def _fill_scope(self) -> int | None:
+        """The selected section, which Fill empty slots is limited to; None fills the whole project."""
+        i = self.canvas.selected_section
+        return i if self.tl is not None and i is not None and i < len(self.tl.sections) else None
+
+    def _sync_fill_button(self) -> None:
+        """Say on the Fill empty slots button whether it fills the selected section or the whole project."""
+        i = self._fill_scope()
+        how = ("matching vertical clips to tall slots and widescreen clips to wide ones")
+        if i is None:
+            self.fill_btn.setText("Fill empty slots")
+            self.fill_btn.setToolTip(f"Put footage into every empty slot in the project, {how}. This pins every "
+                                     "shot. Select a section first to fill only that section.")
+            return
+        name = self._built.sections[i].name or f"section {i + 1}"
+        short = name if len(name) <= 18 else name[:17] + "…"
+        self.fill_btn.setText(f"Fill empty slots in {short}")
+        self.fill_btn.setToolTip(f"Put footage into the empty slots of the selected section ({name}) only, {how}. "
+                                 "This pins that section's shots. Press Esc to deselect it and fill the whole "
+                                 "project.")
 
     def fill_empty_slots(self) -> None:
         current = self.current()
@@ -1759,10 +1880,12 @@ class TimelineEditor(QWidget):
         except Exception as exc:
             self.status.setText(f"⚠ {exc}")
             return
+        section = self._fill_scope()
         count = []
-        self.apply(lambda p, tl: count.append(edit.autofill(p, footage_tl)))
+        self.apply(lambda p, tl: count.append(edit.autofill(p, footage_tl, section)))
         if count:
-            self.status.setText(f"Filled {count[0]} slots")
+            where = "" if section is None else f" in {footage_tl.sections[section].name or f'section {section + 1}'}"
+            self.status.setText(f"Filled {count[0]} slots{where}")
 
     def _toggle_footage(self, on: bool) -> None:
         self.base().animatic.use_clips = on

@@ -144,8 +144,17 @@ slots = [{ clip = "clips/speech.mp4", start = 3.2, audio = true, volume = 0.8 }]
 ## Clip shapes and caches
 
 Footage is matched to slot shape: vertical clips go to tall slots (triptych columns), widescreen clips to
-full-frame shots. If no clip of the right shape exists, any clip is used. Phone rotation metadata is
-respected.
+full-frame shots. If no clip of the right shape exists, another one that fits is used. Phone rotation
+metadata is respected.
+
+**A vertical clip never fills a square or horizontal panel**: it would have to be zoomed in until it looks
+grainy. Auto-fill never puts one there (a slot that continues into a wider panel in a later shot gets a clip
+that fits both), and patterns that would need it are skipped. A vertical clip you place in such a panel
+yourself, or one that continues into it, is marked invalid: red and hatched on the timeline, explained in
+the inspector, flagged `✕ INVALID` by `ezmvm timeline`, and the final render won't start until it's fixed
+(an animatic still renders, with a warning). Only if a project has nothing but vertical footage for a
+wide layout does auto-fill fall back to it, and those slots show as invalid so you can switch the layout.
+Wide clips in tall panels are fine: they are cropped, not enlarged.
 
 Clip details (length, size, rotation) and thumbnails are cached in your user cache folder
 (`~/Library/Caches/ezmvm`, `%LOCALAPPDATA%\ezmvm`, `~/.cache/ezmvm`; or `$EZMVM_CACHE_DIR`), keyed by each

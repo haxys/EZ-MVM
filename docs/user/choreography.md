@@ -39,6 +39,15 @@ Explicit shots come first in a section; the rest of the section is generated fro
 ```
 
 A slot holds a `clip` (with `start`, its in-point), a `label` for a placeholder, and optionally a `color`.
+
+A clip wider than its panel (a 16:9 clip in a square panel or a triptych column) is centred, with the overflow
+cut off on both sides. `align = "left"` lines the clip's left edge up with the panel's left edge, so only its
+right side is cut off; `align = "right"` does the opposite. In the app it's the slot's **Align** setting. In a
+mirrored panel the copy is mirrored too, so its alignment flips.
+
+```toml
+slots = [{ clip = "clips/skate.mp4", align = "right" }, { clip = "clips/crowd.mp4" }, { clip = "clips/drum.mp4", align = "left" }]
+```
 Editing a generated shot in the Timeline tab **pins** it: it is written out as an explicit shot.
 
 ## Layouts
@@ -58,7 +67,8 @@ Editing a generated shot in the Timeline tab **pins** it: it is written out as a
 
 Three columns suit vertical clips: at 1080p each column is 640x1080, close to 9:16; a split half is
 960x1080. Empty slots get footage of the matching shape, so the `wide` 2/3 takes widescreen clips and the
-`narrow` third vertical ones. Every clip is centred in its panel, so moves between layouts (halves to 2/3,
+`narrow` third vertical ones. A vertical clip in a square or horizontal panel (full frame, the `wide` 2/3) is
+invalid: see [Clip shapes](clips.md#clip-shapes-and-caches). Every clip is centred in its panel, so moves between layouts (halves to 2/3,
 2/3 to three columns) stay smooth. Later panels in a layout are drawn on top of earlier ones, so a layout
 plugin can overlap panels.
 
@@ -91,6 +101,9 @@ over it. A layout change into a shot that continues a clip picks `panel_drop` un
 `squeeze_in` / `squeeze_out` and `seam_shift` keep continued clips still too. If the new panel needs picture
 the clip didn't have there, it moves as little as it can: it slides until it lines up with the panel's edge,
 or scales up if it is too small. This applies with `fit = "crop"` (the default).
+
+Setting `align` on a continued slot re-frames it at the cut instead (left, centre or right of its new panel),
+which is a visible jump, so that panel gets the transition rather than carrying on untouched.
 
 ```toml
 # A full-frame clip, then verticals drop in on the right, the centre and the left, one per beat.
