@@ -975,3 +975,26 @@ def test_slot_align_dropdown(window, media):
     assert window.project_from_widgets().sections[0].shots[0].slots[0].align == "right"
     assert ed.tl.shots[0].slots[0].align == "right"
     assert ed.inspector.findChild(QComboBox, "slot0.align").currentData() == "right"  # survives the rebuild
+
+
+def test_shot_groups_collapse_and_stay_collapsed(window):
+    """Kristen: the inspector's Effects group and each slot group collapse, and stay so when the selection changes."""
+    from ezmvm.gui.timeline_editor import SlotEditor
+    ed = window.timeline
+    ins = ed.inspector
+    ed.select_shot(0)
+    fx = ins.h_fx_box
+    assert fx.is_expanded() and fx.body.isVisibleTo(ins)
+    fx.header.click()
+    assert not fx.is_expanded() and not fx.body.isVisibleTo(ins) and fx.isVisibleTo(ins)
+    slot = ins.findChildren(SlotEditor)[0]
+    name = slot.title()
+    slot.header.click()
+    assert not slot.is_expanded()
+    ed.select_shot(1)  # the slot groups are rebuilt; the remembered state is applied to them
+    assert not fx.is_expanded()
+    for box in (b for b in ins.findChildren(SlotEditor) if b.isVisibleTo(ins)):
+        assert box.is_expanded() == (box.title() != name)
+    fx.header.click()
+    ed.select_shot(0)
+    assert fx.is_expanded()
