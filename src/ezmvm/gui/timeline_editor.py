@@ -1211,9 +1211,7 @@ class TimelineEditor(QWidget):
                                  "double-click to mark beats)"))
         add_clips_btn = QPushButton("Add clips…")
         rm_clips_btn = QPushButton("Remove")
-        fill = QPushButton("Fill empty slots")
-        fill.setToolTip("Put footage into every slot that has none, matching vertical clips to tall slots and "
-                        "widescreen clips to wide ones. This pins every shot.")
+        self.fill_btn = fill = QPushButton("Fill empty slots", objectName="fill_empty")
         self.footage_box = QCheckBox("Show footage")
         self.footage_box.setToolTip("Show the clips the final render would use, here and in the animatic")
         self.shape_filter = QComboBox()
@@ -1271,7 +1269,7 @@ class TimelineEditor(QWidget):
         self.key_btn.clicked.connect(lambda: self.toggle_key_beat(self.canvas.playhead))
         self.canvas.key_dragged.connect(self._drag_key)
         for key, fn in (("Space", self.toggle_play), ("T", self.tap), ("S", lambda: self.add_section(self.canvas.playhead)),
-                        ("K", lambda: self.toggle_key_beat(self.canvas.playhead)),
+                        ("K", lambda: self.toggle_key_beat(self.canvas.playhead)), ("Esc", self.clear_selection),
                         ("[", lambda: self.nudge_key_beat(-KEY_NUDGE)), ("]", lambda: self.nudge_key_beat(KEY_NUDGE)),
                         (QKeySequence.StandardKey.Undo, self.undo), (QKeySequence.StandardKey.Redo, self.redo),
                         (QKeySequence.StandardKey.Delete, lambda: self.remove_shot())):
@@ -1313,6 +1311,7 @@ class TimelineEditor(QWidget):
         self.analysis = None
         self.inspector.clear()
         self.canvas.selected_shot = self.canvas.selected_section = None
+        self._sync_fill_button()
         self.canvas.play_start.reset()
         self.canvas.playhead = 0.0
         self.analysed.emit(None)
@@ -1400,6 +1399,7 @@ class TimelineEditor(QWidget):
         self.status.setText(f"{len(self.tl.sections)} sections, {len(self.tl.shots)} shots ({n_pinned} pinned)"
                             + "".join(f". Fixed {note}" for note in repaired))
         self.canvas.set_data(self.tl, self.analysis)
+        self._sync_fill_button()  # a renamed or removed section
         # Keep the inspector in sync with what's selected.
         if self.canvas.selected_shot is not None and self.canvas.selected_shot < len(self.tl.shots):
             self.inspector.show_shot(self.base(), self.tl, self.canvas.selected_shot)
@@ -1453,6 +1453,13 @@ class TimelineEditor(QWidget):
         edit.ensure_sections(self.base())
         self.inspector.show_section(self.base(), self._built, i)
 
+    def clear_selection(self) -> None:
+        """Esc: select nothing (Fill empty slots then works on the whole project)."""
+        self.canvas.selected_section = self.canvas.selected_shot = self.canvas.selected_slot = None
+        self.canvas.update()
+        self.inspector.clear()
+        self._show_bin()
+
     def add_section(self, at: float) -> None:
         if self.apply(lambda p, tl: edit.add_section(p, tl, at)):
             self.select_section(edit.section_at(self._built, at))
@@ -1480,6 +1487,7 @@ class TimelineEditor(QWidget):
             return False
         self.inspector.clear()
         self.canvas.selected_section = self.canvas.selected_shot = None
+        self._sync_fill_button()
         self.status.setText(f"{len(found)} sections suggested. Drag a boundary to move it; Undo restores the old ones.")
         return True
 
@@ -1488,6 +1496,7 @@ class TimelineEditor(QWidget):
         if self.apply(lambda p, tl: edit.remove_section(p, idx)):
             self.inspector.clear()
             self.canvas.selected_section = None
+            self._sync_fill_button()
 
     def rename_section(self, i: int) -> None:
         spec_i = self._built.sections[i].spec_index
@@ -1777,6 +1786,7 @@ class TimelineEditor(QWidget):
         return drop_misfits(self.registry, self.tl.shots[k].layout, j, paths, *self._out_size, ProbeCatalog())
 
     def _show_bin(self) -> None:
+        self._sync_fill_button()
         selection = selection_clips(self.tl, self.canvas.selected_shot, self.canvas.selected_section)
         self.bin.populate(self._bin_entries, self.thumbs, self._bin_need(), self.shape_filter.currentData(),
                           selection, self._bin_panel())
@@ -1827,6 +1837,27 @@ class TimelineEditor(QWidget):
                 self.status.setText(f"✕ {Path(wrong[0]).name} is vertical: it can't fill this panel (marked "
                                     "invalid). Use a tall panel, such as a triptych column, or another clip.")
 
+    def _fill_scope(self) -> int | None:
+        """The selected section, which Fill empty slots is limited to; None fills the whole project."""
+        i = self.canvas.selected_section
+        return i if self.tl is not None and i is not None and i < len(self.tl.sections) else None
+
+    def _sync_fill_button(self) -> None:
+        """Say on the Fill empty slots button whether it fills the selected section or the whole project."""
+        i = self._fill_scope()
+        how = ("matching vertical clips to tall slots and widescreen clips to wide ones")
+        if i is None:
+            self.fill_btn.setText("Fill empty slots")
+            self.fill_btn.setToolTip(f"Put footage into every empty slot in the project, {how}. This pins every "
+                                     "shot. Select a section first to fill only that section.")
+            return
+        name = self._built.sections[i].name or f"section {i + 1}"
+        short = name if len(name) <= 18 else name[:17] + "…"
+        self.fill_btn.setText(f"Fill empty slots in {short}")
+        self.fill_btn.setToolTip(f"Put footage into the empty slots of the selected section ({name}) only, {how}. "
+                                 "This pins that section's shots. Press Esc to deselect it and fill the whole "
+                                 "project.")
+
     def fill_empty_slots(self) -> None:
         current = self.current()
         if not current.clips:
@@ -1837,10 +1868,12 @@ class TimelineEditor(QWidget):
         except Exception as exc:
             self.status.setText(f"⚠ {exc}")
             return
+        section = self._fill_scope()
         count = []
-        self.apply(lambda p, tl: count.append(edit.autofill(p, footage_tl)))
+        self.apply(lambda p, tl: count.append(edit.autofill(p, footage_tl, section)))
         if count:
-            self.status.setText(f"Filled {count[0]} slots")
+            where = "" if section is None else f" in {footage_tl.sections[section].name or f'section {section + 1}'}"
+            self.status.setText(f"Filled {count[0]} slots{where}")
 
     def _toggle_footage(self, on: bool) -> None:
         self.base().animatic.use_clips = on

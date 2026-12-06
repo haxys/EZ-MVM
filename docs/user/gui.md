@@ -46,6 +46,7 @@ its tempo box, **Zoom + / −**,
 | [ / ] | Nudge the key beat nearest the playhead 10 ms earlier / later |
 | Ctrl+= or + / Ctrl+- or _ | Zoom in / out around the playhead, like a web browser (Cmd on a Mac) |
 | Delete | Remove the selected shot |
+| Esc | Deselect the shot or section (**Fill empty slots** then fills the whole project) |
 | Ctrl+Z / Ctrl+Y | Undo / redo every edit (Cmd on a Mac) |
 
 **Playing a passage again.** Click the ruler or the waveform to move the playhead there; that spot also
@@ -147,7 +148,8 @@ with clips you placed in shots (bold) first.
   square or wide panel highlights it red; dropping it there marks the panel invalid (red hatching and
   **✕ vertical**) and the video won't render until you change the clip or the layout.
 - **Fill empty slots** writes the footage auto-fill would choose into every empty slot and pins every shot,
-  so you can then swap clips one at a time.
+  so you can then swap clips one at a time. With a section selected it fills (and pins) only that section,
+  and the button says so (**Fill empty slots in Chorus**); press Esc to deselect and fill the whole project.
 - **Show footage** draws thumbnails in the shots and makes **Preview animatic** use real footage where a
   slot has it.
 

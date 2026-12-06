@@ -983,3 +983,24 @@ def test_shot_groups_collapse_and_stay_collapsed(window):
     fx.header.click()
     ed.select_shot(0)
     assert fx.is_expanded()
+
+
+def test_fill_empty_slots_fills_only_the_selected_section(window, media):
+    from ezmvm.config import SectionSpec as Spec
+    ed = window.timeline
+    window.add_clip_paths([str(media / "a.mp4"), str(media / "b.mp4")])
+    ed.apply(lambda p, tl: p.sections.append(Spec("Chorus", 2.0, bpm=120, first_beat=2.0)))
+    assert len(ed.tl.sections) == 2
+    assert ed.fill_btn.text() == "Fill empty slots"
+    ed.select_section(1)
+    assert ed.fill_btn.text() == "Fill empty slots in Chorus" and "Chorus" in ed.fill_btn.toolTip()
+    ed.fill_empty_slots()
+    assert "in Chorus" in ed.status.text()
+    shots = ed.tl.shots
+    assert all(sl.clip for s in shots if s.section == 1 for sl in s.slots)
+    assert all(s.spec_index is None for s in shots if s.section == 0)
+    assert not ed.base().sections[0].shots
+    ed.clear_selection()  # Esc
+    assert ed.fill_btn.text() == "Fill empty slots" and ed.canvas.selected_section is None
+    ed.fill_empty_slots()
+    assert all(s.spec_index is not None and all(sl.clip for sl in s.slots) for s in ed.tl.shots)
