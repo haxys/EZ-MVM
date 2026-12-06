@@ -73,7 +73,8 @@ def test_key_beats_alone_used_to_follow_the_drum():
 def test_steady_mode_is_used_by_the_timeline():
     p = project(key_beats=[1.0], grid=STEADY)
     _, sections = resolve_sections(p, pulled(), DUR)
-    assert np.allclose(sections[0].beats, TRUE, atol=0.02)
+    b = sections[0].beats
+    assert np.allclose(b[b >= 1.0 - 1e-6], TRUE, atol=0.02) and np.allclose(b[b < 1.0 - 1e-6], [0.0, 0.5], atol=0.01)
 
 
 def test_a_set_tempo_wins_over_the_detected_one():

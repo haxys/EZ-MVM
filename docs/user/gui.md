@@ -66,10 +66,11 @@ phrases again from there. A section that starts on a key beat also starts a new 
 lines up the beats but leaves the bar count alone.
 
 **The lead-up.** When the first key beat comes well after the song starts, the beats before it are counted
-back from it at the tempo of the beats after it, and drawn faint in the beat lane. Bars count back too, in
-that key beat's time signature: in 4/4 the beat four beats before bar 1 is bar **0** (the pickup bar, as in
-sheet music), four before that bar **-1**, and so on (a partial bar at the very start gets no number). The arrow keys step
-through them. They are only a guide: nothing cuts on them, so the lead-up is still one shot up to bar 1.
+back from it at the tempo of the beats after it. Bars count back too, in that key beat's time signature: in
+4/4 the bar ending on bar 1 is bar **0** (the pickup bar, as in sheet music), the one before it bar **-1**,
+and so on (a partial bar at the very start gets no number). They are beats like any other: auto-fill cuts
+on them, with its phrases counted back from bar 1 so they end on it, and the arrow keys step through them.
+A `Lead-in` section is filled with them too.
 
 To set one, put the playhead on the beat (click, or step with the arrow keys while listening) and press
 **K** or **Key beat**; right-click the ruler or beat lane to add or remove one there. To fine-tune, drag

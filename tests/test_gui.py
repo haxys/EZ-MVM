@@ -2,6 +2,7 @@
 
 import os
 
+import numpy as np
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -804,7 +805,7 @@ def test_key_beats_in_the_timeline(window, tmp_path):
     assert window._loaded.beats.key_beats == [2.03]
     assert ed.canvas.key_beats == [2.03]
     assert 2.03 in [round(s.start, 3) for s in ed.tl.shots]  # a key beat forces a cut
-    assert ed.tl.beats[0] == 2.03                     # and nothing before it counts
+    assert 2.03 in np.round(ed.tl.beats, 3) and ed.tl.sections[0].lead_until == 2.03  # the lead-up comes before it
     ed.nudge_key_beat(-0.01)                          # [
     assert window._loaded.beats.key_beats == [2.02]
     ed._drag_key(0, 2.5, False)
@@ -868,8 +869,9 @@ def test_arrow_keys_step_through_the_lead_up(window):
     p.sections, p.beats.key_beats = [], [3.0]
     ed = window.timeline
     ed.refresh()
-    assert len(ed.tl.lead_beats) >= 4
-    ed.canvas.grab()  # paints the faint lead-up beats and bar numbers
+    lead = ed.tl.sections[0].lead_beats
+    assert len(lead) >= 4
+    ed.canvas.grab()  # paints the lead-up's beats and bar numbers (0, -1...)
     ed.seek(3.0)
     ed.step(-1)
-    assert abs(ed.canvas.playhead - ed.tl.lead_beats[-1]) < 1e-6
+    assert abs(ed.canvas.playhead - lead[-1]) < 1e-6

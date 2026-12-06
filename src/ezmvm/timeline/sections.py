@@ -80,28 +80,33 @@ LEAD_TEMPO_BEATS = 16  # beats from the first key beat on that set the lead-up's
 
 
 def project_lead_up(sections: list[TimelineSection], first: float) -> None:
-    """Fill in each section's lead-up (`lead_beats`, `lead_bars`): beats counted back from the song's first
-    beat `first` at the tempo of the beats after it, down to the start of the song, and a bar line every
-    bar of the first beat's time signature, numbered 0, -1, -2... back from bar 1 (bar 0 is the pickup bar, as
-    in sheet music). A
-    partial bar at the very start gets no number. Nothing when not even one beat fits before `first`."""
+    """Add the lead-up: beats counted back from the song's first beat `first` at the tempo of the beats after
+    it, down to the start of the song. They become the sections' first beats (auto-fill cuts on them, and
+    `lead_until` lines its phrases up to end on `first`), and the bar grid runs back over them in the first
+    beat's time signature: bar 0 (the pickup bar, as in sheet music) ends on `first`, then -1, -2... A partial
+    bar at the very start has no downbeat. Nothing when not even one beat fits before `first`."""
     after = np.concatenate([s.beats for s in sections])
     after = np.sort(after[after >= first - 1e-6])[:LEAD_TEMPO_BEATS + 1]
     period = fitted_period(after)
     if not period:
         return
-    count = int(np.floor(first / period + 1e-6))
+    count = int(np.floor(first / period + 0.05))  # a beat a hair before the start of the song counts, at 0
     if count < 1:
         return
     home = next((s for s in sections if s.start - 1e-6 <= first < s.end), sections[0])
     bpb = max(1, home.meter.beats_per_bar)
-    times = first - period * np.arange(count, 0, -1)  # oldest first
-    ago = np.arange(count, 0, -1)  # beats before the first beat
+    times = np.maximum(0.0, first - period * np.arange(count, 0, -1))  # oldest first
+    ago = np.arange(count, 0, -1)  # how many beats before the first beat
     for sec in sections:
         inside = (times >= sec.start - 1e-6) & (times < sec.end - 1e-6)
-        sec.lead_beats = np.maximum(0.0, times[inside])
-        sec.lead_bars = [(max(0.0, float(t)), 1 - int(n // bpb)) for t, n in zip(times[inside], ago[inside])
-                         if n % bpb == 0]
+        if not inside.any():
+            continue
+        lead, n = times[inside], ago[inside]
+        sec.lead_beats = lead
+        sec.lead_until = first
+        sec.beats = np.concatenate([lead, sec.beats[sec.beats >= first - 1e-6]])
+        sec.bar_phase = int(n[0] % bpb)
+        sec.first_bar -= int(np.count_nonzero(n % bpb == 0))
 
 
 def _rephase(grid: np.ndarray, period: float, keys: list[float], end: float) -> np.ndarray:
