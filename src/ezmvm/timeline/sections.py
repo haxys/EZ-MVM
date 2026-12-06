@@ -7,8 +7,7 @@ import numpy as np
 from ..choreography import Project, SectionSpec
 from ..grid import BEAT_TOLERANCE, LATE_START, section_meter
 from .colors import SECTION_COLORS
-from .key_beats import anchor_beats, resolve_keys
-from .missed_beats import fill_missed_beats
+from .beat_grid import song_beats
 from .model import TimelineSection
 
 
@@ -39,11 +38,10 @@ def resolve_sections(project: Project, detected: np.ndarray, duration: float
     """The sections that fall inside the song, each with its bounds, beat grid, tempo and meter, plus the
     spec each came from. Gaps between sections join the section before them, so the video never goes blank.
 
-    `detected` are the beats as the detector found them; the key beats (see key_beats.py) line them up, the
-    first one starting bar 1, and beats missed in quiet
-    spots are put back (see missed_beats.py). Each section lists the key beats inside it (`keys`), where auto-fill must cut."""
-    keys = resolve_keys(project, detected)
-    detected = fill_missed_beats(anchor_beats(detected, keys, duration))
+    `detected` are the beats as the detector found them; beat_grid.song_beats turns them into the song's beats
+    (lined up to the key beats, the first one starting bar 1, or a steady grid from them). Each section lists
+    the key beats inside it (`keys`), where auto-fill must cut."""
+    detected, keys = song_beats(project, detected, duration)
     specs = section_specs(project, duration)
     kept_specs: list[SectionSpec] = []
     sections: list[TimelineSection] = []

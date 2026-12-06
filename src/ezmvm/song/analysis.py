@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from ..choreography import Project
-from ..grid import parse_meter
+from ..grid import fitted_period, parse_meter
 from ..media import decode_audio, probe
 from ..plugins import BeatDetector, Registry, default_registry
 from .sections import SectionOptions, SuggestedSection, suggest_sections
@@ -33,10 +33,9 @@ class SongAnalysis:
 
     @property
     def bpm(self) -> float | None:
-        """Median tempo, or None when fewer than two beats were found."""
-        if len(self.beats) < 2:
-            return None
-        return 60 / float(np.median(np.diff(self.beats)))
+        """The song's tempo fitted through all its beats (see grid.fitted_period), or None with fewer than two."""
+        period = fitted_period(self.beats)
+        return 60 / period if period else None
 
 
 def audio_window(project: Project) -> tuple[Path, float, float]:

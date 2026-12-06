@@ -30,13 +30,14 @@ The Timeline tab shows the song's waveform, its sections, the beat grid, every s
 its layout) and the transitions between them. Generated shots are drawn dashed and pinned (hand-edited)
 shots solid; orange ticks are cuts and diamonds are transitions. Ctrl+wheel zooms.
 
-Toolbar: **Play**, **+ Section at playhead**, **Suggest sections…**, **Tap tempo**, **Key beat**, **Zoom + / −**,
+Toolbar: **Play**, **+ Section at playhead**, **Suggest sections…**, **Tap tempo**, **Key beat**, **Steady beats** and
+its tempo box, **Zoom + / −**,
 **Undo**, **Redo**, **Re-detect beats** (rebuilds the cached analysis) and **Grid** (beat, ½, ⅓ or ¼).
 
 | Key | Action |
 |---|---|
 | Space | Play / pause the song with a moving playhead. Play always starts from the play-start marker |
-| T | Tap tempo: four or more taps on the beat set the current section's BPM and phase |
+| T | Tap tempo: four or more taps on the beat set the current section's BPM and phase (with **Steady beats** on: the song's tempo). A tapped tempo within 4% of the detected one takes the detected one, which is far more precise |
 | Left / Right | Step the playhead (and the play-start marker) to the previous / next beat |
 | Shift+Left / Right | Step an eighth of a beat |
 | Ctrl+Left / Right | Step a bar, downbeat to downbeat (Cmd on a Mac; the Mac's Ctrl key works too unless macOS uses it to switch Spaces) |
@@ -77,6 +78,22 @@ beat late. Where the tempo is steady on both sides, a gap that is (nearly) a who
 its missing beats back, evenly spaced between the beats either side, even across a silent bar or two. Detected
 beats are never moved. A gap that isn't a whole number of beats, or where the tempo changes, is left as it is:
 put a key beat on the next real beat there.
+
+**Steady beats.** Key beats shift the detected beats but keep their spacing, so where the detector is pulled
+around (a heavy syncopated kick drum, with the real beat on a quiet or silent cymbal) the grid still bends
+to the drum. Tick **Steady beats** to ignore where the hits fall: the beats are spaced evenly from each key
+beat at the song's tempo. Set a key beat on a real beat near the start, and listen. The tempo is fitted
+through all the detected beats (it's right whenever the detector found the right tempo, even when it put
+the beats in the wrong place), or type one in the tempo box next to it (**auto** = fitted), or tap **T**.
+Between two key beats the spacing is fitted so both land on a beat, so a second key beat near the end pins
+the tempo exactly; a key beat that isn't a whole number of beats from the one before (the beat shifted)
+restarts the grid there instead. A section with its own BPM still uses it. Undo covers both.
+
+**Tap tempo.** Tapping sets the tempo of the section under the playhead and where its beats fall. Twelve
+taps are only good to about a BPM, which drifts a beat every minute or two, so a tapped tempo close to the
+detected one is swapped for the detected one; tap when the detector got the tempo wrong. A key beat inside
+the section re-phases its grid, so taps mostly set the tempo once key beats are in place. With **Steady
+beats** on, tapping sets the song's tempo instead (and not the phase: the key beats do that).
 
 **Sections.** Right-click the section lane to add, rename or delete sections, or to suggest them from the
 song. Drag the white handles to move a boundary; it lands on the nearest line of the toolbar grid (beat, half

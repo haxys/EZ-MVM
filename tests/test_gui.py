@@ -819,3 +819,30 @@ def test_key_beats_in_the_timeline(window, tmp_path):
     ed.toggle_key_beat(3.0)
     save_project(window.project_from_widgets(), tmp_path / "k.toml")
     assert load_project(tmp_path / "k.toml").beats.key_beats == [3.0]
+
+
+def test_steady_beats_toggle_tempo_and_tap(window):
+    """Steady beats (Kristen, 2026-12-06): the toolbar switches the song to an evenly spaced grid from the key
+    beats; its tempo box and tap tempo set the song's tempo, a tap near the detected tempo takes that one."""
+    import numpy as np
+
+    ed = window.timeline
+    p = window._loaded
+    p.sections = []  # the fixture's section has its own BPM grid, which would win
+    ed.refresh()
+    ed.steady_box.setChecked(True)
+    assert p.beats.grid == "steady" and ed.tempo_box.isEnabled()
+    beats = np.concatenate([s.beats for s in ed.tl.sections])
+    assert np.allclose(np.diff(beats), np.diff(beats)[0], atol=1e-6)
+    ed.tempo_box.setValue(100)
+    assert p.beats.bpm == 100
+    beats = np.concatenate([s.beats for s in ed.tl.sections])
+    assert np.allclose(np.diff(beats), 0.6)
+    ed.undo()
+    assert p.beats.bpm is None and ed.tempo_box.value() == 0
+    for i in range(6):  # 118 BPM, close to the click track's 120: takes the detected tempo
+        ed.canvas.playhead = 1.0 + 60 / 118 * i
+        ed.tap()
+    assert abs(p.beats.bpm - 120) < 0.5 and not p.sections
+    ed.steady_box.setChecked(False)
+    assert p.beats.grid == "detected"

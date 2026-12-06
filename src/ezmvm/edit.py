@@ -16,7 +16,7 @@ from typing import Protocol
 import numpy as np
 
 from .choreography import Project, SectionSpec, ShotSpec, SlotSpec
-from .grid import SUBDIVISION_NAMES, tidy
+from .grid import SUBDIVISION_NAMES, fitted_period, tidy
 from .plugins import Registry
 from .timeline import Timeline
 from .timeline.colors import SECTION_COLORS
@@ -465,9 +465,23 @@ def tap_tempo(taps: list[float]) -> tuple[float, float] | None:
     return round(60.0 / float(slope), 2), round(float(intercept + slope * n[-1]), 3)
 
 
+TAP_MATCH = 0.04  # a tapped tempo this close (as a fraction) to the detected one means the same tempo
+
+
+def refine_tapped_tempo(bpm: float, beats: np.ndarray, start: float = 0.0, end: float = np.inf) -> float:
+    """A tapped tempo, swapped for the tempo fitted through the detected beats in [start, end) when the two
+    agree within TAP_MATCH. A dozen taps are only good to a BPM or so, which drifts a beat every minute or two;
+    the detected beats pin it down far closer. A tapped tempo that disagrees (the detector got it wrong) stays."""
+    b = np.asarray(beats, dtype=float)
+    period = fitted_period(b[(b >= start) & (b < end)])
+    if period and abs(60.0 / period - bpm) <= TAP_MATCH * bpm:
+        return round(60.0 / period, 3)
+    return bpm
+
+
 @dataclass
 class History:
-    """Undo/redo of a project's choreography (sections, transition settings and key beats)."""
+    """Undo/redo of a project's choreography (sections, transition settings, key beats and beat grid)."""
 
     limit: int = 100
     _undo: list = field(default_factory=list)
@@ -475,7 +489,8 @@ class History:
 
     @staticmethod
     def _snap(project: Project):
-        return copy.deepcopy((project.sections, project.transitions, project.beats.key_beats))
+        return copy.deepcopy((project.sections, project.transitions, project.beats.key_beats, project.beats.grid,
+                              project.beats.bpm))
 
     def record(self, project: Project) -> None:
         """Call before every edit."""
@@ -487,14 +502,16 @@ class History:
         if not self._undo:
             return False
         self._redo.append(self._snap(project))
-        project.sections, project.transitions, project.beats.key_beats = self._undo.pop()
+        (project.sections, project.transitions, project.beats.key_beats, project.beats.grid,
+         project.beats.bpm) = self._undo.pop()
         return True
 
     def redo(self, project: Project) -> bool:
         if not self._redo:
             return False
         self._undo.append(self._snap(project))
-        project.sections, project.transitions, project.beats.key_beats = self._redo.pop()
+        (project.sections, project.transitions, project.beats.key_beats, project.beats.grid,
+         project.beats.bpm) = self._redo.pop()
         return True
 
 
