@@ -31,6 +31,8 @@ TIME_SIGNATURES = ("2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "9/8", "12/8")  # s
 BEAT_TOLERANCE = 0.05             # seconds: a time this close before a beat counts as on it
 # A section that opens with at least (1 - LATE_START) of a beat of silence before its first beat started a
 # little after a beat that fell just before it: that earlier beat is its "one" (bar grid anchoring).
+GRID_DETECTED, GRID_STEADY = "detected", "steady"  # [beats] grid: follow the detector, or space evenly
+GRIDS = (GRID_DETECTED, GRID_STEADY)
 LATE_START = 0.25                 # beats
 # Beat fractions a position can sit on (the union of the half, third and quarter grids).
 _FRACTIONS = (0.0, 0.25, 1 / 3, 0.5, 2 / 3, 0.75, 1.0)
@@ -93,6 +95,35 @@ def format_beats(beats: float) -> str:
         if abs(frac - f) < 0.01:
             return f"{whole or ''}{g}"
     return f"{whole}" if frac < 0.01 else f"{beats:.2f}"
+
+
+def beat_numbers(beats: np.ndarray) -> tuple[np.ndarray, float] | None:
+    """Each beat's number counted from the first (a gap of two beats skips a number), and the median
+    interval used to count them. None with fewer than two beats."""
+    b = np.sort(np.asarray(beats, dtype=float))
+    if len(b) < 2:
+        return None
+    d = np.diff(b)
+    median = float(np.median(d))
+    if median <= 0:
+        return None
+    return np.concatenate([[0.0], np.cumsum(np.maximum(1, np.round(d / median)))]), median
+
+
+def fitted_period(beats: np.ndarray) -> float | None:
+    """The song's beat length (seconds) as a straight line through all its beats, or None with fewer than two.
+
+    Steadier than the median interval: a beat tracker's intervals come in whole analysis frames (a 0.5 s beat
+    shows as 0.488 or 0.511 s, "117.5 BPM"), and single beats pulled towards a drum hit average out.
+    """
+    counted = beat_numbers(beats)
+    if counted is None:
+        return None
+    n, median = counted
+    if len(n) < 3:
+        return median
+    slope = float(np.polyfit(n, np.sort(np.asarray(beats, dtype=float)), 1)[0])
+    return slope if slope > 0 else median
 
 
 class BeatGrid:

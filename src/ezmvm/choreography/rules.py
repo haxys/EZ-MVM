@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ..grid import SUBDIVISIONS, parse_meter
+from ..grid import GRIDS, SUBDIVISIONS, parse_meter
 from .model import CREDITS_PLACEMENTS, ENERGY_LEVELS, Project, credits_background_image
 
 
@@ -42,6 +42,10 @@ def problems(project: Project, animatic: bool = False) -> list[str]:
             parse_meter(ts)
         except ValueError as exc:
             out.append(f"{exc} ({where}).")
+    if project.beats.grid not in GRIDS:
+        out.append('beats.grid must be "detected" or "steady".')
+    if project.beats.bpm is not None and not 20 <= project.beats.bpm <= 400:
+        out.append("beats.bpm must be between 20 and 400.")
     if project.beats.subdivision not in SUBDIVISIONS:
         out.append("beats.subdivision must be 1, 2, 3 or 4.")
     for sec in project.sections:

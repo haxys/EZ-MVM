@@ -25,14 +25,14 @@ from .. import render_cache
 from ..choreography import INTRO_BACKGROUND, INTRO_SCALE, CreditsSettings, Project, credits_background_image
 from ..credits import CreditsPlan, plan_credits
 from ..effects import frame_filter, make as make_effect, setpts_expr, shot_context
-from ..framing import Placement, changed_regions, timeline_placements
+from ..framing import Placement, continuity, timeline_placements
 from ..media import Cancelled, ProbeCatalog, default_font, filter_script_args, probe, raster_image
 from ..plugins import Layout, OverlayContext, Registry, TransitionContext, default_registry
 from ..render_cache import RenderCache
 from ..song import detect_beats
 from ..timeline import Timeline, TimelineShot, build_timeline
 from .audio import audio_graph
-from .filters import AUDIO_FMT, Format, _enable_any, fit_filter, scale_filter
+from .filters import AUDIO_FMT, Format, _enable_any, fit_filter, pin_kept, scale_filter
 from .jobs import Executor, FFmpegJob, Runner
 
 log = logging.getLogger(__name__)
@@ -292,17 +292,16 @@ class Renderer:
         shot = tl.shots[k]
         assert shot.transition is not None  # only called for shots that have one
         trans = self.reg.create("transitions", shot.transition)
-        kw = {}
-        if getattr(trans, "layout_aware", False):
-            after = tl.shots[k + 1]
-            to_panels = tuple(self.reg.create("layouts", after.layout).panels(f.width, f.height))
-            from_panels = tuple(self.reg.create("layouts", shot.layout).panels(f.width, f.height))
-            # A continued clip keeps its pixels, so only the rest of the frame changes.
-            changed = changed_regions(f.width, f.height, from_panels, to_panels, places[k], places[k + 1],
-                                      [sl.follows for sl in after.slots], after.layout == shot.layout)
-            kw["ctx"] = TransitionContext(
-                f.width, f.height, f.fps, shot.layout, after.layout, from_panels, to_panels, changed)
-        return trans.filter(left, right, out, shot.end - origin, shot.transition_duration, **kw)
+        after = tl.shots[k + 1]
+        to_panels = tuple(self.reg.create("layouts", after.layout).panels(f.width, f.height))
+        from_panels = tuple(self.reg.create("layouts", shot.layout).panels(f.width, f.height))
+        # A continued clip keeps its pixels, so only the rest of the frame changes; pin_kept keeps any
+        # transition off it.
+        changed, kept = continuity(f.width, f.height, from_panels, to_panels, places[k], places[k + 1],
+                                   [sl.follows for sl in after.slots], after.layout == shot.layout)
+        ctx = TransitionContext(f.width, f.height, f.fps, shot.layout, after.layout, from_panels, to_panels,
+                                changed, kept)
+        return pin_kept(trans, left, right, out, shot.end - origin, shot.transition_duration, ctx)
 
     def segments(self, tl: Timeline, keys: Sequence[str] | None = None) -> list[tuple[int, int]]:
         """Shot ranges [a, b) joined per FFmpeg run.

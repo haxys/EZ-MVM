@@ -140,6 +140,8 @@ def project_to_dict(project: Project) -> dict[str, Any]:
         "sequencer": clean(project.sequencer),
         "variety": clean(project.variety),
     }
+    if out["beats"].get("grid") == "detected":  # the default; files written before steady grids stay the same
+        del out["beats"]["grid"]
     if project.patterns:
         out["patterns"] = [clean(pt) for pt in project.patterns]
     if project.intro:
@@ -201,6 +203,8 @@ min_shot = 0.75
 time_signature = "4/4" # beats per bar: "3/4" for a waltz, "6/8" counts two beats of three eighths
 # subdivision = 2      # timeline grid: 2 = half beats, 4 = quarter beats (3 = thirds, for 6/8)
 # key_beats = [1.32]   # where beats really land: the first is beat 1 of bar 1; later ones re-align the grid
+# grid = "steady"      # evenly spaced beats from the key beats (for a quiet or syncopated beat); default "detected"
+# bpm = 112.5          # the tempo a steady grid runs at (default: fitted from the detected beats)
 
 [transitions]
 pool = ["fade", "cut", "slideleft"]  # run `ezmvm plugins` to list transitions

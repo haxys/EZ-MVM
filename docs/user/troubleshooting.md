@@ -38,10 +38,26 @@ tempo yourself with the `fixed` detector (`options = { bpm = 128, first_beat = 0
 Timeline) where a beat really lands, and nudge it with [ and ] until the cuts hit: everything from there to
 the next key beat lines up to it. The first key beat is beat 1 of bar 1. See [Key beats](gui.md#timeline).
 
+**The beats stick to a syncopated drum instead of the real beat.** The detector follows hits, and when
+the loudest hits are off the beat (a syncopated kick, with the beat on a quiet or missing cymbal) its beats
+get pulled onto them, even after a key beat. Tick **Steady beats** in the Timeline (`[beats] grid =
+"steady"`, or `ezmvm keybeats PROJECT --steady`) and put a key beat on a real beat: the beats are then
+spaced evenly from it at the song's tempo. A second key beat near the end pins the tempo exactly. See
+[Steady beats](gui.md#timeline).
+
+**Tap tempo doesn't seem to change anything.** It sets the tempo and phase of the section under the
+playhead only, a tap within 4% of the detected tempo takes the detected tempo, and a key beat in the
+section re-phases it. So when the detector already had the tempo right, tapping changes little. To keep
+beats off the drum, use **Steady beats** instead.
+
 **The bars count from the wrong beat.** Put a key beat on the real "one" (K in the Timeline): the first key
 beat is always bar 1. Without one, bars count from the first section that starts on a beat and holds at
 least a bar, and run on from there, so start that section on a "one". When the song starts on a pickup,
 Suggest sections adds a short `Lead-in` section for it, and its end is the first beat.
+
+**A bar ends a beat late after a quiet spot.** Missed beats in a steady tempo are filled in automatically
+(see [Missed beats](gui.md#timeline)). If the gap isn't filled, the beat around it shifted or the tempo
+changed there: put a key beat on the first real beat after the gap.
 
 **The `librosa` detector fails.** It's optional: `uv sync --extra gui --extra librosa`.
 
@@ -55,7 +71,7 @@ keyframes. Split again without it.
 
 **A clip's sound is missing.** Clips without an audio stream are skipped with a warning in the log.
 
-**Thumbnails or clip lengths look stale.** Press **Re-detect beats** on the Timeline tab, which rebuilds the
+**Thumbnails or clip lengths look stale.** Press **Re-detect beats** at the bottom of the window, which rebuilds the
 cached analysis.
 
 ## Rendering

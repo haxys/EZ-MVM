@@ -44,6 +44,11 @@ class BeatSettings:
     # beats are lined up to them, the first is beat 1 of bar 1 (earlier beats are ignored), and each forces a
     # cut. A Lead-in section's end counts as the first. See ezmvm/timeline/key_beats.py.
     key_beats: list[float] = field(default_factory=list)
+    # How the beats are laid out: "detected" follows the detector's beats (lined up to the key beats);
+    # "steady" spaces them evenly from the key beats at the song's tempo, wherever the detected hits fall.
+    # See ezmvm/timeline/beat_grid.py.
+    grid: str = "detected"
+    bpm: float | None = None   # the song's tempo for a steady grid (tap tempo sets it); None = fitted from the beats
 
 
 @dataclass

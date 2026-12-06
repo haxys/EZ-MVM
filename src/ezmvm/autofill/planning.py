@@ -114,7 +114,8 @@ def plan_section(i: int, spec: SectionSpec, sec: TimelineSection, project: Proje
 
     Auto-fill cuts on every key beat in what is left and counts its phrases again from there, so the shots
     line up with the music again after a pause or a shift. Each stretch between key beats is filled as if it
-    were a section of its own."""
+    were a section of its own. The lead-up before the song's first key beat counts its phrases back from that
+    key beat, so they end on bar 1."""
     every = spec.every or project.beats.every
     min_shot = project.beats.min_shot
     drafts, pos = explicit_shots(i, spec, sec, min_shot, every)
@@ -125,8 +126,18 @@ def plan_section(i: int, spec: SectionSpec, sec: TimelineSection, project: Proje
             break
         part = sec if stop >= sec.end else dataclasses.replace(sec, end=stop, beats=sec.beats[sec.beats < stop - 1e-6])
         ahead = beats_after(part.beats, pos)
-        gap = Gap(i, spec, part, pos, len(part.beats) - len(ahead),
-                  project.beats.offset if not drafts and i == 0 else 0, every, min_shot, len(drafts))
+        offset = project.beats.offset if not drafts and i == 0 else 0
+        if sec.lead_until is not None and stop <= sec.lead_until + 1e-6:
+            # The lead-up counts its phrases back from the first key beat: a first shot up to the first phrase
+            # line far enough in, then whole phrases.
+            lines = [float(t) for t in ahead[len(ahead) % every::every] if t - pos >= min_shot - 0.03]
+            if lines and stop - lines[0] >= min_shot - 0.03:
+                drafts.append(ShotDraft(pos, lines[0], i, spec.layout, [], None, None,
+                                        f"{spec.name} {len(drafts) + 1}", None, list(spec.effects or [])))
+                pos = lines[0]
+                ahead = beats_after(part.beats, pos)
+            offset = 0
+        gap = Gap(i, spec, part, pos, len(part.beats) - len(ahead), offset, every, min_shot, len(drafts))
         drafts += filler.fill(gap, variety, rng)
         pos = stop
     return drafts

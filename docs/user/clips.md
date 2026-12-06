@@ -147,4 +147,4 @@ respected.
 
 Clip details (length, size, rotation) and thumbnails are cached in your user cache folder
 (`~/Library/Caches/ezmvm`, `%LOCALAPPDATA%\ezmvm`, `~/.cache/ezmvm`; or `$EZMVM_CACHE_DIR`), keyed by each
-file's path, size and modification time. **Re-detect beats** on the Timeline rebuilds everything.
+file's path, size and modification time. **Re-detect beats** (bottom of the window) rebuilds everything.

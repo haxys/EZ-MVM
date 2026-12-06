@@ -4,7 +4,8 @@ Beat detectors are sometimes a little early or late, count a noise in the intro 
 where a dynamic song pauses or shifts. A key beat fixes that stretch with one point: the detected beats from
 it up to the next key beat all move by the same amount, so that one lands exactly on it (the tempo the
 detector found is kept). The first key beat is the song's first beat: beats before it are ignored and bar 1
-starts there. Every key beat also forces a cut, and auto-fill counts its phrases again from it.
+starts there (the lead-up before it is projected back from it: see
+sections.project_lead_up). Every key beat also forces a cut, and auto-fill counts its phrases again from it.
 
 Key beats come from `[beats] key_beats` (seconds from the start of the audio window). A Lead-in section (the
 song's first section, called "Lead-in") ends on the first beat, so its end is a key beat too, unless one set

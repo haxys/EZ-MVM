@@ -65,6 +65,11 @@ class TimelineSection:
     bar_phase: int = 0         # beats before the first downbeat (the bar grid runs on from earlier sections)
     first_bar: int = 1         # song-wide number of the section's first downbeat
     keys: list[float] = field(default_factory=list)  # key beats inside the section: auto-fill cuts on them
+    # The lead-up: beats projected back from the song's first key beat at its tempo (also at the front of
+    # `beats`; their bars are numbered 0, -1, -2... back from bar 1). Auto-fill lines its phrases up to end
+    # on `lead_until`, the first key beat.
+    lead_beats: np.ndarray = field(default_factory=lambda: np.array([]))
+    lead_until: float | None = None
 
     @property
     def grid(self) -> BeatGrid:
@@ -122,6 +127,8 @@ def describe(tl: Timeline) -> str:
         bpm = f"{sec.bpm:.1f} BPM" if sec.bpm else "no beat"
         lines.append(f"== {sec.name}  {sec.start:7.2f}s - {sec.end:7.2f}s  ({bpm}, {sec.meter}, "
                      f"{len(sec.beats)} beats, {len(sec.downbeats)} bars)")
+        if len(sec.lead_beats):
+            lines.append(f"   lead-up: {len(sec.lead_beats)} beats before the first beat, from bar {sec.first_bar}")
         for shot in (s for s in tl.shots if s.section == si):
             content = " | ".join(_slot_text(s) for s in shot.slots)
             trans = f"-> {shot.transition} {shot.transition_duration:.2f}s" if shot.transition else ""

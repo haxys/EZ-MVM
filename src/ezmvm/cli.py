@@ -81,7 +81,7 @@ def cmd_export(args) -> int:
 
 def cmd_beats(args) -> int:
     from .song import analyse_song
-    from .timeline.key_beats import anchor_beats, resolve_keys
+    from .timeline.beat_grid import STEADY, song_beats, song_tempo
 
     if args.project:
         project = load_project(args.project)
@@ -92,13 +92,19 @@ def cmd_beats(args) -> int:
         print("error: give an audio file or --project", file=sys.stderr)
         return 2
     project.beats.key_beats += list(args.key_beat or [])
+    if args.steady:
+        project.beats.grid = STEADY
+    if args.bpm is not None:
+        project.beats.bpm = args.bpm or None
     song = analyse_song(project)
-    keys = resolve_keys(project, song.beats)
-    beats, duration = anchor_beats(song.beats, keys, song.duration), song.duration
+    beats, keys = song_beats(project, song.beats, song.duration)
+    duration = song.duration
     if song.bpm is not None:
-        print(f"{len(beats)} beats in {duration:.1f}s, ~{song.bpm:.1f} BPM")
+        print(f"{len(beats)} beats in {duration:.1f}s, ~{song.bpm:.1f} BPM detected")
     else:
         print(f"{len(beats)} beats found in {duration:.1f}s")
+    if project.beats.grid == STEADY and (tempo := song_tempo(project, song.beats)):
+        print(f"Steady grid at {tempo:.2f} BPM" + (" (set)" if project.beats.bpm else " (fitted)"))
     if keys:
         print(f"First beat {keys[0]:.3f}s; key beats: " + ", ".join(f"{k:.3f}" for k in keys))
     if args.list:
@@ -109,10 +115,18 @@ def cmd_beats(args) -> int:
 def cmd_keybeats(args) -> int:
     from . import edit
     from .song import audio_window
+    from .timeline.beat_grid import DETECTED, STEADY
     from .timeline.key_beats import key_beats, lead_in_end
 
     project = load_project(args.project)
     changes = bool(args.add or args.remove or args.move or args.clear)
+    if args.steady or args.detected or args.bpm is not None:
+        if args.steady or args.detected:
+            project.beats.grid = STEADY if args.steady else DETECTED
+        if args.bpm is not None:
+            project.beats.bpm = args.bpm or None
+        if not changes:
+            save_project(project, args.project)
     if changes:
         duration = audio_window(project)[2]
         if args.clear:
@@ -132,6 +146,9 @@ def cmd_keybeats(args) -> int:
         save_project(project, args.project)
     keys = key_beats(project)
     end = lead_in_end(project)
+    tempo = f" at {project.beats.bpm:g} BPM" if project.beats.bpm else " at the detected tempo"
+    print("Beat grid: steady from the key beats" + tempo if project.beats.grid == STEADY
+          else "Beat grid: detected beats, lined up to the key beats")
     if not keys:
         print("No key beats: the first beat detected is the first beat.")
     for k in keys:
@@ -443,9 +460,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-k", "--key-beat", type=float, action="append", metavar="SECONDS",
                    help="a time a beat is known to land on (repeatable); the first is beat 1")
     p.add_argument("--list", action="store_true", help="print every beat time")
+    p.add_argument("--steady", action="store_true",
+                   help="space the beats evenly from the key beats instead of following the detected hits")
+    p.add_argument("--bpm", type=float, metavar="BPM", help="tempo for --steady (default: fitted; 0 = fitted)")
     p.set_defaults(func=cmd_beats)
 
-    p = sub.add_parser("keybeats", help="list, add, move or remove a project's key beats",
+    p = sub.add_parser("keybeats", help="list, add, move or remove a project's key beats; set the beat grid",
                        description="Key beats line the detected beats up with the song: the first is beat 1 of "
                                    "bar 1 (a Lead-in section ends on it), later ones re-align the grid where the "
                                    "song pauses or shifts. Each forces a cut. Times are seconds from the start of "
@@ -456,6 +476,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--move", type=float, nargs=2, action="append", metavar=("FROM", "TO"),
                    help="nudge a key beat, e.g. --move 12.40 12.43")
     p.add_argument("--clear", action="store_true", help="remove every key beat set by hand")
+    grid = p.add_mutually_exclusive_group()
+    grid.add_argument("--steady", action="store_true",
+                      help="steady grid: beats evenly spaced from the key beats at the song's tempo, wherever the "
+                           "detected hits fall (for a quiet or syncopated beat)")
+    grid.add_argument("--detected", action="store_true", help="follow the detected beats again (the default)")
+    p.add_argument("--bpm", type=float, metavar="BPM",
+                   help="the song's tempo for the steady grid (0 = fit it to the detected beats)")
     p.set_defaults(func=cmd_keybeats)
 
     p = sub.add_parser("sections", help="suggest the song's sections (where it changes, what repeats, energy)",

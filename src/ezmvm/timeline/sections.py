@@ -5,9 +5,9 @@ from __future__ import annotations
 import numpy as np
 
 from ..choreography import Project, SectionSpec
-from ..grid import BEAT_TOLERANCE, LATE_START, section_meter
+from ..grid import BEAT_TOLERANCE, LATE_START, fitted_period, section_meter
 from .colors import SECTION_COLORS
-from .key_beats import anchor_beats, resolve_keys
+from .beat_grid import song_beats
 from .model import TimelineSection
 
 
@@ -38,10 +38,10 @@ def resolve_sections(project: Project, detected: np.ndarray, duration: float
     """The sections that fall inside the song, each with its bounds, beat grid, tempo and meter, plus the
     spec each came from. Gaps between sections join the section before them, so the video never goes blank.
 
-    `detected` are the beats as the detector found them; the key beats (see key_beats.py) line them up, the
-    first one starting bar 1. Each section lists the key beats inside it (`keys`), where auto-fill must cut."""
-    keys = resolve_keys(project, detected)
-    detected = anchor_beats(detected, keys, duration)
+    `detected` are the beats as the detector found them; beat_grid.song_beats turns them into the song's beats
+    (lined up to the key beats, the first one starting bar 1, or a steady grid from them). Each section lists
+    the key beats inside it (`keys`), where auto-fill must cut."""
+    detected, keys = song_beats(project, detected, duration)
     specs = section_specs(project, duration)
     kept_specs: list[SectionSpec] = []
     sections: list[TimelineSection] = []
@@ -71,7 +71,42 @@ def resolve_sections(project: Project, detected: np.ndarray, duration: float
         sec.keys = [k for k in keys if sec.start + BEAT_TOLERANCE < k < sec.end - BEAT_TOLERANCE]
         sec.bpm = spec.bpm or (float(60 / np.median(np.diff(sec.beats))) if len(sec.beats) > 2 else None)
     number_bars(sections, keys)
+    if keys:
+        project_lead_up(sections, keys[0])
     return kept_specs, sections
+
+
+LEAD_TEMPO_BEATS = 16  # beats from the first key beat on that set the lead-up's tempo
+
+
+def project_lead_up(sections: list[TimelineSection], first: float) -> None:
+    """Add the lead-up: beats counted back from the song's first beat `first` at the tempo of the beats after
+    it, down to the start of the song. They become the sections' first beats (auto-fill cuts on them, and
+    `lead_until` lines its phrases up to end on `first`), and the bar grid runs back over them in the first
+    beat's time signature: bar 0 (the pickup bar, as in sheet music) ends on `first`, then -1, -2... A partial
+    bar at the very start has no downbeat. Nothing when not even one beat fits before `first`."""
+    after = np.concatenate([s.beats for s in sections])
+    after = np.sort(after[after >= first - 1e-6])[:LEAD_TEMPO_BEATS + 1]
+    period = fitted_period(after)
+    if not period:
+        return
+    count = int(np.floor(first / period + 0.05))  # a beat a hair before the start of the song counts, at 0
+    if count < 1:
+        return
+    home = next((s for s in sections if s.start - 1e-6 <= first < s.end), sections[0])
+    bpb = max(1, home.meter.beats_per_bar)
+    times = np.maximum(0.0, first - period * np.arange(count, 0, -1))  # oldest first
+    ago = np.arange(count, 0, -1)  # how many beats before the first beat
+    for sec in sections:
+        inside = (times >= sec.start - 1e-6) & (times < sec.end - 1e-6)
+        if not inside.any():
+            continue
+        lead, n = times[inside], ago[inside]
+        sec.lead_beats = lead
+        sec.lead_until = first
+        sec.beats = np.concatenate([lead, sec.beats[sec.beats >= first - 1e-6]])
+        sec.bar_phase = int(n[0] % bpb)
+        sec.first_bar -= int(np.count_nonzero(n % bpb == 0))
 
 
 def _rephase(grid: np.ndarray, period: float, keys: list[float], end: float) -> np.ndarray:

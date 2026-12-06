@@ -14,6 +14,7 @@ import logging
 import os
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -39,6 +40,7 @@ from ezmvm.plugins import Registry
 from ezmvm.presets import apply_preset_to_group, apply_presets, builtin_presets
 from ezmvm.song import SongAnalysis, analyse_song, song_key, suggest_song_sections
 from ezmvm.timeline import Timeline, build_timeline
+from ezmvm.timeline.beat_grid import DETECTED, STEADY, song_tempo
 from ezmvm.timeline.key_beats import SAME as KEY_SAME, key_beats, resolve_keys
 from ezmvm.timeline.model import Slot
 
@@ -1026,9 +1028,15 @@ class ClipBin(QListWidget):
             item.setSelected(e.path in selected)
 
 
+ZOOM_IN_KEYS = ("Ctrl+=", "Ctrl++", "Ctrl+Shift+=", "Ctrl+Shift++")  # Ctrl is Cmd on a Mac
+ZOOM_OUT_KEYS = ("Ctrl+-", "Ctrl+_", "Ctrl+Shift+-", "Ctrl+Shift+_")
+
+
 class TimelineEditor(QWidget):
     """The Timeline tab. `base()` returns the project being edited (mutable), `current()` returns
     a resolved copy that includes the other tabs' settings."""
+
+    analysed = Signal(object)  # the SongAnalysis after each (re-)analysis, or None when there is none
 
     def __init__(self, registry: Registry, base: Callable[[], Project], current: Callable[[], Project],
                  add_clips: Callable[[list[str]], None] | None = None,
@@ -1065,16 +1073,30 @@ class TimelineEditor(QWidget):
         suggest_btn.setToolTip("Find where the song changes, which parts repeat and how hard each hits, then "
                                "review the suggestions before they replace the sections")
         self.tap_btn = QToolButton(text="Tap tempo")
-        self.tap_btn.setToolTip("While playing, tap T on the beat (4+ taps) to set the section's tempo")
+        self.tap_btn.setToolTip("While playing, tap T on the beat (4+ taps) to set the section's tempo (with "
+                                "Steady beats on: the song's tempo). A tap close to the detected tempo takes the "
+                                "detected one, which is far more precise; taps set the phase only without key beats.")
         zoom_in, zoom_out = QToolButton(text="Zoom +"), QToolButton(text="Zoom −")
+        zoom_in.setToolTip("Zoom in (Ctrl/Cmd and = or +)")
+        zoom_out.setToolTip("Zoom out (Ctrl/Cmd and - or _)")
         undo, redo = QToolButton(text="Undo"), QToolButton(text="Redo")
-        refresh = QToolButton(text="Re-detect beats")
-        refresh.setToolTip("Analyse the song again. Beats are lined up to the key beats (purple flags).")
         self.key_btn = QToolButton(text="Key beat", objectName="key_beat")
         self.key_btn.setToolTip("Add a key beat at the playhead, or remove the one there (K). A key beat is a "
                                 "time a beat is known to land on: the beats from it to the next key beat are "
                                 "lined up to it, and it forces a cut. The first one is beat 1 of bar 1 (a "
                                 "Lead-in section ends on it). Drag a flag, or press [ and ], to nudge it.")
+        self.steady_box = QCheckBox("Steady beats", objectName="steady_grid")
+        self.steady_box.setToolTip("Space the beats evenly from the key beats at the song's tempo, wherever the "
+                                   "detector heard hits. For songs whose real beat is quiet or silent (a cymbal "
+                                   "under a syncopated kick). Off: follow the detected beats. Set a key beat on a "
+                                   "real beat near the start, and one near the end to pin the tempo exactly.")
+        self.tempo_box = QDoubleSpinBox(minimum=0, maximum=400, decimals=2, singleStep=0.1, objectName="song_bpm")
+        self.tempo_box.setSpecialValueText("BPM: auto")
+        self.tempo_box.setSuffix(" BPM")
+        self.tempo_box.setKeyboardTracking(False)
+        self.tempo_box.setToolTip("The steady grid's tempo. Auto fits it to the detected beats (precise to a "
+                                  "hundredth of a BPM when the detector found the right tempo); type one or tap T "
+                                  "if it didn't.")
         self.grid_box = QComboBox()
         for n in SUBDIVISIONS:
             self.grid_box.addItem(f"Grid: {SUBDIVISION_NAMES[n]}", n)
@@ -1082,8 +1104,8 @@ class TimelineEditor(QWidget):
                                  "lane, where right-click splits land, the step of a shot's length, and where "
                                  "dragged section boundaries snap (hold Alt to drag freely).")
         self.status = QLabel()
-        for wdg in (self.play_btn, add_btn, suggest_btn, self.tap_btn, self.key_btn, zoom_in, zoom_out, undo, redo, refresh,
-                    self.grid_box):
+        for wdg in (self.play_btn, add_btn, suggest_btn, self.tap_btn, self.key_btn, self.steady_box, self.tempo_box,
+                    zoom_in, zoom_out, undo, redo, self.grid_box):
             bar.addWidget(wdg)
         bar.addWidget(self.status)
 
@@ -1153,8 +1175,9 @@ class TimelineEditor(QWidget):
         zoom_out.clicked.connect(lambda: self.zoom(1 / 1.5))
         undo.clicked.connect(self.undo)
         redo.clicked.connect(self.redo)
-        refresh.clicked.connect(lambda: self.reload(force=True))
         self.grid_box.currentIndexChanged.connect(self._grid_changed)
+        self.steady_box.toggled.connect(self._steady_changed)
+        self.tempo_box.valueChanged.connect(self._tempo_changed)
         self.key_btn.clicked.connect(lambda: self.toggle_key_beat(self.canvas.playhead))
         self.canvas.key_dragged.connect(self._drag_key)
         for key, fn in (("Space", self.toggle_play), ("T", self.tap), ("S", lambda: self.add_section(self.canvas.playhead)),
@@ -1165,6 +1188,12 @@ class TimelineEditor(QWidget):
             sc = QShortcut(QKeySequence(key), self)
             sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             sc.activated.connect(fn)
+        # Zoom like a web browser: Ctrl/Cmd with = or + zooms in, with - or _ zooms out (shifted or not, any layout).
+        for keys, factor in ((ZOOM_IN_KEYS, 1.5), (ZOOM_OUT_KEYS, 1 / 1.5)):
+            for key in keys:
+                sc = QShortcut(QKeySequence(key), self)
+                sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+                sc.activated.connect(partial(self.zoom, factor))
         self.canvas.wheeled.connect(self._wheel)
         self.canvas.stepped.connect(self.step)
 
@@ -1180,6 +1209,7 @@ class TimelineEditor(QWidget):
                 self.player = None
         self.play_btn.setEnabled(self.player is not None)
         self._timer = QTimer(self, interval=33, timeout=self._tick)
+        self._tick_clock: float | None = None  # time.monotonic() when the playhead was last read from the player
         self._loaded_media: str | None = None
         self._pending_seek: int | None = None
         self._media_offset: float | None = None
@@ -1195,6 +1225,7 @@ class TimelineEditor(QWidget):
         self.canvas.selected_shot = self.canvas.selected_section = None
         self.canvas.play_start.reset()
         self.canvas.playhead = 0.0
+        self.analysed.emit(None)
 
     def reload(self, force: bool = False) -> None:
         """Re-analyse the song if it changed, then re-resolve and redraw."""
@@ -1204,6 +1235,7 @@ class TimelineEditor(QWidget):
             self.analysis, self.tl = None, None
             self.canvas.message = "Choose a song on the first tab to start."
             self.canvas.set_data(None, None)
+            self.analysed.emit(None)
             return
         if not force and self.analysis is not None and self.analysis.key == key and self.tl is not None \
                 and self._built_from == self._state_key(p):
@@ -1220,9 +1252,11 @@ class TimelineEditor(QWidget):
                 self.analysis, self.tl = None, None
                 self.canvas.message = f"Could not analyse the song: {exc}"
                 self.canvas.set_data(None, None)
+                self.analysed.emit(None)
                 return
             finally:
                 QApplication.restoreOverrideCursor()
+            self.analysed.emit(self.analysis)
         self.refresh()
 
     @staticmethod
@@ -1255,6 +1289,13 @@ class TimelineEditor(QWidget):
         self.grid_box.setCurrentIndex(max(0, self.grid_box.findData(current.beats.subdivision)))
         self.grid_box.blockSignals(False)
         self.canvas.subdivision = current.beats.subdivision
+        self.steady_box.blockSignals(True)
+        self.steady_box.setChecked(current.beats.grid == STEADY)
+        self.steady_box.blockSignals(False)
+        self.tempo_box.blockSignals(True)
+        self.tempo_box.setValue(current.beats.bpm or 0)
+        self.tempo_box.blockSignals(False)
+        self.tempo_box.setEnabled(current.beats.grid == STEADY)
         try:
             self.tl = build_timeline(current, self.analysis.beats, self.analysis.duration,
                                      self.registry, footage=current.animatic.use_clips, catalog=ProbeCatalog())
@@ -1430,6 +1471,22 @@ class TimelineEditor(QWidget):
             self.refresh()
         if finished:
             self._dragging = False
+
+    def _steady_changed(self, on: bool) -> None:
+        project = self.base()
+        self.history.record(project)
+        project.beats.grid = STEADY if on else DETECTED
+        self.refresh()
+        if on and self.analysis is not None:
+            tempo = song_tempo(project, self.analysis.beats)
+            hint = "" if key_beats(project) else " Add a key beat (K) on a real beat to set where it starts."
+            self.status.setText(f"Steady beats at {tempo:.2f} BPM.{hint}" if tempo else "Steady beats: no tempo found; set one.")
+
+    def _tempo_changed(self, bpm: float) -> None:
+        project = self.base()
+        self.history.record(project)
+        project.beats.bpm = round(bpm, 3) or None
+        self.refresh()
 
     def _grid_changed(self, _i: int) -> None:
         self.base().beats.subdivision = int(self.grid_box.currentData())
@@ -1713,6 +1770,9 @@ class TimelineEditor(QWidget):
             self.status.setText(f"⚠ Playing the song only: {exc}")
             return song, max(0.0, p.audio.start)
 
+    def _playing(self) -> bool:
+        return self.player is not None and self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+
     def toggle_play(self) -> None:
         if self.player is None or self.tl is None:
             return
@@ -1747,6 +1807,7 @@ class TimelineEditor(QWidget):
             self.toggle_play()
             return
         self.canvas.playhead = max(0.0, t)
+        self._tick_clock = time.monotonic()
         self.canvas.update()
         x = self.canvas.x_at(self.canvas.playhead)
         bar = self.scroll_area.horizontalScrollBar()
@@ -1758,6 +1819,8 @@ class TimelineEditor(QWidget):
         if self.tl is None:
             return
         t = self.canvas.playhead
+        if self._playing() and self._tick_clock is not None:  # the playhead only moves every 33 ms: add the time since
+            t += min(0.1, time.monotonic() - self._tick_clock)
         if self._taps and (t - self._taps[-1] > 2.0 or t < self._taps[-1]):
             self._taps = []
         if not self._taps:
@@ -1767,13 +1830,23 @@ class TimelineEditor(QWidget):
         if result is None:
             self.status.setText(f"Tap {len(self._taps)}… keep tapping on the beat")
             return
-        bpm, beat = result
+        tapped, beat = result
         assert self._tap_section is not None  # set by the first tap
-        spec_i = self._built.sections[self._tap_section].spec_index
         project = self.base()
         if len(self._taps) == 4:
             self.history.record(project)
+        detected = self.analysis.beats if self.analysis is not None else np.array([])
+        if project.beats.grid == STEADY:  # the song's tempo; the key beats set where the beats fall
+            bpm = edit.refine_tapped_tempo(tapped, detected)
+            project.beats.bpm = bpm
+            self.refresh()
+            how = "matched to the detected beats" if bpm != tapped else "as tapped"
+            self.status.setText(f"Tapped {tapped:.1f} BPM: steady beats at {bpm:.2f} BPM ({how})")
+            return
+        sec = self._built.sections[self._tap_section]
+        bpm = edit.refine_tapped_tempo(tapped, detected, sec.start, sec.end)
         edit.ensure_sections(project)
-        project.sections[spec_i].bpm, project.sections[spec_i].first_beat = bpm, beat
+        project.sections[sec.spec_index].bpm, project.sections[sec.spec_index].first_beat = bpm, beat
         self.refresh()
-        self.status.setText(f"Tapped {bpm:.1f} BPM into '{project.sections[spec_i].name}'")
+        how = f" (matched to the detected {bpm:.2f})" if bpm != tapped else ""
+        self.status.setText(f"Tapped {tapped:.1f} BPM{how} into '{project.sections[sec.spec_index].name}'")

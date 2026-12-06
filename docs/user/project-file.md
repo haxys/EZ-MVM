@@ -56,6 +56,8 @@ One table per clip, in order.
 | `time_signature` | `"4/4"` | Beats per bar (`"3/4"`, `"6/8"`...) |
 | `subdivision` | 1 | Timeline grid: 1 beats, 2 half beats, 3 thirds, 4 quarter beats |
 | `key_beats` | `[]` | Seconds (from the start of the song window) where a beat is known to land. The detected beats up to the next key beat are shifted so one lands on it; the first is beat 1 of bar 1 (earlier beats are ignored); each forces a cut. A `Lead-in` first section's end counts as the first one |
+| `grid` | `"detected"` | `"steady"` spaces the beats evenly from the key beats at the song's tempo, wherever the detected hits fall (for a quiet or syncopated beat). Between two key beats a whole number of beats apart, the spacing is fitted to both. `"detected"` follows the detector's beats, lined up to the key beats |
+| `bpm` | fitted | The steady grid's tempo. Left out, it is fitted through all the detected beats. A section's own `bpm` still wins inside it |
 | `options` | `{}` | Detector options. `fixed` needs `bpm` (and takes `first_beat`); `spectral` takes `bpm_min` (60), `bpm_max` (200), `prior_bpm` (120) and `tightness` (100) |
 
 ```toml
