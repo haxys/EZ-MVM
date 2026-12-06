@@ -248,5 +248,15 @@ def test_fast_mode_drops_snippets_made_by_keyframe_snapping(tmp_path):
     assert float(rows[1]["start"]) == pytest.approx(2.2, abs=0.1)
 
 
-def test_default_sensitivity_is_2():
-    assert detector().threshold == 2.0
+def test_sensitivity_goes_up_for_more_cuts():
+    from ezmvm.builtin.scenes import sensitivity_to_threshold
+    assert detector().threshold == 3.0 == sensitivity_to_threshold(2)   # default sensitivity 2
+    assert detector(sensitivity=3).threshold == 2.0                     # higher sensitivity, lower bar
+    assert detector(sensitivity=3, threshold=4.0).threshold == 4.0      # a raw threshold still wins
+    seq = frames((30, pan(6)), (30, lambda k: np.clip(pan(6)(30 + k).astype(int) + 40, 0, 255).astype(np.uint8)))
+    assert len(detector(sensitivity=5).detect(seq)) >= len(detector(sensitivity=1).detect(seq))
+
+
+def test_cli_sensitivity_flag(library, tmp_path, capsys):
+    assert main(["split", str(library), str(tmp_path / "x"), "--dry-run", "--sensitivity", "2"]) == 0
+    assert "three.mp4: 3 scenes" in capsys.readouterr().out

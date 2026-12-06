@@ -22,7 +22,8 @@ without gaps, and the log says how many were "too short to keep".
 
 | Option | Default | Effect |
 |---|---|---|
-| `--threshold` | 2 | How many times above nearby frames a change must be; lower finds more cuts (the app's *Sensitivity*) |
+| `-s` / `--sensitivity` | 2 | Higher finds more cuts, lower only the clearest (0.6 to 5; the app's *Sensitivity*) |
+| `--threshold` | 3 | Advanced: the raw ratio a change must beat nearby frames by (6 ÷ sensitivity); overrides `--sensitivity` |
 | `--min-length` | 0.6 s | Shortest scene; no shorter clip is saved (see above) |
 | `--min-score` | 12 | Smallest change (0-255) that can count as a cut |
 | `--fast` | off | Stream copy instead of re-encoding (see below) |

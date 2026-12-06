@@ -66,12 +66,25 @@ def frame_delta(a: Features, b: Features) -> float:
     return 0.5 * (pixel_delta(a, b) + hist_delta(a, b))
 
 
+#: sensitivity x threshold = this. Sensitivity 2 (the default) is threshold 3; higher sensitivity finds more cuts.
+SENSITIVITY_SCALE = 6.0
+DEFAULT_SENSITIVITY = 2.0
+
+
+def sensitivity_to_threshold(sensitivity: float) -> float:
+    """The user-facing Sensitivity (higher = more cuts) as the detector's threshold (lower = more cuts)."""
+    return SENSITIVITY_SCALE / max(float(sensitivity), 1e-3)
+
+
 class AdaptiveSceneDetector(SceneDetector):
     name = "adaptive"
     description = "Hard cuts: HSV + color-histogram change vs. neighbouring frames; ignores pans and flashes"
 
-    def __init__(self, threshold: float = 2.0, min_score: float = 12.0, min_length: float = 0.6,
-                 window: int = 2, flash_window: float = 0.35, **options) -> None:
+    def __init__(self, threshold: float | None = None, min_score: float = 12.0, min_length: float = 0.6,
+                 window: int = 2, flash_window: float = 0.35, sensitivity: float = DEFAULT_SENSITIVITY,
+                 **options) -> None:
+        if threshold is None:   # a raw threshold wins over sensitivity, for scripts that set it directly
+            threshold = sensitivity_to_threshold(sensitivity)
         super().__init__(threshold=threshold, min_score=min_score, min_length=min_length, window=window,
                          flash_window=flash_window, **options)
         self.threshold = float(threshold)      # how many times above its neighbours a frame's score must be
@@ -186,6 +199,7 @@ class ThresholdSceneDetector(AdaptiveSceneDetector):
 
     def __init__(self, min_score: float = 30.0, min_length: float = 0.6, **options) -> None:
         options.pop("threshold", None)  # no adaptive ratio here
+        options.pop("sensitivity", None)
         options.pop("flash_window", None)
         super().__init__(threshold=1.0, min_score=min_score, min_length=min_length, flash_window=0.0, **options)
 
