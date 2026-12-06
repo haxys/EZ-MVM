@@ -20,7 +20,7 @@ from typing import Callable
 import numpy as np
 from PySide6.QtCore import QMimeData, QObject, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QFont, QIcon, QKeySequence, QPainter, QPainterPath, QPen,
-                           QPixmap, QShortcut)
+                           QPixmap, QPolygonF, QShortcut)
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton,
                                QScrollArea, QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QToolButton,
@@ -34,6 +34,7 @@ from ezmvm.grid import SUBDIVISION_NAMES, SUBDIVISIONS, TIME_SIGNATURES, parse_m
 from ezmvm.gui.effects_editor import EffectsEditor
 from ezmvm.gui.widgets import VIDEO_FILTER, FilePicker, FlowLayout
 from ezmvm.media import ProbeCatalog, cache_dir, file_key, probe, thumbnail
+from ezmvm.playback import PlayStart
 from ezmvm.plugins import Registry
 from ezmvm.presets import apply_preset_to_group, apply_presets, builtin_presets
 from ezmvm.song import SongAnalysis, analyse_song, song_key, suggest_song_sections
@@ -74,6 +75,7 @@ class TimelineCanvas(QWidget):
         self.analysis: SongAnalysis | None = None
         self.pps = 40.0  # pixels per second
         self.playhead = 0.0
+        self.play_start = PlayStart()  # where Play begins: the last click, not the last pause
         self.selected_shot: int | None = None
         self.selected_slot: int | None = None     # the panel clicked in the selected shot
         self.selected_section: int | None = None
@@ -141,9 +143,21 @@ class TimelineCanvas(QWidget):
         self._paint_wave(p)
         self._paint_beats(p)
         self._paint_shots(p)
+        self._paint_play_start(p)
         x = self.x_at(self.playhead)
         p.setPen(QPen(QColor("#e53935"), 2))
         p.drawLine(QPointF(x, 0), QPointF(x, HEIGHT))
+
+    def _paint_play_start(self, p: QPainter) -> None:
+        """The play-start marker: a flag on the ruler and a dashed line where Play begins."""
+        x = self.x_at(self.play_start.at)
+        colour = QColor("#43a047")
+        p.setPen(QPen(colour, 1, Qt.PenStyle.DashLine))
+        p.drawLine(QPointF(x, 0), QPointF(x, HEIGHT))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(colour)
+        p.drawPolygon(QPolygonF([QPointF(x, 0), QPointF(x + 9, 5), QPointF(x, 10)]))
+        p.setBrush(Qt.BrushStyle.NoBrush)
 
     def _paint_ruler(self, p: QPainter) -> None:
         text = self.palette().text().color()
@@ -1099,6 +1113,8 @@ class TimelineEditor(QWidget):
         self.analysis = None
         self.inspector.clear()
         self.canvas.selected_shot = self.canvas.selected_section = None
+        self.canvas.play_start.reset()
+        self.canvas.playhead = 0.0
 
     def reload(self, force: bool = False) -> None:
         """Re-analyse the song if it changed, then re-resolve and redraw."""
@@ -1476,7 +1492,9 @@ class TimelineEditor(QWidget):
 
     # ------------------------------------------------------------ playback & tap tempo
     def seek(self, t: float) -> None:
-        self.canvas.playhead = t
+        """Move the playhead to `t` and make it where Play starts from (until the next click)."""
+        self.canvas.play_start.set(t)
+        self.canvas.playhead = self.canvas.play_start.at
         self.canvas.update()
         if self.player is not None and self._loaded_media:
             self.player.setPosition(int((self._audio_start() + t) * 1000))
@@ -1516,6 +1534,8 @@ class TimelineEditor(QWidget):
             self.play_btn.setText("▶ Play")
             return
         path, self._media_offset = self._playback_source()
+        # Always from the start marker, not from where it last paused, so a passage can be replayed.
+        self.canvas.playhead = self.canvas.play_start.play_from(self.tl.duration)
         pos = int((self._media_offset + self.canvas.playhead) * 1000)
         if self._loaded_media != path:
             self.player.setSource(QUrl.fromLocalFile(path))

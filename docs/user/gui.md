@@ -35,11 +35,17 @@ Toolbar: **Play**, **+ Section at playhead**, **Suggest sections…**, **Tap tem
 
 | Key | Action |
 |---|---|
-| Space | Play / pause the song with a moving playhead |
+| Space | Play / pause the song with a moving playhead. Play always starts from the play-start marker |
 | T | Tap tempo: four or more taps on the beat set the current section's BPM and phase |
 | S | Add a section at the playhead |
 | Delete | Remove the selected shot |
 | Ctrl+Z / Ctrl+Y | Undo / redo every edit (Cmd on a Mac) |
+
+**Playing a passage again.** Click the ruler or the waveform to move the playhead there; that spot also
+gets the green play-start marker (a flag and a dashed line). Pausing leaves the red playhead where it
+stopped (so **S** and **T** still work there), but the next **Play** starts again from the marker, so you
+can run through one section over and over without moving the playhead back. Click somewhere else to
+move the marker. A marker at the very end plays from the top.
 
 **Sections.** Right-click the section lane to add, rename or delete sections, or to suggest them from the
 song. Drag the white handles to move a boundary; it snaps to the grid (hold **Alt** to drag freely). Click a

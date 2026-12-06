@@ -621,3 +621,18 @@ def test_effects_editor_builds_controls_for_every_effect(app):
     ed.set_specs([EffectSpec("beat_shake", {"amount": 0.025}), EffectSpec("beat_pop", {"bounce": 0.3})])
     assert {s.type: s.options for s in ed.specs()} == {"beat_pop": {"bounce": 0.3},
                                                         "beat_shake": {"amount": 0.025}}
+
+
+def test_play_restarts_from_the_clicked_point(window):
+    ed = window.timeline
+    ed.seek(3.0)  # what a click on the ruler or waveform does
+    assert ed.canvas.play_start.at == 3.0 and ed.canvas.playhead == 3.0
+    ed.canvas.grab()  # paints the start marker
+    ed.canvas.playhead = 7.0  # playback ran on and paused here
+    if ed.player is None:
+        pytest.skip("no audio playback on this machine")
+    ed.toggle_play()
+    assert ed.canvas.playhead == 3.0
+    ed.toggle_play()
+    ed.seek(5.0)
+    assert ed.canvas.play_start.at == 5.0
