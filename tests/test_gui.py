@@ -875,3 +875,19 @@ def test_arrow_keys_step_through_the_lead_up(window):
     ed.seek(3.0)
     ed.step(-1)
     assert abs(ed.canvas.playhead - lead[-1]) < 1e-6
+
+
+def test_zoom_shortcuts_like_a_browser(window):
+    from PySide6.QtGui import QKeySequence, QShortcut
+
+    from ezmvm.gui.timeline_editor import ZOOM_IN_KEYS, ZOOM_OUT_KEYS
+
+    ed = window.timeline
+    shortcuts = {sc.key().toString(): sc for sc in ed.findChildren(QShortcut)}
+    for key in ZOOM_IN_KEYS + ZOOM_OUT_KEYS:
+        assert QKeySequence(key).toString() in shortcuts
+    pps = ed.canvas.pps
+    shortcuts[QKeySequence("Ctrl+=").toString()].activated.emit()
+    assert ed.canvas.pps > pps
+    shortcuts[QKeySequence("Ctrl+-").toString()].activated.emit()
+    assert abs(ed.canvas.pps - pps) < 1e-6

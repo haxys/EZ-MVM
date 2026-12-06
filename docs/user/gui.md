@@ -44,6 +44,7 @@ its tempo box, **Zoom + / −**,
 | S | Add a section at the playhead |
 | K | Add a key beat at the playhead, or remove the one there |
 | [ / ] | Nudge the key beat nearest the playhead 10 ms earlier / later |
+| Ctrl+= or + / Ctrl+- or _ | Zoom in / out around the playhead, like a web browser (Cmd on a Mac) |
 | Delete | Remove the selected shot |
 | Ctrl+Z / Ctrl+Y | Undo / redo every edit (Cmd on a Mac) |
 

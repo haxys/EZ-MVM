@@ -1028,6 +1028,10 @@ class ClipBin(QListWidget):
             item.setSelected(e.path in selected)
 
 
+ZOOM_IN_KEYS = ("Ctrl+=", "Ctrl++", "Ctrl+Shift+=", "Ctrl+Shift++")  # Ctrl is Cmd on a Mac
+ZOOM_OUT_KEYS = ("Ctrl+-", "Ctrl+_", "Ctrl+Shift+-", "Ctrl+Shift+_")
+
+
 class TimelineEditor(QWidget):
     """The Timeline tab. `base()` returns the project being edited (mutable), `current()` returns
     a resolved copy that includes the other tabs' settings."""
@@ -1073,6 +1077,8 @@ class TimelineEditor(QWidget):
                                 "Steady beats on: the song's tempo). A tap close to the detected tempo takes the "
                                 "detected one, which is far more precise; taps set the phase only without key beats.")
         zoom_in, zoom_out = QToolButton(text="Zoom +"), QToolButton(text="Zoom −")
+        zoom_in.setToolTip("Zoom in (Ctrl/Cmd and = or +)")
+        zoom_out.setToolTip("Zoom out (Ctrl/Cmd and - or _)")
         undo, redo = QToolButton(text="Undo"), QToolButton(text="Redo")
         self.key_btn = QToolButton(text="Key beat", objectName="key_beat")
         self.key_btn.setToolTip("Add a key beat at the playhead, or remove the one there (K). A key beat is a "
@@ -1182,6 +1188,12 @@ class TimelineEditor(QWidget):
             sc = QShortcut(QKeySequence(key), self)
             sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             sc.activated.connect(fn)
+        # Zoom like a web browser: Ctrl/Cmd with = or + zooms in, with - or _ zooms out (shifted or not, any layout).
+        for keys, factor in ((ZOOM_IN_KEYS, 1.5), (ZOOM_OUT_KEYS, 1 / 1.5)):
+            for key in keys:
+                sc = QShortcut(QKeySequence(key), self)
+                sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+                sc.activated.connect(partial(self.zoom, factor))
         self.canvas.wheeled.connect(self._wheel)
         self.canvas.stepped.connect(self.step)
 
