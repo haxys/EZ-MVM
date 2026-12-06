@@ -36,6 +36,9 @@ def migrate(data: dict[str, Any]) -> dict[str, Any]:
         if "time_signature" not in beats_raw:  # 0 ("all beats alike") = one beat per bar
             beats_raw["time_signature"] = f"{int(bpb) or 1}/4"
         data["clip_sync"], data["beats"] = sync_raw, beats_raw
+    trans_raw = data.get("transitions", {})
+    if trans_raw and "unit" not in trans_raw and ({"duration", "layout_change_duration"} & set(trans_raw)):
+        data["transitions"] = {**trans_raw, "unit": "seconds"}  # older files set lengths in seconds
     return data
 
 
@@ -209,7 +212,8 @@ time_signature = "4/4" # beats per bar: "3/4" for a waltz, "6/8" counts two beat
 [transitions]
 pool = ["fade", "cut", "slideleft"]  # run `ezmvm plugins` to list transitions
 mode = "cycle"                       # or "random"
-duration = 0.3
+unit = "beats"                       # each transition lasts its own beats at the song's tempo; or "seconds":
+# duration = 0.3                     # seconds, with unit = "seconds"
 
 [sequencer]
 name = "sequential"  # clip order when [variety] clips is off; or "random"

@@ -18,7 +18,7 @@ def test_choose_cuts_every_n_with_min_shot():
 def test_auto_mode_transitions_cover_overlap(media):
     p = Project(base_dir=media, clips=[Clip("a.mp4"), Clip("b.mp4")])
     p.transitions.pool = ["fade", "cut"]
-    p.transitions.duration = 0.4
+    p.transitions.unit, p.transitions.duration = "seconds", 0.4
     tl = build_timeline(p, np.arange(0.5, 8, 0.5), 8.0, REG, catalog=ProbeCatalog())
     assert tl.shots[0].start == 0 and tl.shots[-1].end == 8.0
     for s in tl.shots[:-1]:
@@ -66,7 +66,7 @@ def test_layout_changes_get_layout_transitions(tmp_path):
     def project(layout_change=None):
         p = Project(base_dir=tmp_path)
         p.beats.min_shot = 0.25
-        p.transitions.pool = ["fade"]
+        p.transitions.pool, p.transitions.unit = ["fade"], "seconds"
         p.transitions.layout_change = layout_change
         p.sections = [SectionSpec("A", 0.0, bpm=120, first_beat=0.0, shots=[
             ShotSpec(beats=4, layout="single"), ShotSpec(beats=4, layout="triptych"),

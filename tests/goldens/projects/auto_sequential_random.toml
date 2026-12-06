@@ -6,6 +6,7 @@ every = 2
 offset = 1
 min_shot = 0.5
 [transitions]
+unit = "seconds"
 pool = ["fade", "wipeleft", "cut"]
 mode = "random"
 seed = 7

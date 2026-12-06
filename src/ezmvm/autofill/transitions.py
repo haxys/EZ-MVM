@@ -4,6 +4,10 @@ Every cut gets, in order of precedence: the shot's own transition; a layout-awar
 changes (`transitions.layout_change`, or an automatic pick); else one from the section's pool (or the
 project's), chosen by a `PoolChooser`: cycling through it, at random by `transitions.seed`, or at random
 per section when Variety "Mix transitions" is on. A new way to choose is a new PoolChooser.
+
+Lengths are in beats (`transitions.unit = "beats"`, the default): each transition's own `beats`, measured
+along the song's beat grid from the cut, so a one-beat fade ends exactly on the next beat at whatever the
+tempo is there. With `unit = "seconds"` they are `transitions.duration` / `layout_change_duration`.
 """
 
 from __future__ import annotations
@@ -11,9 +15,12 @@ from __future__ import annotations
 import random
 from typing import Protocol, Sequence
 
+import numpy as np
+
 from ..choreography import Project, SectionSpec, VarietySettings
 from ..plugins import LayoutChange, Registry, Transition
 from ..plugins.base import visible_columns
+from ..grid import BeatGrid
 from .draft import ShotDraft
 from .seeding import section_rng
 from .section_patterns import PATTERN_TRANSITIONS
@@ -91,8 +98,10 @@ class TransitionPicker:
     """Names the transition out of every shot and sizes its duration."""
 
     def __init__(self, project: Project, specs: Sequence[SectionSpec], varieties: Sequence[VarietySettings],
-                 keys: Sequence[str], registry: Registry) -> None:
+                 keys: Sequence[str], registry: Registry, beats: Sequence[float] | np.ndarray = ()) -> None:
+        """`beats`: the song's beat times, for lengths in beats."""
         self.project, self.specs, self.varieties, self.registry = project, specs, varieties, registry
+        self.grid = BeatGrid(np.unique(np.asarray(beats, dtype=float)))
         self.mixed = SectionRandomChooser(project, keys)
         mode = project.transitions.mode
         self.plain: PoolChooser | None = (CycleChooser() if mode == "cycle" else
@@ -138,9 +147,18 @@ class TransitionPicker:
         its kind, never more than half of either shot. Cuts (and transitions without a duration) take 0."""
         if not name or not self.registry.get("transitions", name).uses_duration:
             return 0.0
-        t = self.project.transitions
         d, nxt = drafts[k], drafts[k + 1]
-        default = t.layout_change_duration if k in self.layout_change_at else t.duration
-        want = d.transition_duration if d.transition_duration is not None else default
+        want = d.transition_duration if d.transition_duration is not None else self.default_length(k, name, d.end)
         limit = 0.5 * min(d.end - d.start, nxt.end - nxt.start)
         return round(min(want, limit), 3)
+
+    def default_length(self, k: int, name: str, cut: float) -> float:
+        """The project-wide length of transition `name` out of shot k, which cuts at `cut`: seconds, or the
+        transition's length in beats measured along the beat grid from the cut (seconds without a grid)."""
+        t = self.project.transitions
+        if t.unit == "seconds" or len(self.grid) < 2:
+            return t.layout_change_duration if k in self.layout_change_at else t.duration
+        if t.unit != "beats":
+            raise ValueError("transitions.unit must be 'beats' or 'seconds'")
+        n = t.beat_lengths.get(name, self.registry.get("transitions", name).beats)
+        return max(0.0, self.grid.time_at(self.grid.position(cut) + n) - cut)

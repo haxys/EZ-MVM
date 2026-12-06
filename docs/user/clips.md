@@ -100,6 +100,8 @@ slower. A one-beat clip is only ever moved, never retimed. An impact that would 
 against a choice; one landing exactly between two beats counts half. Where nothing fits, the in-point stays
 as it was.
 
+**Half and double time.** Marked beats don't have to pair up 1:1 with the song's beats. A clip whose impacts come twice as fast as the beat (eight steps in a four-beat shot) lands every other impact on a beat, with the ones between on the half beats; a clip at half the tempo lands each impact on every other beat. The speed limit still applies, so this works when the clip is within `max_speed` of exactly double or half the song's tempo. A clip 15% off the beat needs a higher `max_speed` (or beat_warp), not a tempo change.
+
 To land *every* marked beat of a rhythmic clip (dancing, marching...), with the speed varying from beat
 to beat, add the [beat_warp](effects.md#beat_warp) shot effect.
 

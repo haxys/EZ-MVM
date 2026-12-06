@@ -19,6 +19,12 @@ def test_migrate_keeps_an_explicit_time_signature():
         "time_signature": "6/8"}
 
 
+def test_older_files_keep_transition_lengths_in_seconds():
+    assert parse_project('[transitions]\nduration = 0.3\n').transitions.unit == "seconds"
+    assert parse_project('[transitions]\nunit = "beats"\nduration = 0.3\n').transitions.unit == "beats"
+    assert parse_project("").transitions.unit == "beats"  # new projects follow the tempo
+
+
 def test_parse_rejects_unknown_tables_and_keys():
     with pytest.raises(ValueError, match="Unknown section"):
         parse_project("[beat]\nevery = 2\n")

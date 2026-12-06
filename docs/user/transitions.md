@@ -10,13 +10,31 @@ tab lists the same with a checkbox each. Transitions are plugins, so third-party
 [transitions]
 pool = ["fade", "cut", "slideleft"]  # the ones to use
 mode = "cycle"                       # or "random"
-duration = 0.3                       # seconds
-layout_change_duration = 0.6
+unit = "beats"                       # lengths follow the tempo (the default); or "seconds"
+# beat_lengths = { column_cascade = 4, fade = 0.5 }   # change a transition's length in beats
+# duration = 0.3                     # seconds, with unit = "seconds"
+# layout_change_duration = 0.6       # seconds, with unit = "seconds"
 # layout_change = ["center_expand", "columns_in"]   # see below
 ```
 
 A section can set its own `transitions = [...]` pool, and a shot its own `transition` (into the next shot)
 and `transition_duration`. **Mix transitions** in the variety settings picks from the pool at random.
+
+## Lengths in time with the music
+
+By default every transition lasts a number of beats, measured along the song's beat grid from the cut, so
+it ends on a beat (or a half beat) whatever the tempo, and speeds up or slows down with the song:
+
+| Transition | Beats |
+|---|---|
+| Everything all at once (`fade`, wipes, slides, `columns_in`, `split_*`, `squeeze_*`, `panel_*`...) | 1 |
+| `center_expand`, `center_collapse` (two steps, one per beat) | 2 |
+| `column_cascade`, `column_cascade_reverse` (one column per beat) | 3 |
+
+`beat_lengths` changes any of them for the project. A transition never takes more than half of the shot
+before or after it, and a shot's own `transition_duration` (seconds) still wins. *Length* on the *Beats &
+transitions* tab switches between *In time (beats)* and *Fixed (seconds)*. Projects saved before this setting
+existed keep their lengths in seconds until you switch them.
 
 ## Continued panels never animate
 

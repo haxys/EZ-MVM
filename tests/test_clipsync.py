@@ -166,3 +166,19 @@ def test_timeline_lands_single_beats_on_bar_starts(media):
     slot = tl.shots[0].slots[0]
     landed = tl.shots[0].start + (2.3 - slot.start)
     assert slot.rate == 1.0 and min(abs(landed - b) for b in (0.0, 2.0)) < 1e-6
+
+
+@pytest.mark.parametrize("ratio", [2.0, 2.1, 1.9])
+def test_a_fast_clip_lands_every_other_marked_beat(ratio):
+    # Eight impacts in the time of four song beats: 1:1 would mean playing at half speed, far past the
+    # limit, so every other impact lands on a beat (and the ones between on the half beats).
+    visual = [10.0 + 0.5 / ratio * k for k in range(8)]
+    a = align(visual, [0.0, 0.5, 1.0, 1.5], length=2.0, lo=0.0, hi=30.0, hint=10.0, max_speed=0.1)
+    assert a.hits == 4 and a.misses == 0 and abs(a.rate - 1.0) <= 0.1
+
+
+@pytest.mark.parametrize("ratio", [0.5, 0.53, 0.47])
+def test_a_slow_clip_lands_its_marked_beats_on_every_other_beat(ratio):
+    visual = [10.0 + 0.5 / ratio * k for k in range(4)]
+    a = align(visual, [0.0, 0.5, 1.0, 1.5], length=2.0, lo=0.0, hi=30.0, hint=10.0, max_speed=0.1)
+    assert a.hits == 2 and a.misses == 0 and abs(a.rate - 1.0) <= 0.1

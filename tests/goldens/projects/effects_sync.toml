@@ -4,6 +4,7 @@ path = "song.wav"
 [beats]
 min_shot = 0.25
 [transitions]
+unit = "seconds"
 pool = ["cut"]
 [clip_sync]
 max_speed = 0.1

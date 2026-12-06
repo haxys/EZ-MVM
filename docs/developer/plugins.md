@@ -61,6 +61,8 @@ and writing `[out]`. The transition starts `offset` seconds into `left` (always 
 `duration` seconds.
 
 - `uses_duration = False` marks a hard cut: the planner gives it zero duration.
+- `beats` (default 1) is how long it lasts when lengths follow the tempo: about 1 for an all-at-once move, one
+  beat per step for one that runs in steps.
 - `layout_aware = True` makes the core pass `ctx`, a `TransitionContext` describing the layouts and panel
   geometry on both sides of the cut (`from_panels`, `to_panels`, which parts `changed` and which are `kept`,
   seams and column spans). See `src/ezmvm/builtin/layout_transitions.py`.

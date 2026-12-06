@@ -186,6 +186,20 @@ def test_warp_varies_speed_per_beat_for_uneven_steps():
     assert tm.source_at(2.0) == pytest.approx(3.95)  # the last speed carries on to the end of the shot
 
 
+def test_warp_lands_every_other_step_of_a_double_time_dancer():
+    # Eight steps in the time of four song beats: 1:1 would be 50% speed, past the 75% limit, so every
+    # other step lands on a beat at about normal speed.
+    tm = _warp([1.0 + 0.27 * k for k in range(8)], hint=1.0, length=2.0)
+    assert tm.anchors == (0.0, 0.5, 1.0, 1.5)
+    assert [s.speed for s in tm.segments] == pytest.approx([1.08])
+
+
+def test_warp_lands_a_half_time_dancer_on_every_other_beat():
+    tm = _warp([1.0 + 0.9 * k for k in range(4)], hint=1.0, length=2.0)
+    assert tm.anchors == (0.0, 1.0)
+    assert [s.speed for s in tm.segments] == pytest.approx([0.9])
+
+
 @pytest.mark.parametrize("ease", [0.25, 0.5, 1.0])
 def test_eased_warp_glides_between_speeds_and_still_lands_every_beat(ease):
     marks = [2.0, 2.45, 3.05, 3.5]               # hard steps would be 0.9x, 1.2x, 0.9x

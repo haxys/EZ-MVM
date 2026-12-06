@@ -296,7 +296,7 @@ def test_clip_bin_fit_and_shape_filter(window, media):
     def dimmed():
         return [ed.bin.item(i).data(0x0101) is True for i in range(ed.bin.count())]
 
-    assert names() == ["b.mp4", "a.mp4", "tall.mp4"] and not any(dimmed())  # nothing selected
+    assert names() == ["a.mp4", "b.mp4", "tall.mp4"] and not any(dimmed())  # nothing selected: alphabetical
     ed.select_shot(0)
     assert names() == ["a.mp4", "tall.mp4", "b.mp4"] and dimmed() == [False, False, True]
     for value, expect in (("vertical", ["tall.mp4"]), ("square", ["b.mp4"]), ("horizontal", ["a.mp4"])):
@@ -304,7 +304,7 @@ def test_clip_bin_fit_and_shape_filter(window, media):
         assert names() == expect
     ed.shape_filter.setCurrentIndex(0)
     ed.select_section(0)
-    assert names() == ["b.mp4", "a.mp4", "tall.mp4"]
+    assert names() == ["a.mp4", "b.mp4", "tall.mp4"]
 
 
 def test_clip_bin_lists_placed_clips_first(window, media):
@@ -320,17 +320,48 @@ def test_clip_bin_lists_placed_clips_first(window, media):
     def bold():
         return [ed.bin.item(i).font().bold() for i in range(ed.bin.count())]
 
-    assert names() == ["b.mp4", "a.mp4", "tall.mp4"] and not any(bold())
+    assert names() == ["a.mp4", "b.mp4", "tall.mp4"] and not any(bold())
     assert ed.apply(lambda p, tl: edit.assign_clips(p, tl, 1, 0, [str(media / "tall.mp4")]))
-    assert names() == ["tall.mp4", "b.mp4", "a.mp4"] and bold() == [True, False, False]  # updates live
+    assert names() == ["tall.mp4", "a.mp4", "b.mp4"] and bold() == [True, False, False]  # updates live
     assert "Placed in 1 slot" in ed.bin.item(0).toolTip()
     assert ed.apply(lambda p, tl: edit.assign_clips(p, tl, 0, 0, [str(media / "b.mp4")]))
-    assert names() == ["b.mp4", "tall.mp4", "a.mp4"]  # placed clips keep the project's order
-    ed.select_shot(0)  # 4 s needed: the too-short b.mp4 drops below every clip that fits, placed or not
-    assert names() == ["tall.mp4", "a.mp4", "b.mp4"] and bold() == [True, False, True]
+    assert names() == ["b.mp4", "tall.mp4", "a.mp4"]  # placed clips are alphabetical
+    ed.select_shot(1)  # 4 s needed: the too-short b.mp4 drops below every clip that fits, placed or not
+    assert names()[0] == "tall.mp4" and names()[-1] == "b.mp4"  # shot 1's own clip is on top
     ed.undo()  # removing a placement moves the clip back down
     ed.select_section(0)
-    assert names() == ["tall.mp4", "b.mp4", "a.mp4"]
+    assert names()[0] == "tall.mp4"
+
+
+def test_clip_bin_top_decks_the_selection_and_timeline_marks_bin_clips(window, media):
+    from ezmvm import edit
+    ed = window.timeline
+    window.add_clip_paths([str(media / "tall.mp4"), str(media / "b.mp4"), str(media / "a.mp4")])
+    ed.refresh()
+
+    def names():
+        return [ed.bin.item(i).data(0x0100).rsplit("/", 1)[-1] for i in range(ed.bin.count())]
+
+    def tinted():
+        return [ed.bin.item(i).data(0x0103) is True for i in range(ed.bin.count())]
+
+    assert ed.apply(lambda p, tl: edit.assign_clips(p, tl, 0, 0, [str(media / "tall.mp4")]))
+    assert ed.apply(lambda p, tl: edit.assign_clips(p, tl, 1, 0, [str(media / "b.mp4")]))
+    ed.select_shot(1)
+    assert names()[0] == "b.mp4" and tinted()[0] and not any(tinted()[1:])
+    ed.select_section(0)
+    in_section = {sl.clip.name for s in ed.tl.shots if s.section == 0 for sl in s.slots if sl.clip}
+    assert set(names()[:len(in_section)]) == in_section and sum(tinted()) == len(in_section)
+    # The other way: selecting a clip in the bin marks the shots that show it.
+    ed.bin.clearSelection()
+    assert ed.canvas.marked_clips == set()
+    item = next(ed.bin.item(i) for i in range(ed.bin.count()) if names()[i] == "b.mp4")
+    item.setSelected(True)
+    assert ed.canvas.marked_clips == {str(media / "b.mp4")}
+    assert ed.canvas.uses_marked_clip(ed.tl.shots[1]) and not ed.canvas.uses_marked_clip(ed.tl.shots[0])
+    ed.select_shot(0)  # repopulating keeps the bin selection and the marks
+    assert ed.canvas.marked_clips == {str(media / "b.mp4")}
+    ed.canvas.grab()  # paints without error
 
 
 def test_switching_back_to_an_unchanged_timeline_reuses_it(window, media, monkeypatch):
@@ -891,3 +922,14 @@ def test_zoom_shortcuts_like_a_browser(window):
     assert ed.canvas.pps > pps
     shortcuts[QKeySequence("Ctrl+-").toString()].activated.emit()
     assert abs(ed.canvas.pps - pps) < 1e-6
+
+
+def test_clip_beats_long_status_wraps_without_widening(window, media):
+    window.add_clip_paths([str(media / "bounce.mp4")])
+    dlg = window.open_clip_beats(0)
+    before = dlg.minimumSizeHint().width()
+    names = ", ".join(f"a_rather_long_clip_name_part{i:02d}.mp4" for i in range(40))
+    dlg.status.setText(f"Cut into 40 clips: {names}.")
+    assert dlg.status.wordWrap()
+    assert dlg.minimumSizeHint().width() == before
+    dlg.close()

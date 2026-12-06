@@ -5,6 +5,7 @@ path = "song.wav"
 every = 4
 min_shot = 0.2
 [transitions]
+unit = "seconds"
 pool = ["fade", "cut", "wipeleft", "slideup"]
 [sequencer]
 seed = 11

@@ -90,7 +90,8 @@ def section_patterns(r: Resolution) -> None:
 
 def choose_transitions(r: Resolution) -> None:
     """Turn drafts into shots with their transitions; fail early on unknown layout or effect names."""
-    picker = TransitionPicker(r.project, r.specs, r.varieties, r.keys, r.registry)
+    beats = np.concatenate([sec.beats for sec in r.sections]) if r.sections else np.array([])
+    picker = TransitionPicker(r.project, r.specs, r.varieties, r.keys, r.registry, beats)
     names = picker.names(r.drafts)
     for k, d in enumerate(r.drafts):
         dur = picker.duration(k, names[k], r.drafts)

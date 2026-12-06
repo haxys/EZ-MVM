@@ -132,6 +132,15 @@ class EditTab(QWidget):
         self.trans_mode = QComboBox()
         self.trans_mode.addItems(["cycle", "random"])
         self.trans_dur = QDoubleSpinBox(minimum=0.05, maximum=5, singleStep=0.05, suffix=" s")
+        # In time: each transition lasts its own beats (fades 1, column cascades 3) at the song's tempo.
+        self.trans_unit = QComboBox(objectName="trans_unit", toolTip=(
+            "In time: each transition lasts its own number of beats at the song's tempo (fades 1 beat, "
+            "column cascades 3), so faster songs get quicker transitions. Fixed: every transition lasts "
+            "the seconds set here."))
+        self.trans_unit.addItem("In time (beats)", "beats")
+        self.trans_unit.addItem("Fixed (seconds)", "seconds")
+        self.trans_unit.currentIndexChanged.connect(
+            lambda: self.trans_dur.setEnabled(self.trans_unit.currentData() == "seconds"))
         self.sequencer = QComboBox()
         for name, desc in self.registry.describe("sequencers"):
             self.sequencer.addItem(f"{name}: {desc}", name)
@@ -144,7 +153,7 @@ class EditTab(QWidget):
                                 toolTip="Pick different footage for every auto-filled shot.")
         reshuffle.clicked.connect(self._reshuffle)
         t.addWidget(self.trans_list, 1)
-        t.addLayout(flow(field("Order", self.trans_mode), field("Length", self.trans_dur),
+        t.addLayout(flow(field("Order", self.trans_mode), field("Length", self.trans_unit, self.trans_dur),
                          field("Clip order", self.sequencer), field("Shuffle seed", self.seq_seed, reshuffle)))
 
         variety = QGroupBox("Auto-fill variety (placed clips and pinned shots never change)")
@@ -200,6 +209,8 @@ class EditTab(QWidget):
             item.setCheckState(Qt.CheckState.Checked if item.data(Qt.ItemDataRole.UserRole) in pool else Qt.CheckState.Unchecked)
         self.trans_mode.setCurrentText(p.transitions.mode)
         self.trans_dur.setValue(p.transitions.duration)
+        select_data(self.trans_unit, p.transitions.unit)
+        self.trans_dur.setEnabled(p.transitions.unit == "seconds")
         select_data(self.sequencer, p.sequencer.name)
         self.seq_seed.setValue(p.sequencer.seed or 0)
         for name, box in self.variety_boxes.items():
@@ -220,6 +231,7 @@ class EditTab(QWidget):
         p.transitions.pool = pool + [n for n in checked if n not in pool] or ["cut"]
         p.transitions.mode = self.trans_mode.currentText()
         p.transitions.duration = self.trans_dur.value()
+        p.transitions.unit = self.trans_unit.currentData()
         p.sequencer.name = self.sequencer.currentData()
         p.sequencer.seed = self.seq_seed.value()
         for name, box in self.variety_boxes.items():
