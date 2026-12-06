@@ -20,6 +20,20 @@ def shape_of_size(width: float, height: float) -> str:
     return "square" if 0.95 <= ratio <= 1.05 else ("vertical" if ratio < 1 else "horizontal")
 
 
+def fits_panel(clip_shape: str | None, panel_shape: str) -> bool:
+    """Can a clip of this shape fill a panel of that shape? A vertical clip only goes in a vertical panel:
+    filling a square or horizontal one would zoom it far in and look grainy. Everything else fits (a wide
+    clip in a narrow column is cropped, not enlarged)."""
+    return not (clip_shape == "vertical" and panel_shape != "vertical")
+
+
+def misfit_note(clip_shape: str | None, panel_shape: str) -> str | None:
+    """Why a clip can't fill a panel, in plain words (None if it can)."""
+    if fits_panel(clip_shape, panel_shape):
+        return None
+    return f"Vertical clip in a {panel_shape} panel"
+
+
 @dataclass(frozen=True)
 class ClipFacts:
     duration: float | None           # seconds; None when the container doesn't say

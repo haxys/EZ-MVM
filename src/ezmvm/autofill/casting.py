@@ -9,9 +9,10 @@ from pathlib import Path
 from typing import Sequence
 
 from ..choreography import Project, SlotSpec, VarietySettings
-from ..footage import FootageCatalog, shape_of_size
+from ..footage import FootageCatalog, fits_panel
 from ..plugins import Registry, SourceClip
 from ..timeline.colors import shade
+from ..timeline.fit import slot_shapes
 from ..timeline.model import Slot, TimelineSection, TimelineShot
 from .draft import ShotDraft
 from .seeding import section_rng
@@ -101,12 +102,28 @@ def cast_slots(project: Project, drafts: Sequence[ShotDraft], shots: list[Timeli
             return varied if varieties[sec].clips else fallback
 
         # Match footage to slot shape: vertical clips fill tall slots (triptych columns), widescreen
-        # clips fill wide ones. A group with no matching clips falls back to all clips.
+        # clips fill wide ones. A slot continued into later shots needs a clip that fits every panel it
+        # runs through: a vertical clip never goes into a square or wide panel (footage.fits_panel).
         W, H = project.output.width, project.output.height
+        shapes_of: dict[str, dict[int, str]] = {}
+
+        def panel_shape(k: int, j: int) -> str:
+            layout = shots[k].layout
+            if layout not in shapes_of:
+                shapes_of[layout] = slot_shapes(registry, layout, W, H)
+            return shapes_of[layout].get(j, "horizontal")
+
+        def run_shape(k: int, j: int) -> str:
+            shape, cur = panel_shape(k, j), (k, j)
+            while cur in continued_by:
+                cur = continued_by[cur]
+                if not fits_panel(shape, panel_shape(*cur)):
+                    shape = panel_shape(*cur)
+            return shape
+
         groups: dict[tuple[int, str], list[tuple[int, int]]] = {}
         for k, j in needs:
-            panels = [pn for pn in registry.create("layouts", shots[k].layout).panels(W, H) if pn.slot == j]
-            shape = shape_of_size(panels[0].w, panels[0].h) if panels else "horizontal"
+            shape = run_shape(k, j)
             sec = shots[k].section
             groups.setdefault((sec if getattr(sequencer_for(sec), "per_section", False) else -1, shape),
                               []).append((k, j))
@@ -115,7 +132,8 @@ def cast_slots(project: Project, drafts: Sequence[ShotDraft], shots: list[Timeli
         shown: dict[str, dict[Path, list[float]]] = {}
         specs = project.sections
         for (sec, shape), group in groups.items():
-            pool = [c for c in clips if catalog.facts(c.path).shape == shape] or clips
+            pool = ([c for c in clips if catalog.facts(c.path).shape == shape]
+                    or [c for c in clips if fits_panel(catalog.facts(c.path).shape, shape)] or clips)
             repeat = specs[sections[sec].spec_index].group if 0 <= sec and sections[sec].spec_index < len(specs) else None
             sequencer = sequencer_for(sec) if sec >= 0 else fallback
             if sec >= 0:  # planned on its own: edits elsewhere never re-roll this section's footage
@@ -134,12 +152,12 @@ def cast_slots(project: Project, drafts: Sequence[ShotDraft], shots: list[Timeli
                 if repeat is not None:
                     shown.setdefault(repeat, {}).setdefault(pick.path, []).append(pick.start)
         auto = {(k, j) for k, j in needs}
-        _no_clip_twice_on_screen(shots, auto, clips, catalog, hold)
+        _no_clip_twice_on_screen(shots, auto, clips, catalog, hold, run_shape)
     return follows
 
 
 def _no_clip_twice_on_screen(shots: list[TimelineShot], auto: set[tuple[int, int]], clips: list[SourceClip],
-                             catalog: FootageCatalog, hold) -> None:
+                             catalog: FootageCatalog, hold, run_shape) -> None:
     """Never show one clip in two panels at once: a sequencer-picked slot whose clip another panel of the same
     shot already shows (placed there, picked, or carried over from the shot before) gets another clip of the
     same shape, the least-used one that is long enough. Clips you placed are never changed. If every clip is
@@ -179,7 +197,8 @@ def _no_clip_twice_on_screen(shots: list[TimelineShot], auto: set[tuple[int, int
                 shape = catalog.facts(path).shape
                 need = hold(k, j)
                 spare = [c for c in clips if c.path not in on_screen]
-                spare = ([c for c in spare if catalog.facts(c.path).shape == shape] or spare)
+                fits = [c for c in spare if fits_panel(catalog.facts(c.path).shape, run_shape(k, j))]
+                spare = [c for c in fits if catalog.facts(c.path).shape == shape] or fits
                 spare = [c for c in spare if c.length >= need] or spare
                 if spare:
                     pick = min(spare, key=lambda c: (uses.get(c.path, 0), str(c.path)))

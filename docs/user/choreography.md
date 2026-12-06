@@ -58,7 +58,8 @@ Editing a generated shot in the Timeline tab **pins** it: it is written out as a
 
 Three columns suit vertical clips: at 1080p each column is 640x1080, close to 9:16; a split half is
 960x1080. Empty slots get footage of the matching shape, so the `wide` 2/3 takes widescreen clips and the
-`narrow` third vertical ones. Every clip is centred in its panel, so moves between layouts (halves to 2/3,
+`narrow` third vertical ones. A vertical clip in a square or horizontal panel (full frame, the `wide` 2/3) is
+invalid: see [Clip shapes](clips.md#clip-shapes-and-caches). Every clip is centred in its panel, so moves between layouts (halves to 2/3,
 2/3 to three columns) stay smooth. Later panels in a layout are drawn on top of earlier ones, so a layout
 plugin can overlap panels.
 

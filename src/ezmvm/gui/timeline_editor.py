@@ -20,7 +20,7 @@ from typing import Callable
 
 import numpy as np
 from PySide6.QtCore import QMimeData, QObject, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import (QColor, QFont, QIcon, QKeySequence, QPainter, QPainterPath, QPen,
+from PySide6.QtGui import (QBrush, QColor, QFont, QIcon, QKeySequence, QPainter, QPainterPath, QPen,
                            QPixmap, QPolygonF, QShortcut)
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton,
@@ -29,7 +29,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 
 from ezmvm.storage import project_to_dict
 from ezmvm import edit
-from ezmvm.app import SHAPE_FILTERS, PreviewAudio, clock, shot_summary, slot_notes, VARIETY_LABELS, WILD_CARD_LABEL, BinEntry, bin_entries, bin_rows, selection_clips
+from ezmvm.app import SHAPE_FILTERS, PreviewAudio, clock, shot_summary, slot_notes, VARIETY_LABELS, WILD_CARD_LABEL, BinEntry, bin_entries, bin_rows, selection_clips, \
+    selection_panel_shape, drop_misfits
 from ezmvm.choreography import ENERGY_LEVELS, Project, SectionVariety, SlotSpec
 from ezmvm.grid import SUBDIVISION_NAMES, SUBDIVISIONS, TIME_SIGNATURES, parse_meter, tidy
 from ezmvm.gui.effects_editor import EffectsEditor
@@ -59,6 +60,7 @@ HEIGHT = RULER + SECTIONS + WAVE + BEATS + SHOTS + 8
 HANDLE = 5  # px either side of a section boundary that grabs it
 KEY_NUDGE = 0.01  # seconds a key beat moves per [ or ]
 CLIP_MARK = QColor(255, 190, 0)  # amber: panels showing a clip selected in the clip bin
+INVALID = QColor(220, 30, 30)    # red: a panel showing a clip it can't take (a vertical clip in a wide panel)
 
 
 _fmt_time = clock
@@ -95,6 +97,9 @@ class TimelineCanvas(QWidget):
         self.thumbs: dict[str, QPixmap] = {}   # clip path -> thumbnail, filled by the editor
         self.marked_clips: set[str] = set()    # clips selected in the clip bin: their panels are outlined
         self.drop_target: tuple[int, int] | None = None
+        self.drop_invalid = False  # the clips being dragged can't fill the panel under the cursor
+        # (shot, slot, paths) -> the dropped clips that panel can't take; set by the editor
+        self.drop_misfits: Callable[[int, int, list[str]], list[str]] | None = None
         self.setAcceptDrops(True)
         self.setMinimumHeight(HEIGHT)
         self.setMouseTracking(True)
@@ -311,8 +316,29 @@ class TimelineCanvas(QWidget):
                     p.scale(-1, 1)
                 p.drawPixmap(pr, pix, src)
                 p.restore()
+            if slot is not None and slot.misfit:
+                self._paint_invalid(p, pr)
             if self.drop_target == (k, pn.slot):
-                p.fillRect(pr, QColor(255, 255, 255, 140))
+                p.fillRect(pr, QColor(255, 80, 80, 150) if self.drop_invalid else QColor(255, 255, 255, 140))
+
+    def _paint_invalid(self, p: QPainter, pr: QRectF) -> None:
+        """Mark a panel whose clip can't fill it: red hatching, a red border and an X, like a wrong move."""
+        p.save()
+        p.setClipRect(pr)
+        tint = QColor(INVALID)
+        tint.setAlpha(90)
+        p.fillRect(pr, tint)
+        p.fillRect(pr, QBrush(INVALID, Qt.BrushStyle.BDiagPattern))
+        p.setPen(QPen(INVALID, 2))
+        p.drawRect(pr.adjusted(1, 1, -1, -1))
+        if pr.width() > 14 and pr.height() > 14:
+            text = "✕" if pr.width() < 70 else "✕ vertical"
+            box = QRectF(p.fontMetrics().boundingRect(text)).adjusted(-4, -2, 4, 2)
+            box.moveCenter(pr.center())
+            p.fillRect(box, INVALID)
+            p.setPen(Qt.GlobalColor.white)
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+        p.restore()
 
     def _outline_marked(self, p: QPainter, shot, r: QRectF) -> None:
         """Outline the panels showing a clip selected in the bin, and a bar above the shot that stays
@@ -347,6 +373,10 @@ class TimelineCanvas(QWidget):
     def dragMoveEvent(self, e) -> None:
         pos = e.position()
         self.drop_target = self.slot_at(pos.x(), pos.y())
+        self.drop_invalid = False
+        if self.drop_target is not None and self.drop_misfits is not None:
+            paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+            self.drop_invalid = bool(self.drop_misfits(self.drop_target[0], self.drop_target[1], paths))
         self.update()
         if self.drop_target is not None:
             e.acceptProposedAction()
@@ -898,7 +928,12 @@ class SlotEditor(QGroupBox):
         sync.setChecked(not (spec_slot and spec_slot.sync is False))
         g.addRow("Beat sync", sync)
         for note in notes:
-            g.addRow("", QLabel(note))
+            text = QLabel(note)
+            text.setWordWrap(True)
+            if note.startswith("✕"):
+                text.setObjectName(f"slot{j}.invalid")
+                text.setStyleSheet(f"color: {INVALID.name()}; font-weight: bold")
+            g.addRow("", text)
         sound = QCheckBox("Play the clip's own sound with the music")
         sound.setToolTip("Mix this clip's audio over the song for this shot. It follows beat-sync speed "
                          "changes (pitch kept) and fades with the transitions.")
@@ -1018,9 +1053,10 @@ class ClipBin(QListWidget):
         return data
 
     def populate(self, entries: list[BinEntry], thumbs: dict[str, QPixmap], need: float | None = None,
-                 shape: str = "all", selection: set[str] | frozenset[str] = frozenset()) -> None:
+                 shape: str = "all", selection: set[str] | frozenset[str] = frozenset(),
+                 panel: str | None = None) -> None:
         """Show the clips of one shape, in app.bin_rows order: the selected shot's or section's clips first and
-        tinted, placed clips in bold, too-short ones dimmed."""
+        tinted, placed clips in bold, too-short ones and ones that can't fill the selected panel grayed out."""
         selected = {it.data(Qt.ItemDataRole.UserRole) for it in self.selectedItems()}
         self.clear()
         dim = self.palette().text().color()
@@ -1028,7 +1064,7 @@ class ClipBin(QListWidget):
         tint = QColor(CLIP_MARK)
         tint.setAlpha(90)
         self.blockSignals(True)  # clear() and re-adding would announce a selection change per item
-        for row in bin_rows(entries, need, shape, selection):
+        for row in bin_rows(entries, need, shape, selection, panel):
             e = row.entry
             item = QListWidgetItem(e.label)
             item.setData(Qt.ItemDataRole.UserRole, e.path)
@@ -1043,7 +1079,7 @@ class ClipBin(QListWidget):
                 item.setFont(font)
             if e.path in thumbs:
                 item.setIcon(QIcon(thumbs[e.path]))
-            if row.too_short:
+            if row.dimmed:
                 item.setForeground(dim)
                 item.setData(Qt.ItemDataRole.UserRole + 1, True)
                 if e.path in thumbs:  # a faded thumbnail too
@@ -1082,6 +1118,7 @@ class TimelineEditor(QWidget):
         self.history = edit.History()
         self.analysis: SongAnalysis | None = None
         self.tl: Timeline | None = None
+        self._out_size = (1920, 1080)  # the output size the timeline was built for
         self._taps: list[float] = []
         self._tap_section: int | None = None
         self._dragging = False  # a section boundary drag is in progress (one undo step for all of it)
@@ -1195,6 +1232,7 @@ class TimelineEditor(QWidget):
         self.canvas.boundary_dragged.connect(self._drag_boundary)
         self.canvas.context_requested.connect(self._context)
         self.canvas.clips_dropped.connect(self.assign_clips)
+        self.canvas.drop_misfits = self._drop_misfits
         self.canvas.thumbs = self.thumbs
         self.inspector.changed.connect(self._apply_inspector)
         self.play_btn.clicked.connect(self.toggle_play)
@@ -1332,6 +1370,7 @@ class TimelineEditor(QWidget):
         except Exception as exc:
             self.status.setText(f"⚠ {exc}")
             return False
+        self._out_size = (current.output.width, current.output.height)
         self.canvas.key_beats = resolve_keys(current, self.analysis.beats)
         self._populate_bin(current)
         self._built_from = self._state_key(current) or None
@@ -1705,10 +1744,20 @@ class TimelineEditor(QWidget):
         j = self.canvas.selected_slot
         return edit.footage_needed(self._built, k, j if j is not None and j < len(self._built.shots[k].slots) else None)
 
+    def _bin_panel(self) -> str | None:
+        """The selected panel's shape when vertical clips can't fill it (they are grayed out), else None."""
+        return selection_panel_shape(self.registry, self.tl, self.canvas.selected_shot, self.canvas.selected_slot,
+                                     *self._out_size)
+
+    def _drop_misfits(self, k: int, j: int, paths: list[str]) -> list[str]:
+        if self.tl is None or k >= len(self.tl.shots):
+            return []
+        return drop_misfits(self.registry, self.tl.shots[k].layout, j, paths, *self._out_size, ProbeCatalog())
+
     def _show_bin(self) -> None:
         selection = selection_clips(self.tl, self.canvas.selected_shot, self.canvas.selected_section)
         self.bin.populate(self._bin_entries, self.thumbs, self._bin_need(), self.shape_filter.currentData(),
-                          selection)
+                          selection, self._bin_panel())
         if selection:
             self.bin.scrollToTop()
 
@@ -1724,7 +1773,10 @@ class TimelineEditor(QWidget):
         for i in range(self.bin.count()):
             item = self.bin.item(i)
             if item.data(Qt.ItemDataRole.UserRole) == path:
-                item.setIcon(QIcon(self.thumbs[path]))
+                icon = QIcon(self.thumbs[path])
+                if item.data(Qt.ItemDataRole.UserRole + 1):  # grayed out: a faded thumbnail too
+                    icon = QIcon(icon.pixmap(self.bin.iconSize(), QIcon.Mode.Disabled))
+                item.setIcon(icon)
         self.canvas.update()
 
     def _browse_clips(self) -> None:
@@ -1748,6 +1800,10 @@ class TimelineEditor(QWidget):
             self.add_clips_cb(new)
         if self.apply(lambda p, tl: edit.assign_clips(p, tl, shot_index, slot_index, paths)):
             self.select_shot(shot_index, slot_index)
+            wrong = self._drop_misfits(shot_index, slot_index, paths)
+            if wrong:
+                self.status.setText(f"✕ {Path(wrong[0]).name} is vertical: it can't fill this panel (marked "
+                                    "invalid). Use a tall panel, such as a triptych column, or another clip.")
 
     def fill_empty_slots(self) -> None:
         current = self.current()

@@ -24,7 +24,7 @@ def fresh(tmp_path, footage=True) -> Resolution:
 
 def test_stage_order_is_the_contract():
     assert [name for name, _ in STAGES] == [
-        "sections", "plan", "section patterns", "transitions", "cast", "clip sync", "time effects", "follows"]
+        "sections", "plan", "section patterns", "transitions", "cast", "clip sync", "time effects", "follows", "fit"]
 
 
 def test_stopping_after_a_stage_leaves_later_fields_empty(tmp_path):

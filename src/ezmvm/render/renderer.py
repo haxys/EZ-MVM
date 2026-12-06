@@ -31,6 +31,7 @@ from ..plugins import Layout, OverlayContext, Registry, TransitionContext, defau
 from ..render_cache import RenderCache
 from ..song import detect_beats
 from ..timeline import Timeline, TimelineShot, build_timeline
+from ..timeline.fit import misfits
 from .audio import audio_graph
 from .filters import AUDIO_FMT, Format, _enable_any, fit_filter, pin_kept, scale_filter
 from .jobs import Executor, FFmpegJob, Runner
@@ -118,6 +119,11 @@ class Renderer:
 
         self._report("analyse", 0)
         tl = self.timeline()
+        invalid = misfits(tl)
+        if invalid and not self.animatic:
+            raise ValueError("Project is not ready:\n  - " + "\n  - ".join(invalid))
+        for problem in invalid:  # an animatic is a preview: show the edit, flag the problem
+            log.warning("%s", problem)
         bpms = ", ".join(f"{s.name} {s.bpm:.0f}" for s in tl.sections if s.bpm) or "no beat"
         log.info("%d sections (BPM: %s), %d shots", len(tl.sections), bpms, len(tl.shots))
         slow = sum(1 for sh in tl.shots if any(sl.time_map and sl.time_map.smooth == "motion" for sl in sh.slots))

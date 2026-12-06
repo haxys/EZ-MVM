@@ -30,6 +30,7 @@ class Slot:
     time_map: TimeMap | None = None  # set by a retiming effect (speed ramp); overrides `rate`
     name: str = ""             # the layout's name for this slot, e.g. "left"
     follow: str | None = None  # name of the previous shot's slot this one continues (see `follows`)
+    misfit: str | None = None  # why the clip can't fill its panel (a vertical clip in a wide one), else None
 
 
 @dataclass
@@ -108,6 +109,8 @@ def _slot_text(s: Slot) -> str:
     if s.clip is None:
         return f"{cont}[{s.label}]"
     text = f"{cont}{s.clip.name}@{s.start:.2f}"
+    if s.misfit:
+        text += f" ✕ INVALID ({s.misfit.lower()})"
     if s.beat_hits:
         text += f" ♪{s.beat_hits}"
     if s.time_map is not None:

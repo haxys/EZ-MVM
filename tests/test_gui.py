@@ -297,14 +297,41 @@ def test_clip_bin_fit_and_shape_filter(window, media):
         return [ed.bin.item(i).data(0x0101) is True for i in range(ed.bin.count())]
 
     assert names() == ["a.mp4", "b.mp4", "tall.mp4"] and not any(dimmed())  # nothing selected: alphabetical
-    ed.select_shot(0)
-    assert names() == ["a.mp4", "tall.mp4", "b.mp4"] and dimmed() == [False, False, True]
+    ed.select_shot(0)  # a full-frame shot: b.mp4 is too short and tall.mp4 can't fill it, both grayed out
+    assert names() == ["a.mp4", "b.mp4", "tall.mp4"] and dimmed() == [False, True, True]
+    assert "can't fill a horizontal panel" in ed.bin.item(2).toolTip()
     for value, expect in (("vertical", ["tall.mp4"]), ("square", ["b.mp4"]), ("horizontal", ["a.mp4"])):
         ed.shape_filter.setCurrentIndex(ed.shape_filter.findData(value))
         assert names() == expect
     ed.shape_filter.setCurrentIndex(0)
     ed.select_section(0)
     assert names() == ["a.mp4", "b.mp4", "tall.mp4"]
+
+
+def test_vertical_clip_in_a_wide_panel_is_invalid(window, media):
+    """Kristen's rule: a vertical clip dropped on a full-frame panel is marked invalid (red, in the inspector
+    too); a triptych column takes it, and with a column selected the bin no longer grays it out."""
+    from ezmvm import edit
+    ed = window.timeline
+    window.add_clip_paths([str(media / "a.mp4"), str(media / "tall.mp4")])
+    window._loaded.sections[0].every = 8
+    ed.refresh()
+    assert ed._drop_misfits(0, 0, [str(media / "tall.mp4")]) == [str(media / "tall.mp4")]
+    assert ed._drop_misfits(0, 0, [str(media / "a.mp4")]) == []
+    ed.assign_clips(0, 0, [str(media / "tall.mp4")])
+    assert ed.tl.shots[0].slots[0].misfit == "Vertical clip in a horizontal panel"
+    assert "can't fill this panel" in ed.status.text()
+    assert ed.inspector.findChild(QtWidgets.QLabel, "slot0.invalid") is not None
+    ed.canvas.grab()  # paints the invalid panel without errors
+
+    def to_triptych(p, tl):
+        sec_i, shot_i = edit.pin_shot(p, tl, 0)
+        p.sections[sec_i].shots[shot_i].layout = "triptych"
+    assert ed.apply(to_triptych)
+    assert ed.tl.shots[0].slots[0].misfit is None
+    ed.select_shot(0, 1)
+    tall = next(i for i in range(ed.bin.count()) if ed.bin.item(i).data(0x0100).endswith("tall.mp4"))
+    assert ed.bin.item(tall).data(0x0101) is not True
 
 
 def test_clip_bin_lists_placed_clips_first(window, media):

@@ -138,9 +138,14 @@ with clips you placed in shots (bold) first.
 - Select clips in the bin and every panel on the timeline that shows one is outlined in amber, with an amber
   bar above its shot.
 - With a shot selected, clips too short to fill it are dimmed and listed after the ones that fit (except the
-  shot's own clips, which stay on top); click a panel of the shot to check against that slot. The shape menu shows only vertical, square (within 5% of 1:1) or horizontal clips.
+  shot's own clips, which stay on top); click a panel of the shot to check against that slot. Vertical clips
+  are grayed out the same way when the selected panel is square or horizontal (or, with a whole shot
+  selected, when none of its panels is tall). The shape menu shows only vertical, square (within 5% of 1:1)
+  or horizontal clips.
 - Drag a clip from the bin, or files from Explorer/Finder, onto a slot. Dropping several clips fills that
-  slot and the ones after it. Dropped files are added to the clip list.
+  slot and the ones after it. Dropped files are added to the clip list. Dragging a vertical clip over a
+  square or wide panel highlights it red; dropping it there marks the panel invalid (red hatching and
+  **✕ vertical**) and the video won't render until you change the clip or the layout.
 - **Fill empty slots** writes the footage auto-fill would choose into every empty slot and pins every shot,
   so you can then swap clips one at a time.
 - **Show footage** draws thumbnails in the shots and makes **Preview animatic** use real footage where a

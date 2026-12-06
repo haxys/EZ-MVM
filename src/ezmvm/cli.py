@@ -56,8 +56,13 @@ def cmd_timeline(args) -> int:
     from .render import Renderer
     from .timeline import describe
 
+    from .timeline.fit import misfits
+
     project = load_project(args.project)
-    print(describe(Renderer(project, animatic=not args.with_clips).timeline()))
+    tl = Renderer(project, animatic=not args.with_clips).timeline()
+    print(describe(tl))
+    for problem in misfits(tl):
+        print(f"invalid: {problem}", file=sys.stderr)
     return 0
 
 
