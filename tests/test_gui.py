@@ -106,7 +106,8 @@ def test_scene_split_dialog_adds_clips(window, media, tmp_path):
 
 def test_scene_split_dialog_defaults_and_shortest_scene(window):
     dlg = window.open_scene_split()
-    assert dlg.sensitivity.value() == 2.0
+    assert dlg.sensitivity.value() == 2.0 and dlg.sensitivity.singleStep() == 0.5
+    assert (dlg.sensitivity.minimum(), dlg.sensitivity.maximum()) == (0.5, 10.0)
     dlg.sensitivity.setValue(3.0)
     dlg.min_length.setValue(1.5)
     opts = dlg.options()

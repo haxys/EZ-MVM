@@ -14,6 +14,11 @@ above the frames around it. So pans and shaky footage, where every frame changes
 returns to the same picture within about 0.35 s doesn't split. Slow fades and dissolves have no single frame
 that jumps, so they stay inside one clip.
 
+**Sensitivity** (0.5 to 10, default 2) sets how much a frame must stand out to count as a cut. At 0.5 only
+cuts where most of the picture changes count, so a cut to a slightly zoomed copy of the same shot can slip by;
+from about 1 such subtle cuts count too; around 5 to 10 a shaky camera or swift move can start splitting, and
+10 fires very often.
+
 **Shortest scene** (`--min-length`, 0.6 s) is a hard floor: no clip shorter than it is ever saved, whichever
 detector you use. A too-short scene merges into the next one, and a too-short last scene joins the one before
 it (judged against where the picture ends, not a soundtrack that runs on past it). In `--fast` mode two cuts
@@ -22,10 +27,10 @@ without gaps, and the log says how many were "too short to keep".
 
 | Option | Default | Effect |
 |---|---|---|
-| `-s` / `--sensitivity` | 2 | Higher finds more cuts, lower only the clearest (0.6 to 5; the app's *Sensitivity*) |
-| `--threshold` | 3 | Advanced: the raw ratio a change must beat nearby frames by (6 ÷ sensitivity); overrides `--sensitivity` |
+| `-s` / `--sensitivity` | 2 | 0.5 to 10 (the app steps by 0.5); higher finds more cuts, see below |
+| `--threshold` | from sensitivity | Advanced: the raw ratio a change must beat nearby frames by; overrides `--sensitivity` |
 | `--min-length` | 0.6 s | Shortest scene; no shorter clip is saved (see above) |
-| `--min-score` | 12 | Smallest change (0-255) that can count as a cut |
+| `--min-score` | from sensitivity | Advanced: smallest change (0-255) that can count as a cut; overrides `--sensitivity` |
 | `--fast` | off | Stream copy instead of re-encoding (see below) |
 | `-r` | off | Include sub-folders, mirrored in OUTPUT |
 | `--overwrite` | off | Redo videos that already have clips in OUTPUT |

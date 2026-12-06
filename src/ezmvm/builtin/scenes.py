@@ -66,25 +66,33 @@ def frame_delta(a: Features, b: Features) -> float:
     return 0.5 * (pixel_delta(a, b) + hist_delta(a, b))
 
 
-#: sensitivity x threshold = this. Sensitivity 2 (the default) is threshold 3; higher sensitivity finds more cuts.
-SENSITIVITY_SCALE = 6.0
+#: Sensitivity runs 0.5 (only cuts where most of the picture changes) to 10 (fires all the time); higher finds
+#: more cuts. It sets both how far a frame must stand out from its neighbours and the smallest change that counts.
 DEFAULT_SENSITIVITY = 2.0
+SENSITIVITY_RANGE = (0.5, 10.0)
 
 
 def sensitivity_to_threshold(sensitivity: float) -> float:
-    """The user-facing Sensitivity (higher = more cuts) as the detector's threshold (lower = more cuts)."""
-    return SENSITIVITY_SCALE / max(float(sensitivity), 1e-3)
+    """How many times above its neighbours a change must be: 9 at 0.5, 5 at 1, 3 at 2, 1.8 at 5, 1.4 at 10."""
+    return 1.0 + 2.0 * DEFAULT_SENSITIVITY / max(float(sensitivity), 1e-3)
+
+
+def sensitivity_to_min_score(sensitivity: float) -> float:
+    """Smallest change (0..255) that can be a cut: 16 at 0.5, 4 at 2 (a cut to a 5% zoom scores ~10)."""
+    return 8.0 / max(float(sensitivity), 1e-3)
 
 
 class AdaptiveSceneDetector(SceneDetector):
     name = "adaptive"
     description = "Hard cuts: HSV + color-histogram change vs. neighbouring frames; ignores pans and flashes"
 
-    def __init__(self, threshold: float | None = None, min_score: float = 12.0, min_length: float = 0.6,
+    def __init__(self, threshold: float | None = None, min_score: float | None = None, min_length: float = 0.6,
                  window: int = 2, flash_window: float = 0.35, sensitivity: float = DEFAULT_SENSITIVITY,
                  **options) -> None:
         if threshold is None:   # a raw threshold wins over sensitivity, for scripts that set it directly
             threshold = sensitivity_to_threshold(sensitivity)
+        if min_score is None:
+            min_score = sensitivity_to_min_score(sensitivity)
         super().__init__(threshold=threshold, min_score=min_score, min_length=min_length, window=window,
                          flash_window=flash_window, **options)
         self.threshold = float(threshold)      # how many times above its neighbours a frame's score must be

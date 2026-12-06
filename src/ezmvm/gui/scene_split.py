@@ -64,8 +64,9 @@ class SceneSplitDialog(QDialog):
         self.detector = QComboBox()
         self.detector.addItems(detectors or ["adaptive"])
         self.detector.setCurrentText("adaptive")
-        self.sensitivity = self._spin(0.6, 5.0, 2.0, 0.1, "Higher finds more cuts (and more false ones); "
-                                                           "lower only the clearest.")
+        self.sensitivity = self._spin(0.5, 10.0, 2.0, 0.5,
+                                      "Higher finds more cuts, including subtle ones (and, up near 5-10, camera "
+                                      "shake); lower keeps only cuts where most of the picture changes.")
         self.min_length = self._spin(0.1, 10.0, 0.6, 0.1, "Scenes shorter than this merge into a neighbour; no clip shorter than this is saved.",
                                      " s")
         self.fast = QCheckBox("Fast (stream copy)")
