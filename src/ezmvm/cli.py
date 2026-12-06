@@ -173,7 +173,8 @@ def cmd_presets(args) -> int:
 def cmd_split(args) -> int:
     from .scenes import SplitOptions, batch_split
 
-    det_opts = {k: v for k, v in (("threshold", args.threshold), ("min_score", args.min_score)) if v is not None}
+    det_opts = {k: v for k, v in (("sensitivity", args.sensitivity), ("threshold", args.threshold),
+                                  ("min_score", args.min_score)) if v is not None}
     opts = SplitOptions(detector=args.detector, detector_options=det_opts, min_length=args.min_length,
                         accurate=not args.fast,
                         recursive=args.recursive, overwrite=args.overwrite, dry_run=args.dry_run)
@@ -432,11 +433,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("input", help="folder of source videos")
     p.add_argument("output", help="folder for the clips (created if missing)")
     p.add_argument("-d", "--detector", default="adaptive", help="scene detector plugin (default: adaptive)")
+    p.add_argument("-s", "--sensitivity", type=float,
+                   help="adaptive, 0.5-10: higher finds more (and subtler) cuts, lower only the clearest (default 2)")
     p.add_argument("--threshold", type=float,
-                   help="adaptive: how many times above nearby frames a change must be to count (default 2; "
-                        "lower finds more cuts)")
+                   help="adaptive, advanced: the raw ratio a change must beat nearby frames by "
+                        "(overrides --sensitivity; lower finds more cuts)")
     p.add_argument("--min-score", type=float,
-                   help="smallest frame change, 0-255, that can be a cut (adaptive default 12, threshold 30)")
+                   help="smallest frame change, 0-255, that can be a cut (overrides --sensitivity; threshold detector: 30)")
     p.add_argument("--min-length", type=float, default=0.6,
                    help="shortest scene in seconds: shorter ones merge into a neighbour and no clip shorter "
                         "than this is saved (default 0.6)")

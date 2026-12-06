@@ -64,8 +64,9 @@ class SceneSplitDialog(QDialog):
         self.detector = QComboBox()
         self.detector.addItems(detectors or ["adaptive"])
         self.detector.setCurrentText("adaptive")
-        self.threshold = self._spin(1.2, 10.0, 2.0, 0.1, "How far above nearby frames a change must be. "
-                                                         "Lower finds more cuts (and more false ones).")
+        self.sensitivity = self._spin(0.5, 10.0, 2.0, 0.5,
+                                      "Higher finds more cuts, including subtle ones (and, up near 5-10, camera "
+                                      "shake); lower keeps only cuts where most of the picture changes.")
         self.min_length = self._spin(0.1, 10.0, 0.6, 0.1, "Scenes shorter than this merge into a neighbour; no clip shorter than this is saved.",
                                      " s")
         self.fast = QCheckBox("Fast (stream copy)")
@@ -81,7 +82,7 @@ class SceneSplitDialog(QDialog):
         form.addRow("Videos in", self.src)
         form.addRow("Clips to", self.dst)
         form.addRow("Detector", self.detector)
-        form.addRow("Sensitivity", self.threshold)
+        form.addRow("Sensitivity", self.sensitivity)
         form.addRow("Shortest scene", self.min_length)
         opts = QHBoxLayout()
         for w in (self.fast, self.recursive, self.overwrite):
@@ -126,7 +127,7 @@ class SceneSplitDialog(QDialog):
         return s
 
     def options(self, dry_run: bool = False) -> SplitOptions:
-        det_opts = {"threshold": self.threshold.value()} if self.detector.currentText() == "adaptive" else {}
+        det_opts = {"sensitivity": self.sensitivity.value()} if self.detector.currentText() == "adaptive" else {}
         return SplitOptions(detector=self.detector.currentText(), detector_options=det_opts,
                             min_length=self.min_length.value(),
                             accurate=not self.fast.isChecked(), recursive=self.recursive.isChecked(),

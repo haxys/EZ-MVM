@@ -11,8 +11,19 @@ also add the new clips to the open project.
 How cuts are found (the `adaptive` scene detector): each frame is compared with the one before on both a
 small HSV copy of the picture and its color histogram, and a cut is called only when that change jumps well
 above the frames around it. So pans and shaky footage, where every frame changes, don't split; a flash that
-returns to the same picture within about 0.35 s doesn't split. Slow fades and dissolves have no single frame
-that jumps, so they stay inside one clip.
+returns to the same picture within about 0.35 s doesn't split.
+
+Fades and dissolves have no single frame that jumps, so from Sensitivity 2.5 up a second check looks for a
+short run of frames that all change a little, and splits it if the run really is a fade: a dissolve splits
+where the mix passes half way, a fade through black splits at the black, and a fade out to black splits where
+the black begins (a fade in from black stays with its scene). Higher sensitivity accepts longer, subtler
+fades (about 1 s at 3, 1.5 s at 5). Below 2.5 fades stay inside one clip, and the edges of a dissolve never
+count as hard cuts.
+
+**Sensitivity** (0.5 to 10, default 2) sets how much a frame must stand out to count as a cut. At 0.5 only
+cuts where most of the picture changes count, so a cut to a slightly zoomed copy of the same shot can slip by;
+from about 1 such subtle cuts count too; from 2.5 quick, bold fades count (see above); around 5 most fades
+count and a shaky camera or swift move can start splitting; 10 fires very often.
 
 **Shortest scene** (`--min-length`, 0.6 s) is a hard floor: no clip shorter than it is ever saved, whichever
 detector you use. A too-short scene merges into the next one, and a too-short last scene joins the one before
@@ -22,9 +33,10 @@ without gaps, and the log says how many were "too short to keep".
 
 | Option | Default | Effect |
 |---|---|---|
-| `--threshold` | 2 | How many times above nearby frames a change must be; lower finds more cuts (the app's *Sensitivity*) |
+| `-s` / `--sensitivity` | 2 | 0.5 to 10 (the app steps by 0.5); higher finds more cuts, see below |
+| `--threshold` | from sensitivity | Advanced: the raw ratio a change must beat nearby frames by; overrides `--sensitivity` |
 | `--min-length` | 0.6 s | Shortest scene; no shorter clip is saved (see above) |
-| `--min-score` | 12 | Smallest change (0-255) that can count as a cut |
+| `--min-score` | from sensitivity | Advanced: smallest change (0-255) that can count as a cut; overrides `--sensitivity` |
 | `--fast` | off | Stream copy instead of re-encoding (see below) |
 | `-r` | off | Include sub-folders, mirrored in OUTPUT |
 | `--overwrite` | off | Redo videos that already have clips in OUTPUT |

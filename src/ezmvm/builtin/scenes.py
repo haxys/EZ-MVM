@@ -10,7 +10,8 @@ camera shake, and on every flash or strobe. These detectors instead:
 * cancel a cut when the picture comes back to where it was within a fraction of a second (a flash);
 * enforce a minimum scene length, so nothing yields micro-clips.
 
-Gradual fades and dissolves have no single frame that jumps, so they stay inside one scene.
+Gradual fades and dissolves have no single frame that jumps. At Sensitivity 2.5 and up the adaptive
+detector also looks for them (see fades.py); below that they stay inside one scene.
 """
 
 from __future__ import annotations
@@ -21,6 +22,8 @@ from collections.abc import Iterable
 import numpy as np
 
 from ezmvm.plugins import Registry, SceneDetector
+
+from .fades import FADES_FROM, FadeFinder
 
 HIST_BINS = (16, 4, 4)  # hue, saturation, value
 
@@ -66,12 +69,34 @@ def frame_delta(a: Features, b: Features) -> float:
     return 0.5 * (pixel_delta(a, b) + hist_delta(a, b))
 
 
+#: Sensitivity runs 0.5 (only cuts where most of the picture changes) to 10 (fires all the time); higher finds
+#: more cuts. It sets both how far a frame must stand out from its neighbours and the smallest change that counts.
+DEFAULT_SENSITIVITY = 2.0
+SENSITIVITY_RANGE = (0.5, 10.0)
+
+
+def sensitivity_to_threshold(sensitivity: float) -> float:
+    """How many times above its neighbours a change must be: 9 at 0.5, 5 at 1, 3 at 2, 1.8 at 5, 1.4 at 10."""
+    return 1.0 + 2.0 * DEFAULT_SENSITIVITY / max(float(sensitivity), 1e-3)
+
+
+def sensitivity_to_min_score(sensitivity: float) -> float:
+    """Smallest change (0..255) that can be a cut: 16 at 0.5, 4 at 2 (a cut to a 5% zoom scores ~10)."""
+    return 8.0 / max(float(sensitivity), 1e-3)
+
+
 class AdaptiveSceneDetector(SceneDetector):
     name = "adaptive"
-    description = "Hard cuts: HSV + color-histogram change vs. neighbouring frames; ignores pans and flashes"
+    description = ("Hard cuts: HSV + color-histogram change vs. neighbouring frames; ignores pans and flashes. "
+                   "From sensitivity 2.5 also dissolves and fades")
 
-    def __init__(self, threshold: float = 2.0, min_score: float = 12.0, min_length: float = 0.6,
-                 window: int = 2, flash_window: float = 0.35, **options) -> None:
+    def __init__(self, threshold: float | None = None, min_score: float | None = None, min_length: float = 0.6,
+                 window: int = 2, flash_window: float = 0.35, sensitivity: float = DEFAULT_SENSITIVITY,
+                 **options) -> None:
+        if threshold is None:   # a raw threshold wins over sensitivity, for scripts that set it directly
+            threshold = sensitivity_to_threshold(sensitivity)
+        if min_score is None:
+            min_score = sensitivity_to_min_score(sensitivity)
         super().__init__(threshold=threshold, min_score=min_score, min_length=min_length, window=window,
                          flash_window=flash_window, **options)
         self.threshold = float(threshold)      # how many times above its neighbours a frame's score must be
@@ -79,6 +104,9 @@ class AdaptiveSceneDetector(SceneDetector):
         self.min_length = float(min_length)    # seconds; shorter scenes are merged into the next one
         self.window = max(1, int(window))      # neighbouring frames on each side used as the baseline
         self.flash_window = float(flash_window)
+        self.fades = float(sensitivity) >= FADES_FROM     # also split at dissolves and fades
+        self.use_runs = True                               # watch gradual runs (False: plain per-frame test)
+        self.sensitivity = float(sensitivity)
 
     # ------------------------------------------------------------------ scoring
     def is_cut(self, scores: list[float], c: int) -> bool:
@@ -137,11 +165,17 @@ class AdaptiveSceneDetector(SceneDetector):
                         cuts.append(k)
 
         prev: Features | None = None
+        fades = FadeFinder(self.sensitivity, judge_fades=self.fades) if self.use_runs else None
+        step: float | None = None
         i = -1
         for i, (t, rgb) in enumerate(frames):
             feat = Features(rgb)
             times.append(float(t))
             scores.append(frame_delta(prev, feat) if prev is not None else 0.0)
+            if step is None and len(times) >= 8:
+                step = float(np.median(np.diff(times))) or 1 / 30
+            if fades is not None:
+                fades.push(float(t), rgb, scores[-1], step)
             prev = feat
             buf.append((i, feat))
             if flash_frames is None and len(times) >= 8:
@@ -163,7 +197,12 @@ class AdaptiveSceneDetector(SceneDetector):
                 self.flash_window = saved
         else:
             process(i, final=True)
-        return self._enforce_length([times[k] for k in sorted(set(cuts))], times, duration)
+        if fades is None:
+            found = [times[k] for k in sorted(set(cuts))]
+        else:
+            fades.finish()   # a "hard cut" on the edge of a dissolve is the dissolve's business
+            found = sorted({times[k] for k in set(cuts) if not fades.is_gradual(k, scores[k])} | set(fades.cuts))
+        return self._enforce_length(found, times, duration)
 
     def _enforce_length(self, cut_times: list[float], times: list[float], duration: float | None) -> list[float]:
         end = duration if duration else (times[-1] + (times[-1] - times[-2] if len(times) > 1 else 0.0))
@@ -186,8 +225,10 @@ class ThresholdSceneDetector(AdaptiveSceneDetector):
 
     def __init__(self, min_score: float = 30.0, min_length: float = 0.6, **options) -> None:
         options.pop("threshold", None)  # no adaptive ratio here
+        options.pop("sensitivity", None)
         options.pop("flash_window", None)
         super().__init__(threshold=1.0, min_score=min_score, min_length=min_length, flash_window=0.0, **options)
+        self.fades = self.use_runs = False
 
     def is_cut(self, scores: list[float], c: int) -> bool:
         return c >= 1 and scores[c] >= self.min_score
