@@ -61,7 +61,7 @@ def cast_slots(project: Project, drafts: Sequence[ShotDraft], shots: list[Timeli
                              if k else "it is the first shot")
                     raise ValueError(f"Shot '{d.label}': slot '{slot_name}' follows '{spec.follow}', but {where}")
                 shot.slots.append(Slot(None, 0.0, "", "", sync=False, follows=prev_names.index(spec.follow),
-                                       name=slot_name, follow=spec.follow))
+                                       name=slot_name, follow=spec.follow, align=spec.align))
                 follows.append((k, j, spec))
                 continue
             label = spec.label or (d.label if len(names) == 1 else f"{d.label} · {slot_name}")
@@ -72,7 +72,8 @@ def cast_slots(project: Project, drafts: Sequence[ShotDraft], shots: list[Timeli
                 label, path = spec.label or Path(spec.clip).name, None
             shot.slots.append(Slot(path, spec.start, label, spec.color or shade(color, j), sync=spec.sync is not False,
                                    audio=bool(spec.audio),
-                                   volume=spec.volume if spec.volume is not None else 1.0, name=slot_name))
+                                   volume=spec.volume if spec.volume is not None else 1.0, name=slot_name,
+                                   align=spec.align))
             # Labels are choreography notes; only an explicit color keeps a slot a color field.
             if path is None and not spec.color and clips:
                 needs.append((k, j))

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ..grid import GRIDS, SUBDIVISIONS, parse_meter
-from .model import CREDITS_PLACEMENTS, ENERGY_LEVELS, Project, credits_background_image
+from .model import ALIGNMENTS, CREDITS_PLACEMENTS, ENERGY_LEVELS, Project, credits_background_image
 
 
 def problems(project: Project, animatic: bool = False) -> list[str]:
@@ -62,6 +62,8 @@ def problems(project: Project, animatic: bool = False) -> list[str]:
             for sl in sh.slots:
                 if sl.volume is not None and not 0 <= sl.volume <= 4:
                     out.append(f"Slot volume must be between 0 and 4 (section '{sec.name}').")
+                if sl.align is not None and sl.align not in ALIGNMENTS:
+                    out.append(f"Slot align must be left, center or right (section '{sec.name}').")
     if project.credits:
         cr = project.credits
         if cr.placement not in CREDITS_PLACEMENTS:

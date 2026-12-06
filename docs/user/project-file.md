@@ -152,6 +152,7 @@ A slot:
 | `sync` | `false` keeps the in-point exactly as set (no visual beat sync) |
 | `audio`, `volume` | Play the clip's own sound, at this level (1.0 = as recorded) |
 | `follow` | Name of a slot in the previous shot whose clip carries on here; see [Continuing a clip](choreography.md#continuing-a-clip-across-a-cut) |
+| `align` | `"left"`, `"center"` or `"right"`: which side of a clip wider than its panel stays in view (default centred; a continued clip keeps its place unless set) |
 
 ## [clip_sync]
 

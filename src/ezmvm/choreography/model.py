@@ -116,6 +116,7 @@ class VarietySettings:
 
 
 ENERGY_LEVELS = ("low", "mid", "high")  # a section's energy, as auto sections measures it
+ALIGNMENTS = ("left", "center", "right")  # SlotSpec.align
 LEAD_IN = "Lead-in"  # name of the section before the first beat (auto sections makes one for a pickup)
 
 # What Wild Card turns on. Not swing: that is the song's (or section's) feel, not a creative variation.
@@ -232,6 +233,9 @@ class SlotSpec:
     # Name of a slot in the previous shot (e.g. "left") whose clip carries on here, from where it left off,
     # at the same speed. Overrides clip/start/sync. `audio`/`volume` default to that slot's.
     follow: str | None = None
+    # Which side of a clip wider than its panel stays in view: "left", "center" or "right". Default: centred;
+    # a slot that follows keeps the clip where it was on screen unless this is set (then it re-frames at the cut).
+    align: str | None = None
 
 
 @dataclass

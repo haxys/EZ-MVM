@@ -960,3 +960,18 @@ def test_clip_beats_long_status_wraps_without_widening(window, media):
     assert dlg.status.wordWrap()
     assert dlg.minimumSizeHint().width() == before
     dlg.close()
+
+
+def test_slot_align_dropdown(window, media):
+    from PySide6.QtWidgets import QComboBox
+
+    ed = window.timeline
+    ed.select_shot(0)
+    ed.inspector.h_layout.setCurrentText("triptych")
+    ed.assign_clips(0, 0, [str(media / "a.mp4")])
+    align = ed.inspector.findChild(QComboBox, "slot0.align")
+    assert align.currentData() is None and align.findData("center") < 0  # fresh clips: Center is the default
+    align.setCurrentIndex(align.findData("right"))
+    assert window.project_from_widgets().sections[0].shots[0].slots[0].align == "right"
+    assert ed.tl.shots[0].slots[0].align == "right"
+    assert ed.inspector.findChild(QComboBox, "slot0.align").currentData() == "right"  # survives the rebuild
