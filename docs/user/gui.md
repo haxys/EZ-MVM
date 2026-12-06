@@ -72,6 +72,12 @@ its flag (it moves freely, without snapping) or press **[** and **]**. If the so
 the lead-in's end with it, exactly. **Re-detect beats** keeps your key beats and lines the new beats up to
 them.
 
+**Missed beats.** Detection can lose a beat where the music goes quiet, which would push every later bar a
+beat late. Where the tempo is steady on both sides, a gap that is (nearly) a whole number of beats long gets
+its missing beats back, evenly spaced between the beats either side, even across a silent bar or two. Detected
+beats are never moved. A gap that isn't a whole number of beats, or where the tempo changes, is left as it is:
+put a key beat on the next real beat there.
+
 **Sections.** Right-click the section lane to add, rename or delete sections, or to suggest them from the
 song. Drag the white handles to move a boundary; it lands on the nearest line of the toolbar grid (beat, half
 beat...; hold **Alt** to drag freely). Click a

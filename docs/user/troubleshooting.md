@@ -43,6 +43,10 @@ beat is always bar 1. Without one, bars count from the first section that starts
 least a bar, and run on from there, so start that section on a "one". When the song starts on a pickup,
 Suggest sections adds a short `Lead-in` section for it, and its end is the first beat.
 
+**A bar ends a beat late after a quiet spot.** Missed beats in a steady tempo are filled in automatically
+(see [Missed beats](gui.md#timeline)). If the gap isn't filled, the beat around it shifted or the tempo
+changed there: put a key beat on the first real beat after the gap.
+
 **The `librosa` detector fails.** It's optional: `uv sync --extra gui --extra librosa`.
 
 ## Clips

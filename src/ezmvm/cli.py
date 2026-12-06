@@ -82,6 +82,7 @@ def cmd_export(args) -> int:
 def cmd_beats(args) -> int:
     from .song import analyse_song
     from .timeline.key_beats import anchor_beats, resolve_keys
+    from .timeline.missed_beats import fill_missed_beats
 
     if args.project:
         project = load_project(args.project)
@@ -94,7 +95,7 @@ def cmd_beats(args) -> int:
     project.beats.key_beats += list(args.key_beat or [])
     song = analyse_song(project)
     keys = resolve_keys(project, song.beats)
-    beats, duration = anchor_beats(song.beats, keys, song.duration), song.duration
+    beats, duration = fill_missed_beats(anchor_beats(song.beats, keys, song.duration)), song.duration
     if song.bpm is not None:
         print(f"{len(beats)} beats in {duration:.1f}s, ~{song.bpm:.1f} BPM")
     else:
