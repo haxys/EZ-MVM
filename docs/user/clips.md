@@ -11,13 +11,19 @@ also add the new clips to the open project.
 How cuts are found (the `adaptive` scene detector): each frame is compared with the one before on both a
 small HSV copy of the picture and its color histogram, and a cut is called only when that change jumps well
 above the frames around it. So pans and shaky footage, where every frame changes, don't split; a flash that
-returns to the same picture within about 0.35 s doesn't split; and scenes shorter than 0.6 s merge into the
-next. Slow fades and dissolves have no single frame that jumps, so they stay inside one clip.
+returns to the same picture within about 0.35 s doesn't split. Slow fades and dissolves have no single frame
+that jumps, so they stay inside one clip.
+
+**Shortest scene** (`--min-length`, 0.6 s) is a hard floor: no clip shorter than it is ever saved, whichever
+detector you use. A too-short scene merges into the next one, and a too-short last scene joins the one before
+it (judged against where the picture ends, not a soundtrack that runs on past it). In `--fast` mode two cuts
+can snap to keyframes close together; any sliver that makes is deleted, the remaining clips are renumbered
+without gaps, and the log says how many were "too short to keep".
 
 | Option | Default | Effect |
 |---|---|---|
-| `--threshold` | 3 | How many times above nearby frames a change must be; lower finds more cuts |
-| `--min-length` | 0.6 s | Shortest scene; shorter ones merge into the next |
+| `--threshold` | 2 | How many times above nearby frames a change must be; lower finds more cuts (the app's *Sensitivity*) |
+| `--min-length` | 0.6 s | Shortest scene; no shorter clip is saved (see above) |
 | `--min-score` | 12 | Smallest change (0-255) that can count as a cut |
 | `--fast` | off | Stream copy instead of re-encoding (see below) |
 | `-r` | off | Include sub-folders, mirrored in OUTPUT |
@@ -32,11 +38,16 @@ first frames of the next scene.
 
 ### Missed a cut?
 
-Split a clip by hand: double-click it on the *Music & clips* tab (or in the Timeline's clip bin), step to the
-first frame of the new scene with ←/→, and press **✂ Split here** (**C**). The two parts are saved next to
-the clip as `<clip>_a.mp4` and `<clip>_b.mp4` (frame-accurate, re-encoded as above) and take its place in
-the clip list; the original file is kept, and its marked beats go with the part they fall in. The dialog
-moves on to the second part, so you can keep going.
+Split a clip by hand, into as many parts as you like: double-click it on the *Music & clips* tab (or in
+the Timeline's clip bin), step to the first frame of a new scene with ←/→, and press **✂ Cut here** (**C**).
+A red dashed line marks the cut; nothing is written yet. Mark every cut you want the same way. To take one
+back, press **C** again on its frame or right-click it and choose **Remove cut**; **Cancel cuts** drops them
+all. Cuts stay marked on their clip while you move between clips.
+
+When the cuts look right, press **Commit cuts…** and confirm. The parts are saved next to the clip as
+`<clip>_a.mp4`, `<clip>_b.mp4`, `<clip>_c.mp4`… (frame-accurate, re-encoded as above) and take its place in
+the clip list; the original file is kept, and its marked beats go with the part they fall in. The dialog then
+shows the first part (PgDn for the next). Closing the dialog with uncommitted cuts asks before dropping them.
 
 From the CLI: `ezmvm cut CLIP SECONDS... [--project P] [--fast]`.
 
@@ -56,7 +67,7 @@ in the Timeline's clip bin).
 | , / . | Nudge the selected marker a frame |
 | Delete / Backspace | Remove the selected marker |
 | PgUp / PgDn | Previous / next clip, to work through a folder of scenes |
-| C | Split the clip here |
+| C | Mark a cut here (again on the same frame: remove it); **Commit cuts…** writes the parts |
 
 Drag markers to move them. **Snap taps to motion** (on by default) moves a tap, which lands a little late
 when made while watching, back to the strongest moment of impact in the quarter second before it, when

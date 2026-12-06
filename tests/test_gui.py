@@ -104,6 +104,15 @@ def test_scene_split_dialog_adds_clips(window, media, tmp_path):
     dlg.close()
 
 
+def test_scene_split_dialog_defaults_and_shortest_scene(window):
+    dlg = window.open_scene_split()
+    assert dlg.threshold.value() == 2.0
+    dlg.min_length.setValue(1.5)
+    opts = dlg.options()
+    assert opts.min_length == 1.5 and "min_length" not in opts.detector_options
+    dlg.close()
+
+
 def test_mark_clip_beats_dialog(window, media, tmp_path):
     window.add_clip_paths([str(media / "bounce.mp4"), str(media / "a.mp4")])
     dlg = window.open_clip_beats(0)
@@ -444,7 +453,7 @@ def test_number_fields_commit_when_finished(window):
         assert not spin.keyboardTracking()
 
 
-def test_split_a_clip_by_hand_in_the_beats_dialog(window, media, tmp_path):
+def _long_clip(window, media, tmp_path):
     import shutil
 
     src = tmp_path / "long.mp4"
@@ -452,29 +461,82 @@ def test_split_a_clip_by_hand_in_the_beats_dialog(window, media, tmp_path):
     window.add_clip_paths([str(src)])
     row = window.clip_list.count() - 1
     window.clip_list.set_clip(row, window.clip_at(row).__class__(str(src), beats=[1.0, 3.0]))
+    return src, row
+
+
+def test_cuts_are_marked_first_and_only_written_on_commit(window, media, tmp_path):
+    src, row = _long_clip(window, media, tmp_path)
     dlg = window.open_clip_beats(row)
-    assert dlg.split_btn.isVisibleTo(dlg)
+    assert dlg.cut_btn.isVisibleTo(dlg) and not dlg.commit_btn.isEnabled()
     dlg.seek(2.013)  # snapped to the start of the frame on screen
     assert dlg.split_point() == 2.0
-    assert dlg.split(wait=True)
+    assert dlg.toggle_cut() == ("added", 2.0)
+    dlg.seek(3.6)
+    dlg.toggle_cut()
+    dlg.seek(1.0)
+    dlg.toggle_cut()
+    assert dlg.strip.cuts == [1.0, 2.0, 3.6] and dlg.commit_btn.isEnabled()
+    assert dlg.toggle_cut() == ("removed", 1.0)  # C on a cut frame takes it away again
+    assert dlg.strip.remove_cut_near(dlg.strip.x_at(3.6)) == 3.6  # as right-click > Remove cut does
+    dlg.seek(3.6)
+    dlg.toggle_cut()
+    assert sorted(p.name for p in tmp_path.glob("*.mp4")) == ["long.mp4"]  # nothing written yet
+    asked = []
+    dlg.ask = lambda title, text: asked.append(text) or False  # "No" keeps the cuts pending
+    assert not dlg.commit(wait=True)
+    assert "3 clips" in asked[0] and dlg.strip.cuts == [2.0, 3.6]
+    dlg.ask = lambda title, text: True
+    assert dlg.commit(wait=True)
     names = [window.clip_at(i).path for i in range(window.clip_list.count())]
-    assert names[row:] == [str(tmp_path / "long_a.mp4"), str(tmp_path / "long_b.mp4")]
-    assert window.clip_at(row).beats == [1.0] and window.clip_at(row + 1).beats == [1.0]
-    assert dlg.index == row + 1 and "long_b.mp4" in dlg.title.text()  # carries on with the second part
-    # In the app the cut runs in the background, and moving between clips waits for it.
+    assert names[row:] == [str(tmp_path / f"long_{x}.mp4") for x in "abc"]
+    assert [window.clip_at(row + k).beats for k in range(3)] == [[1.0], [1.0], []]
+    assert src.exists()  # the original is kept
+    assert dlg.index == row and "long_a.mp4" in dlg.title.text() and dlg.strip.cuts == []
+
+
+def test_cancel_cuts_discards_them_and_cuts_wait_per_clip(window, media, tmp_path):
+    src, row = _long_clip(window, media, tmp_path)
+    window.add_clip_paths([str(media / "b.mp4")])
+    dlg = window.open_clip_beats(row)
+    dlg.seek(2.0)
+    dlg.toggle_cut()
+    dlg.show_clip(row + 1)
+    assert dlg.strip.cuts == [] and not dlg.commit_btn.isEnabled()
+    dlg.show_clip(row)
+    assert dlg.strip.cuts == [2.0]  # still pending on its own clip
+    dlg.cancel_cuts()
+    assert dlg.strip.cuts == [] and not dlg.cancel_cuts_btn.isEnabled()
+    dlg.seek(2.0)
+    dlg.toggle_cut()
+    asked = []
+    dlg.ask = lambda title, text: asked.append(text) or False
+    dlg.accept()  # closing with cuts pending asks before dropping them
+    assert dlg.isVisible() and "1 uncommitted cut" in asked[0]
+    dlg.ask = lambda title, text: True
+    dlg.reject()
+    assert not dlg.isVisible()
+    assert window.clip_list.count() == row + 2
+    assert sorted(p.name for p in tmp_path.glob("*.mp4")) == ["long.mp4"]
+
+
+def test_commit_runs_in_the_background_and_holds_navigation(window, media, tmp_path):
     from PySide6.QtTest import QTest
-    dlg.seek(1.5)
-    assert dlg.split() and not dlg.next_btn.isEnabled()
+
+    src, row = _long_clip(window, media, tmp_path)
+    dlg = window.open_clip_beats(row)
+    dlg.ask = lambda title, text: True
+    dlg.seek(2.5)
+    dlg.toggle_cut()
+    assert dlg.commit() and dlg.splitting and not dlg.cut_btn.isEnabled()
     for _ in range(600):
         if not dlg.splitting:
             break
         QTest.qWait(50)
     assert not dlg.splitting
     assert [window.clip_at(i).path for i in range(row, window.clip_list.count())] == [
-        str(tmp_path / n) for n in ("long_a.mp4", "long_b_a.mp4", "long_b_b.mp4")]
-    dlg.reject()  # Cancel keeps the cut
-    assert window.clip_list.count() == row + 3
-    assert any(c.path.endswith("long_b_b.mp4") for c in window.project_from_widgets().clips)
+        str(tmp_path / n) for n in ("long_a.mp4", "long_b.mp4")]
+    dlg.reject()  # closing the dialog keeps committed cuts
+    assert any(c.path.endswith("long_b.mp4") for c in window.project_from_widgets().clips)
 
 
 def test_section_variety_override(window):
@@ -621,3 +683,112 @@ def test_effects_editor_builds_controls_for_every_effect(app):
     ed.set_specs([EffectSpec("beat_shake", {"amount": 0.025}), EffectSpec("beat_pop", {"bounce": 0.3})])
     assert {s.type: s.options for s in ed.specs()} == {"beat_pop": {"bounce": 0.3},
                                                         "beat_shake": {"amount": 0.025}}
+
+
+def test_play_restarts_from_the_clicked_point(window):
+    ed = window.timeline
+    ed.seek(3.0)  # what a click on the ruler or waveform does
+    assert ed.canvas.play_start.at == 3.0 and ed.canvas.playhead == 3.0
+    ed.canvas.grab()  # paints the start marker
+    ed.canvas.playhead = 7.0  # playback ran on and paused here
+    if ed.player is None:
+        pytest.skip("no audio playback on this machine")
+    ed.toggle_play()
+    assert ed.canvas.playhead == 3.0
+    ed.toggle_play()
+    ed.seek(5.0)
+    assert ed.canvas.play_start.at == 5.0
+
+
+def test_layout_change_repairs_continued_slots_instead_of_freezing(window):
+    """A layout change that leaves the next shot continuing a slot that's gone used to make every later
+    edit (even dragging a section boundary) fail with a composition warning. Now the link is dropped."""
+    from ezmvm.config import SlotSpec
+    ed = window.timeline
+    ed.select_shot(1)
+    ed.inspector.h_layout.setCurrentText("wide_left")
+    ed.select_shot(2)
+    ed.inspector.h_layout.setCurrentText("split")
+    p = window._loaded
+    p.sections[0].shots[2].layout = None
+    p.sections[0].shots[2].slots = [SlotSpec(follow="narrow")]
+    ed.refresh()
+    assert ed.tl.shots[2].slots[0].follow == "narrow"
+    ed.select_shot(1)
+    ed.inspector.h_layout.setCurrentText("split")
+    assert ed.tl.shots[1].layout == "split" and ed.tl.shots[2].slots[0].follow is None
+    assert "no longer continues 'narrow'" in ed.status.text()
+    ed.add_section(4.0)
+    ed._drag_boundary(1, 5.0, True)
+    assert [s.start for s in ed.tl.sections] == [0.0, 5.0]
+
+
+def test_an_edit_the_timeline_cannot_build_is_undone(window):
+    ed = window.timeline
+    before = window._loaded.sections[0].layout
+    assert not ed.apply(lambda p, tl: setattr(p.sections[0], "layout", "no_such_layout"))
+    assert window._loaded.sections[0].layout == before
+    assert "undone" in ed.status.text() and ed.tl is not None
+
+
+def test_boundary_drag_snaps_to_the_grid(window):
+    """Dragged boundaries land on the toolbar grid (here beats, every 0.5 s), however far the pointer is."""
+    ed = window.timeline
+    ed.add_section(4.0)
+    ed.grid_box.setCurrentIndex(ed.grid_box.findData(1))
+    ed._drag_boundary(1, 5.2, True)
+    assert window._loaded.sections[1].start == 5.0
+    ed._drag_boundary(1, 5.3, True)
+    assert window._loaded.sections[1].start == 5.5
+
+
+def test_slot_edit_on_a_generated_shot_keeps_the_picked_clip(window, media):
+    ed = window.timeline
+    ed.add_clips_cb([str(media / "a.mp4"), str(media / "talk.mp4")])
+    ed.footage_box.setChecked(True)
+    picked = ed.tl.shots[2].slots[0].clip
+    assert picked is not None and ed.tl.shots[2].spec_index is None
+    ed.select_shot(2)
+    ed.inspector.findChild(QtWidgets.QCheckBox, "slot0.sync").setChecked(False)
+    spec = window._loaded.sections[0].shots[2].slots[0]
+    assert spec.sync is False and spec.clip is not None and ed.tl.shots[2].slots[0].clip == picked
+
+
+def test_song_trim_boxes_step_a_tenth_of_a_second(window):
+    assert window.media.audio_start.singleStep() == 0.1
+    assert window.media.audio_end.singleStep() == 0.1
+
+
+def test_arrow_keys_step_the_play_start_along_the_grid(window):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    ed = window.timeline
+    canvas = ed.canvas
+    beats, downs = ed.tl.beats, ed.tl.downbeats
+    ed.seek(float(beats[2]))
+    QTest.keyClick(canvas, Qt.Key.Key_Right)
+    assert canvas.play_start.at == pytest.approx(beats[3]) and canvas.playhead == canvas.play_start.at
+    QTest.keyClick(canvas, Qt.Key.Key_Left)
+    QTest.keyClick(canvas, Qt.Key.Key_Left)
+    assert canvas.play_start.at == pytest.approx(beats[1])
+    QTest.keyClick(canvas, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+    assert canvas.play_start.at == pytest.approx(beats[1] + (beats[2] - beats[1]) / 8)
+    ed.seek(float(downs[0]))
+    QTest.keyClick(canvas, Qt.Key.Key_Right, Qt.KeyboardModifier.ControlModifier)
+    assert canvas.play_start.at == pytest.approx(downs[1])
+    QTest.keyClick(canvas, Qt.Key.Key_Right, Qt.KeyboardModifier.MetaModifier)  # Ctrl on a Mac keyboard
+    assert canvas.play_start.at == pytest.approx(downs[2])
+
+
+def test_zoom_buttons_keep_the_playhead_in_view(window):
+    ed = window.timeline
+    window.resize(1000, 700)
+    window.show()
+    ed.seek(ed.tl.duration * 0.6)
+    ed.zoom(4.0)
+    bar = ed.scroll_area.horizontalScrollBar()
+    view = ed.scroll_area.viewport().width()
+    x = ed.canvas.x_at(ed.canvas.playhead)
+    assert bar.maximum() > bar.value() > 0  # not pinned at either end, so it can be centred
+    assert abs(x - (bar.value() + view / 2)) <= 2

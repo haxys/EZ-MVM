@@ -17,6 +17,7 @@ import numpy as np
 
 from .choreography import Project, SectionSpec, ShotSpec, SlotSpec
 from .grid import SUBDIVISION_NAMES, tidy
+from .plugins import Registry
 from .timeline import Timeline
 from .timeline.colors import SECTION_COLORS
 
@@ -205,6 +206,66 @@ def set_slot(shot: ShotSpec, slot_index: int, **changes) -> None:
         shot.slots.append(SlotSpec())
     for key, value in changes.items():
         setattr(shot.slots[slot_index], key, value)
+
+
+def edit_slot(project: Project, tl: Timeline, shot_index: int, slot_index: int, **changes) -> None:
+    """Change fields of one slot of a shot (as set_slot), pinning the shot first.
+
+    A slot showing footage the sequencer picked keeps that clip (and its in-point) once edited, so a change
+    to its start, beat sync or sound applies to what's on screen rather than being lost to the next pick.
+    Choosing a clip, continuing the previous shot or renaming the slot doesn't keep the pick.
+    """
+    sec_i, shot_i = pin_shot(project, tl, shot_index)
+    spec = project.sections[sec_i].shots[shot_i]
+    shown = tl.shots[shot_index].slots
+    own = spec.slots[slot_index] if slot_index < len(spec.slots) else None
+    picked = shown[slot_index] if slot_index < len(shown) else None
+    if (picked is not None and picked.clip is not None and picked.follows is None
+            and not {"clip", "follow", "label"} & changes.keys() and not (own and (own.clip or own.follow))):
+        set_slot(spec, slot_index, clip=project_path(project, picked.clip), start=round(picked.start, 3))
+    set_slot(spec, slot_index, **changes)
+
+
+def repair_follows(project: Project, registry: Registry, tl: Timeline | None) -> list[str]:
+    """Stop slots continuing ("follow") a slot their previous shot no longer has, e.g. after that shot's
+    layout changed. Such a slot gets its own clip again. Returns a note for each slot changed.
+
+    The previous shot of a section's first shot is in the section before, which may be generated: `tl`
+    (the timeline as last built) says what it is; without one, those shots are left alone.
+    """
+    def slots_of(layout: str) -> list[str] | None:
+        try:
+            return list(registry.get("layouts", layout).slots)
+        except Exception:
+            return None  # unknown layout (a missing plugin): the resolver reports it
+
+    def layout_before_section(i: int) -> str | None:
+        """Layout of the shot before section i's first shot: "" for the song's first, None if unknown."""
+        if i == 0:
+            return ""
+        if tl is None:
+            return None
+        firsts = [k for k, s in enumerate(tl.shots) if tl.sections[s.section].spec_index == i]
+        return tl.shots[firsts[0] - 1].layout if firsts and firsts[0] > 0 else None
+
+    notes = []
+    for i, spec in enumerate(project.sections):
+        for n, shot in enumerate(spec.shots):
+            if not any(sl.follow for sl in shot.slots):
+                continue
+            prev_layout = (spec.shots[n - 1].layout or spec.layout) if n else layout_before_section(i)
+            prev = (slots_of(prev_layout) if prev_layout else []) if prev_layout is not None else None
+            if prev is None:
+                continue
+            names = slots_of(shot.layout or spec.layout) or []
+            for j, sl in enumerate(shot.slots):
+                if sl.follow and sl.follow not in prev:
+                    name = names[j] if j < len(names) else str(j + 1)
+                    label = shot.label or f"{spec.name} {n + 1}"
+                    why = f"the shot before is {prev_layout}" if prev_layout else "it starts the song"
+                    notes.append(f"'{label}': slot '{name}' no longer continues '{sl.follow}' ({why})")
+                    sl.follow = None
+    return notes
 
 
 def clear_slot(project: Project, tl: Timeline, shot_index: int, slot_index: int | None = None) -> None:

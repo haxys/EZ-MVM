@@ -81,7 +81,8 @@ the grid is spaced evenly, so it follows a drifting tempo.
 ## Continuing a clip across a cut
 
 A slot with `follow = "<slot name>"` keeps playing the clip from that slot of the previous shot, from where it
-left off and at the same speed (its sound too). In the app it's the slot's **Continues** setting.
+left off and at the same speed (its sound too). In the app it's the slot's **Continues** setting. The previous
+shot must have a slot of that name; when an edit in the app changes that (a new layout), the link is dropped.
 
 A continued clip also keeps its place on screen: the new panel is a window onto the same picture, so the
 footage doesn't move. Full frame to `wide_left` keeps the clip's left edge on the frame's left edge, and a

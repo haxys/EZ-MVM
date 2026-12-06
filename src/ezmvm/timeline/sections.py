@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..choreography import Project, SectionSpec
-from ..grid import BEAT_TOLERANCE, section_meter
+from ..grid import BEAT_TOLERANCE, LATE_START, section_meter
 from .colors import SECTION_COLORS
 from .model import TimelineSection
 
@@ -68,9 +68,11 @@ def number_bars(sections: list[TimelineSection]) -> None:
     Bars run on across consecutive sections in the same time signature, so a section boundary never moves
     the downbeats, even when it sits a hair after a beat (that beat then belongs to the section before) or
     the section has its own BPM grid. Within such a run, the grid is anchored on the first section that
-    starts on a beat (within BEAT_TOLERANCE) and holds at least a bar of beats: a short pickup section
-    before it can't anchor it. With no such section the run counts from its first beat. A section that
-    changes the time signature starts a new bar on its first beat. Bar numbers run on through the song.
+    starts on a beat and holds at least a bar of beats: a short pickup section before it can't anchor it.
+    "Starts on a beat" is elastic (see `_start_beat`): a section placed a little after a beat, so that it opens
+    with nearly a full beat of silence, starts on that earlier beat. With no such section the run counts from
+    its first beat. A section that changes the time signature starts a new bar on its first beat (again with
+    that elasticity). Bar numbers run on through the song.
     """
     runs: list[list[TimelineSection]] = []
     for sec in sections:
@@ -96,16 +98,36 @@ def number_bars(sections: list[TimelineSection]) -> None:
         times = np.concatenate([s.beats for s in run]) if any(len(s.beats) for s in run) else np.array([])
         index = np.concatenate([base + np.arange(len(s.beats)) for s, base in zip(run, bases)]) \
             if len(times) else np.array([], dtype=int)
-        anchor = next((base for s, base in zip(run, bases) if len(s.beats)), 0)
-        if r == 0:  # a meter change anchors on its first beat; the song's first run on its first true "one"
-            for sec in run:
-                if len(sec.beats) < bpb:
-                    continue
-                near = np.flatnonzero(np.abs(times - sec.start) <= BEAT_TOLERANCE)
-                if len(near):
-                    anchor = int(index[near[0]])
+        first = next(((s, base) for s, base in zip(run, bases) if len(s.beats)), None)
+        anchor = 0 if first is None else first[1]
+        if r == 0:  # the song's first run anchors on its first true "one"
+            for sec, base in zip(run, bases):
+                if len(sec.beats) >= bpb and (start := _start_beat(sec, base, times, index, period)) is not None:
+                    anchor = start
                     break
+        elif first is not None and first[0] is run[0]:  # a meter change anchors on its first beat
+            start = _start_beat(run[0], first[1], times, index, period)
+            anchor = first[1] if start is None else start
         for sec, base in zip(run, bases):
             sec.bar_phase = (anchor - base) % bpb
             sec.first_bar = bars_so_far + 1
             bars_so_far += len(sec.downbeats)
+
+
+def _start_beat(sec: TimelineSection, base: int, times: np.ndarray, index: np.ndarray,
+                period: float | None) -> int | None:
+    """Run-wide index of the beat `sec` starts on, or None if it starts between beats.
+
+    A beat within BEAT_TOLERANCE of the start counts. So does the beat a period before the section's first
+    beat when the section opens with nearly a full beat of silence (at least 1 - LATE_START of a beat): the
+    section was placed a little after that beat, which then belongs to the section before or wasn't detected.
+    """
+    near = np.flatnonzero(np.abs(times - sec.start) <= BEAT_TOLERANCE)
+    if len(near):
+        return int(index[near[0]])
+    b = sec.beats
+    if len(b) > 1:
+        period = float(np.median(np.diff(b)))
+    if len(b) and period and period * (1 - LATE_START) <= b[0] - sec.start <= period + BEAT_TOLERANCE:
+        return base - 1
+    return None

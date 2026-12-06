@@ -29,6 +29,9 @@ SUBDIVISIONS = (1, 2, 3, 4)       # grid resolutions: whole, half, third, quarte
 SUBDIVISION_NAMES = {1: "beat", 2: "½ beat", 3: "⅓ beat", 4: "¼ beat"}
 TIME_SIGNATURES = ("2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "9/8", "12/8")  # suggestions, not a limit
 BEAT_TOLERANCE = 0.05             # seconds: a time this close before a beat counts as on it
+# A section that opens with at least (1 - LATE_START) of a beat of silence before its first beat started a
+# little after a beat that fell just before it: that earlier beat is its "one" (bar grid anchoring).
+LATE_START = 0.25                 # beats
 # Beat fractions a position can sit on (the union of the half, third and quarter grids).
 _FRACTIONS = (0.0, 0.25, 1 / 3, 0.5, 2 / 3, 0.75, 1.0)
 

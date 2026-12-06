@@ -64,9 +64,9 @@ class SceneSplitDialog(QDialog):
         self.detector = QComboBox()
         self.detector.addItems(detectors or ["adaptive"])
         self.detector.setCurrentText("adaptive")
-        self.threshold = self._spin(1.2, 10.0, 3.0, 0.1, "How far above nearby frames a change must be. "
+        self.threshold = self._spin(1.2, 10.0, 2.0, 0.1, "How far above nearby frames a change must be. "
                                                          "Lower finds more cuts (and more false ones).")
-        self.min_length = self._spin(0.1, 10.0, 0.6, 0.1, "Scenes shorter than this merge into the next one.",
+        self.min_length = self._spin(0.1, 10.0, 0.6, 0.1, "Scenes shorter than this merge into a neighbour; no clip shorter than this is saved.",
                                      " s")
         self.fast = QCheckBox("Fast (stream copy)")
         self.fast.setToolTip("Lossless and much faster, but each cut snaps to the next keyframe, so a clip can "
@@ -126,10 +126,9 @@ class SceneSplitDialog(QDialog):
         return s
 
     def options(self, dry_run: bool = False) -> SplitOptions:
-        det_opts = {"min_length": self.min_length.value()}
-        if self.detector.currentText() == "adaptive":
-            det_opts["threshold"] = self.threshold.value()
+        det_opts = {"threshold": self.threshold.value()} if self.detector.currentText() == "adaptive" else {}
         return SplitOptions(detector=self.detector.currentText(), detector_options=det_opts,
+                            min_length=self.min_length.value(),
                             accurate=not self.fast.isChecked(), recursive=self.recursive.isChecked(),
                             overwrite=self.overwrite.isChecked(), dry_run=dry_run)
 
@@ -198,6 +197,8 @@ class SceneSplitDialog(QDialog):
                 line = f"{r.source.name}: {len(r.cuts) + 1} scenes (cuts: {cuts})"
                 if not self._dry:
                     line += f", {len(r.clips)} clips written"
+                    if r.dropped:
+                        line += f", {r.dropped} too short to keep"
                 self.log.appendPlainText(line)
                 clips += [str(p) for p in r.clips]
         if not results:

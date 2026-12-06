@@ -20,7 +20,7 @@ from typing import Callable
 import numpy as np
 from PySide6.QtCore import QMimeData, QObject, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QFont, QIcon, QKeySequence, QPainter, QPainterPath, QPen,
-                           QPixmap, QShortcut)
+                           QPixmap, QPolygonF, QShortcut)
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton,
                                QScrollArea, QSizePolicy, QSpinBox, QSplitter, QStackedWidget, QToolButton,
@@ -34,6 +34,7 @@ from ezmvm.grid import SUBDIVISION_NAMES, SUBDIVISIONS, TIME_SIGNATURES, parse_m
 from ezmvm.gui.effects_editor import EffectsEditor
 from ezmvm.gui.widgets import VIDEO_FILTER, FilePicker, FlowLayout
 from ezmvm.media import ProbeCatalog, cache_dir, file_key, probe, thumbnail
+from ezmvm.playback import BAR, BEAT, EIGHTH, PlayStart, step_from
 from ezmvm.plugins import Registry
 from ezmvm.presets import apply_preset_to_group, apply_presets, builtin_presets
 from ezmvm.song import SongAnalysis, analyse_song, song_key, suggest_song_sections
@@ -66,6 +67,7 @@ class TimelineCanvas(QWidget):
     context_requested = Signal(str, float, object)  # lane, time, global QPoint
     clips_dropped = Signal(int, int, list)  # shot index, slot index, file paths
     wheeled = Signal(object)  # the QWheelEvent: the editor zooms or scrolls the view
+    stepped = Signal(int, str)  # arrow key: direction (+1/-1), step (playback.BEAT / EIGHTH / BAR)
 
     def __init__(self, registry: Registry) -> None:
         super().__init__()
@@ -74,6 +76,7 @@ class TimelineCanvas(QWidget):
         self.analysis: SongAnalysis | None = None
         self.pps = 40.0  # pixels per second
         self.playhead = 0.0
+        self.play_start = PlayStart()  # where Play begins: the last click, not the last pause
         self.selected_shot: int | None = None
         self.selected_slot: int | None = None     # the panel clicked in the selected shot
         self.selected_section: int | None = None
@@ -141,9 +144,21 @@ class TimelineCanvas(QWidget):
         self._paint_wave(p)
         self._paint_beats(p)
         self._paint_shots(p)
+        self._paint_play_start(p)
         x = self.x_at(self.playhead)
         p.setPen(QPen(QColor("#e53935"), 2))
         p.drawLine(QPointF(x, 0), QPointF(x, HEIGHT))
+
+    def _paint_play_start(self, p: QPainter) -> None:
+        """The play-start marker: a flag on the ruler and a dashed line where Play begins."""
+        x = self.x_at(self.play_start.at)
+        colour = QColor("#43a047")
+        p.setPen(QPen(colour, 1, Qt.PenStyle.DashLine))
+        p.drawLine(QPointF(x, 0), QPointF(x, HEIGHT))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(colour)
+        p.drawPolygon(QPolygonF([QPointF(x, 0), QPointF(x + 9, 5), QPointF(x, 10)]))
+        p.setBrush(Qt.BrushStyle.NoBrush)
 
     def _paint_ruler(self, p: QPainter) -> None:
         text = self.palette().text().color()
@@ -399,6 +414,23 @@ class TimelineCanvas(QWidget):
     def mouseDoubleClickEvent(self, e) -> None:
         if self.tl and self.lane_at(e.position().y()) == "sections":
             self.context_requested.emit("rename", self.t_at(e.position().x()), None)
+
+    def keyPressEvent(self, e) -> None:
+        """Left/Right step the playhead a beat; Shift: an eighth of a beat; Ctrl (Cmd on a Mac): a bar."""
+        direction = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: +1}.get(e.key())
+        if direction is None or self.tl is None:
+            super().keyPressEvent(e)
+            return
+        mods = e.modifiers()
+        # Qt reports Cmd as Control on a Mac, and the Ctrl key as Meta: either means a bar.
+        if mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier):
+            unit = BAR
+        elif mods & Qt.KeyboardModifier.ShiftModifier:
+            unit = EIGHTH
+        else:
+            unit = BEAT
+        self.stepped.emit(direction, unit)
+        e.accept()
 
     def wheelEvent(self, e) -> None:
         self.wheeled.emit(e)
@@ -689,6 +721,13 @@ class Inspector(QStackedWidget):
             fn(project.sections[sec_i].shots[shot_i])
         self.changed.emit(apply, True)
 
+    def _emit_slot(self, j: int, changes: dict) -> None:
+        """A slot field changed: pin the shot (and the clip the slot shows, see edit.edit_slot)."""
+        if self._loading or self._shot is None:
+            return
+        k = self._shot
+        self.changed.emit(lambda project, tl: edit.edit_slot(project, tl, k, j, **changes), True)
+
     def _unpin(self) -> None:
         k = self._shot
         if k is None:
@@ -737,7 +776,7 @@ class Inspector(QStackedWidget):
             spec_slot = spec_shot.slots[j] if spec_shot and j < len(spec_shot.slots) else None
             resolved = shot.slots[j] if j < len(shot.slots) else None
             box = SlotEditor(j, slot_name, spec_slot, resolved, prev_slots, slot_notes(project, resolved))
-            box.edited.connect(self._emit_shot)
+            box.edited.connect(partial(self._emit_slot, j))
             self.h_slots.addWidget(box)
         self._loading = False
         self.setCurrentIndex(2)
@@ -763,9 +802,9 @@ class Inspector(QStackedWidget):
 
 
 class SlotEditor(QGroupBox):
-    """The inspector's fields for one slot of the selected shot. Emits each edit as fn(shot_spec)."""
+    """The inspector's fields for one slot of the selected shot. Emits each edit as a dict of changed fields."""
 
-    edited = Signal(object)
+    edited = Signal(dict)
 
     def __init__(self, j: int, slot_name: str, spec_slot: SlotSpec | None, resolved: Slot | None,
                  prev_slots: list[str], notes: list[str]) -> None:
@@ -775,6 +814,8 @@ class SlotEditor(QGroupBox):
         label.setPlaceholderText(resolved.label if resolved is not None else "")
         clip = FilePicker("Choose clip", VIDEO_FILTER)
         clip.setText(spec_slot.clip if spec_slot and spec_slot.clip else "")
+        if resolved is not None and resolved.clip is not None:  # the sequencer's pick, kept if the slot is edited
+            clip.edit.setPlaceholderText(f"picked: {resolved.clip.name}")
         start = QDoubleSpinBox(minimum=0, maximum=24 * 3600, decimals=2, suffix=" s")
         start.setValue(spec_slot.start if spec_slot else 0)
         _commit_on_finish(start)
@@ -816,7 +857,7 @@ class SlotEditor(QGroupBox):
             g.addRow("", QLabel("This clip has no sound."))
 
         def emit(**change) -> None:
-            self.edited.emit(lambda s: edit.set_slot(s, j, **change))
+            self.edited.emit(change)
         sound.toggled.connect(lambda on: emit(audio=True if on else None))
         vol.valueChanged.connect(lambda v: emit(volume=None if v == 100 else v / 100))
         sync.toggled.connect(lambda on: emit(sync=None if on else False))
@@ -1060,8 +1101,8 @@ class TimelineEditor(QWidget):
         add_btn.clicked.connect(lambda: self.add_section(self.canvas.playhead))
         suggest_btn.clicked.connect(lambda: self.suggest_sections())
         self.tap_btn.clicked.connect(self.tap)
-        zoom_in.clicked.connect(lambda: self.canvas.set_zoom(self.canvas.pps * 1.5))
-        zoom_out.clicked.connect(lambda: self.canvas.set_zoom(self.canvas.pps / 1.5))
+        zoom_in.clicked.connect(lambda: self.zoom(1.5))
+        zoom_out.clicked.connect(lambda: self.zoom(1 / 1.5))
         undo.clicked.connect(self.undo)
         redo.clicked.connect(self.redo)
         refresh.clicked.connect(lambda: self.reload(force=True))
@@ -1073,6 +1114,7 @@ class TimelineEditor(QWidget):
             sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             sc.activated.connect(fn)
         self.canvas.wheeled.connect(self._wheel)
+        self.canvas.stepped.connect(self.step)
 
         self.player: QMediaPlayer | None = None
         if HAS_PLAYBACK:
@@ -1099,6 +1141,8 @@ class TimelineEditor(QWidget):
         self.analysis = None
         self.inspector.clear()
         self.canvas.selected_shot = self.canvas.selected_section = None
+        self.canvas.play_start.reset()
+        self.canvas.playhead = 0.0
 
     def reload(self, force: bool = False) -> None:
         """Re-analyse the song if it changed, then re-resolve and redraw."""
@@ -1142,10 +1186,14 @@ class TimelineEditor(QWidget):
         except Exception:
             return ""  # unserialisable mid-edit state: always rebuild
 
-    def refresh(self) -> None:
+    def refresh(self) -> bool:
+        """Re-resolve the timeline from the project and redraw. Returns whether the timeline could be built."""
         if self.analysis is None:
             self.reload()
-            return
+            return self.tl is not None
+        # Keep the choreography buildable: an edit (say, a new layout) can leave the next shot continuing a
+        # slot that's gone. Drop those links rather than refuse to build every edit from then on.
+        repaired = edit.repair_follows(self.base(), self.registry, self.tl)
         current = self.current()
         self._built_from = None
         self.footage_box.blockSignals(True)
@@ -1160,17 +1208,19 @@ class TimelineEditor(QWidget):
                                      self.registry, footage=current.animatic.use_clips, catalog=ProbeCatalog())
         except Exception as exc:
             self.status.setText(f"⚠ {exc}")
-            return
+            return False
         self._populate_bin(current)
         self._built_from = self._state_key(current) or None
         n_pinned = sum(1 for s in self.tl.shots if s.spec_index is not None)
-        self.status.setText(f"{len(self.tl.sections)} sections, {len(self.tl.shots)} shots ({n_pinned} pinned)")
+        self.status.setText(f"{len(self.tl.sections)} sections, {len(self.tl.shots)} shots ({n_pinned} pinned)"
+                            + "".join(f". Fixed {note}" for note in repaired))
         self.canvas.set_data(self.tl, self.analysis)
         # Keep the inspector in sync with what's selected.
         if self.canvas.selected_shot is not None and self.canvas.selected_shot < len(self.tl.shots):
             self.inspector.show_shot(self.base(), self.tl, self.canvas.selected_shot)
         elif self.canvas.selected_section is not None and self.canvas.selected_section < len(self.tl.sections):
             self.inspector.show_section(self.base(), self.tl, self.canvas.selected_section)
+        return True
 
     def apply(self, fn: Callable[[Project, Timeline], object]) -> bool:
         """Run one edit against the live project, with undo, then refresh. Returns success."""
@@ -1185,7 +1235,14 @@ class TimelineEditor(QWidget):
             self.history.undo(project)
             self.status.setText(f"⚠ {exc}")
             return False
-        self.refresh()
+        if not self.refresh():
+            # The edit left a project the timeline can't be built from: take it back rather than leave the
+            # view stuck on the old timeline while later edits pile up unseen.
+            problem = self.status.text()
+            self.history.undo(project)
+            self.refresh()
+            self.status.setText(f"{problem} (change undone)")
+            return False
         return True
 
     @property
@@ -1262,8 +1319,13 @@ class TimelineEditor(QWidget):
         from PySide6.QtWidgets import QApplication
         if not QApplication.keyboardModifiers() & Qt.KeyboardModifier.AltModifier:
             t = self.snap(t)
+        was = project.sections[spec_i].start
         edit.move_section_start(project, spec_i, t, self._built.duration)
-        self.refresh()
+        if not self.refresh():  # can't build there: stay at the last place that worked
+            problem = self.status.text()
+            project.sections[spec_i].start = was
+            self.refresh()
+            self.status.setText(problem)
         if finished:
             self._dragging = False
 
@@ -1272,15 +1334,19 @@ class TimelineEditor(QWidget):
         self.refresh()
 
     def snap(self, t: float) -> float:
-        """t moved to the nearest grid point (per the toolbar grid) if one is within 10 px."""
+        """t moved to the nearest point of the toolbar grid (beat, half beat...), as long as one is within a
+        beat or so: a stretch of the song without beats (silence) is left free."""
         if self.tl is None:
             return t
         sub = self.base().beats.subdivision
         ticks = np.concatenate([sec.grid.ticks(sub) for sec in self._built.sections] or [np.array([])])
         if not len(ticks):
             return t
-        near = float(ticks[np.argmin(np.abs(ticks - t))])
-        return near if abs(near - t) * self.canvas.pps <= 10 else t
+        ticks = np.unique(ticks)
+        k = int(np.argmin(np.abs(ticks - t)))
+        near = float(ticks[k])
+        spacing = float(np.median(np.diff(ticks))) if len(ticks) > 1 else 0.0
+        return near if spacing and abs(near - t) <= spacing else t
 
     def _apply_inspector(self, fn, _needs_pin) -> None:
         self.apply(fn)
@@ -1396,6 +1462,21 @@ class TimelineEditor(QWidget):
         if self.history.redo(self.base()):
             self.refresh()
 
+    def zoom(self, factor: float) -> None:
+        """Zoom in (factor > 1) or out, keeping the playhead in the middle of the view where it can be."""
+        self.canvas.set_zoom(self.canvas.pps * factor)
+        self._scroll_to(self.canvas.playhead, centre=True)
+
+    def _scroll_to(self, t: float, centre: bool = False) -> None:
+        """Bring time `t` into view: centred, or (by default) only scrolling when it is near an edge."""
+        x = self.canvas.x_at(t)
+        bar = self.scroll_area.horizontalScrollBar()
+        view = self.scroll_area.viewport().width()
+        if centre:
+            bar.setValue(int(x - view / 2))
+        elif not bar.value() + 40 < x < bar.value() + view - 40:
+            bar.setValue(int(x - 80) if x > bar.value() else int(x - view + 80))
+
     def _wheel(self, e) -> None:
         if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
             t = self.canvas.t_at(e.position().x())
@@ -1476,10 +1557,20 @@ class TimelineEditor(QWidget):
 
     # ------------------------------------------------------------ playback & tap tempo
     def seek(self, t: float) -> None:
-        self.canvas.playhead = t
+        """Move the playhead to `t` and make it where Play starts from (until the next click)."""
+        self.canvas.play_start.set(t)
+        self.canvas.playhead = self.canvas.play_start.at
         self.canvas.update()
         if self.player is not None and self._loaded_media:
             self.player.setPosition(int((self._audio_start() + t) * 1000))
+
+    def step(self, direction: int, unit: str = BEAT) -> None:
+        """Arrow keys: move the playhead (and so where Play starts) to the next or previous beat, eighth or bar."""
+        if self.tl is None:
+            return
+        t = step_from(self.canvas.playhead, direction, unit, self.tl.beats, self.tl.downbeats)
+        self.seek(min(t, self.tl.duration))
+        self._scroll_to(self.canvas.playhead)
 
     def _audio_start(self) -> float:
         """Where output time 0 is in the file being played (the song's trim, or 0 for a preview mix)."""
@@ -1516,6 +1607,8 @@ class TimelineEditor(QWidget):
             self.play_btn.setText("▶ Play")
             return
         path, self._media_offset = self._playback_source()
+        # Always from the start marker, not from where it last paused, so a passage can be replayed.
+        self.canvas.playhead = self.canvas.play_start.play_from(self.tl.duration)
         pos = int((self._media_offset + self.canvas.playhead) * 1000)
         if self._loaded_media != path:
             self.player.setSource(QUrl.fromLocalFile(path))
@@ -1544,7 +1637,7 @@ class TimelineEditor(QWidget):
         bar = self.scroll_area.horizontalScrollBar()
         view = self.scroll_area.viewport().width()
         if not bar.value() + 40 < x < bar.value() + view - 40:
-            bar.setValue(int(x - 80))
+            bar.setValue(int(x - 80))  # playback runs forward: page on with the playhead near the left
 
     def tap(self) -> None:
         if self.tl is None:

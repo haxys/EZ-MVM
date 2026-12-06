@@ -102,7 +102,7 @@ name = "The core never depends on Qt, the GUI or the CLI"
 type = "forbidden"
 source_modules = [
     "ezmvm.choreography", "ezmvm.storage", "ezmvm.config", "ezmvm.edit", "ezmvm.grid", "ezmvm.timeline", "ezmvm.autofill", "ezmvm.framing", "ezmvm.patterns", "ezmvm.presets",
-    "ezmvm.clipsync", "ezmvm.effects", "ezmvm.credits", "ezmvm.plugins", "ezmvm.builtin",
+    "ezmvm.clipsync", "ezmvm.effects", "ezmvm.credits", "ezmvm.plugins", "ezmvm.builtin", "ezmvm.playback", "ezmvm.cut_plan",
     "ezmvm.render", "ezmvm.render_cache", "ezmvm.media", "ezmvm.scenes", "ezmvm.song", "ezmvm.app", "ezmvm.export",
 ]
 forbidden_modules = ["PySide6", "ezmvm.gui", "ezmvm.cli"]

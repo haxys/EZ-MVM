@@ -17,10 +17,10 @@ Below the buttons are a progress bar, a status line and a log.
 
 ## Music & clips
 
-- **Song**, with **Start at** / **End at** to trim it.
+- **Song**, with **Start at** / **End at** to trim it (the arrows step a tenth of a second).
 - **Video clips**: drop videos or folders onto the list, drag to reorder, **Add clips…** / **Remove**.
-- **Mark beats / split…** (or double-click a clip): mark the clip's visual beats, or cut it in two at a
-  scene change the splitter missed. See [Preparing clips](clips.md).
+- **Mark beats / split…** (or double-click a clip): mark the clip's visual beats, or cut it into parts at
+  scene changes the splitter missed (mark cuts with C, then Commit). See [Preparing clips](clips.md).
 - **Split videos into scenes…**: pre-process a folder of long videos into one clip per scene.
 - **Line up marked beats with the music**: turns visual beat sync on or off for the whole project.
 
@@ -35,14 +35,27 @@ Toolbar: **Play**, **+ Section at playhead**, **Suggest sections…**, **Tap tem
 
 | Key | Action |
 |---|---|
-| Space | Play / pause the song with a moving playhead |
+| Space | Play / pause the song with a moving playhead. Play always starts from the play-start marker |
 | T | Tap tempo: four or more taps on the beat set the current section's BPM and phase |
+| Left / Right | Step the playhead (and the play-start marker) to the previous / next beat |
+| Shift+Left / Right | Step an eighth of a beat |
+| Ctrl+Left / Right | Step a bar, downbeat to downbeat (Cmd on a Mac; the Mac's Ctrl key works too unless macOS uses it to switch Spaces) |
 | S | Add a section at the playhead |
 | Delete | Remove the selected shot |
 | Ctrl+Z / Ctrl+Y | Undo / redo every edit (Cmd on a Mac) |
 
+**Playing a passage again.** Click the ruler or the waveform to move the playhead there; that spot also
+gets the green play-start marker (a flag and a dashed line). Pausing leaves the red playhead where it
+stopped (so **S** and **T** still work there), but the next **Play** starts again from the marker, so you
+can run through one section over and over without moving the playhead back. Click somewhere else to
+move the marker. A marker at the very end plays from the top. The arrow keys (click the timeline first so
+it has the keyboard) move the playhead and the marker together, from wherever the playhead is, so you can
+nudge the start to the exact beat before pressing Space. **Zoom + / −** keep the playhead in the middle of
+the view.
+
 **Sections.** Right-click the section lane to add, rename or delete sections, or to suggest them from the
-song. Drag the white handles to move a boundary; it snaps to the grid (hold **Alt** to drag freely). Click a
+song. Drag the white handles to move a boundary; it lands on the nearest line of the toolbar grid (beat, half
+beat...; hold **Alt** to drag freely). Click a
 section to edit it in the inspector: name, tempo, time signature, cut pacing, layout, pattern, repeat
 group, energy, style preset, transition pool, variety overrides, allowed patterns, effects and color.
 In the variety boxes a partly-checked box means "same as the project".
@@ -51,7 +64,13 @@ In the variety boxes a partly-checked box means "same as the project".
 outgoing transition and its length, effects, and what goes in each slot: a label, or a clip and its
 in-point, whether it continues a clip from the previous shot, whether to line up its marked beats, and
 whether to play the clip's own sound. Editing a generated shot **pins** it: it becomes explicit and stops
-following the section's rules (**Unpin** hands it back).
+following the section's rules (**Unpin** hands it back). Editing a slot that shows a clip auto-fill picked
+(its Clip field says "picked: ...") pins that clip too, so a new in-point, beat sync or sound setting applies
+to the clip you see.
+
+If a change leaves a slot continuing a slot the previous shot no longer has (say you changed that shot's
+layout), the link is dropped and the status bar says so; the slot gets its own clip. An edit the timeline
+can't be built from at all is undone, with the reason in the status bar.
 
 Right-click a shot to:
 - **split** it at the nearest downbeat (or the nearest beat when it holds no downbeat, or the nearest grid
