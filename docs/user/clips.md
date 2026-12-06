@@ -11,13 +11,19 @@ also add the new clips to the open project.
 How cuts are found (the `adaptive` scene detector): each frame is compared with the one before on both a
 small HSV copy of the picture and its color histogram, and a cut is called only when that change jumps well
 above the frames around it. So pans and shaky footage, where every frame changes, don't split; a flash that
-returns to the same picture within about 0.35 s doesn't split. Slow fades and dissolves have no single frame
-that jumps, so they stay inside one clip.
+returns to the same picture within about 0.35 s doesn't split.
+
+Fades and dissolves have no single frame that jumps, so from Sensitivity 2.5 up a second check looks for a
+short run of frames that all change a little, and splits it if the run really is a fade: a dissolve splits
+where the mix passes half way, a fade through black splits at the black, and a fade out to black splits where
+the black begins (a fade in from black stays with its scene). Higher sensitivity accepts longer, subtler
+fades (about 1 s at 3, 1.5 s at 5). Below 2.5 fades stay inside one clip, and the edges of a dissolve never
+count as hard cuts.
 
 **Sensitivity** (0.5 to 10, default 2) sets how much a frame must stand out to count as a cut. At 0.5 only
 cuts where most of the picture changes count, so a cut to a slightly zoomed copy of the same shot can slip by;
-from about 1 such subtle cuts count too; around 5 to 10 a shaky camera or swift move can start splitting, and
-10 fires very often.
+from about 1 such subtle cuts count too; from 2.5 quick, bold fades count (see above); around 5 most fades
+count and a shaky camera or swift move can start splitting; 10 fires very often.
 
 **Shortest scene** (`--min-length`, 0.6 s) is a hard floor: no clip shorter than it is ever saved, whichever
 detector you use. A too-short scene merges into the next one, and a too-short last scene joins the one before

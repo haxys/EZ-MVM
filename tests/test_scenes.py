@@ -278,3 +278,64 @@ def test_sensitivity_scale_matches_the_mental_model():
 def test_cli_sensitivity_flag(library, tmp_path, capsys):
     assert main(["split", str(library), str(tmp_path / "x"), "--dry-run", "--sensitivity", "2"]) == 0
     assert "three.mp4: 3 scenes" in capsys.readouterr().out
+
+
+# --------------------------------------------------------------------------- fades (Kristen, 2026-12-06)
+def still(seed):
+    img = big_scene(seed)[50:122, 0:128]
+    return lambda k: img
+
+
+def dissolve(a, b, n):
+    def frame(k):
+        w = (k + 1) / (n + 1)
+        return ((1 - w) * a(0).astype(np.float32) + w * b(0).astype(np.float32)).round().astype(np.uint8)
+    return frame
+
+
+def through_black(a, b, n):
+    def frame(k):
+        half = n / 2
+        w = abs(k + 0.5 - half) / half     # 1 -> 0 (black) -> 1
+        src = a(0) if k < half else b(0)
+        return (src.astype(np.float32) * w).round().astype(np.uint8)
+    return frame
+
+
+def test_a_quick_dissolve_splits_at_its_midpoint_from_sensitivity_3():
+    seq = frames((40, still(1)), (15, dissolve(still(1), still(2), 15)), (40, still(2)))
+    assert detector(sensitivity=2).detect(seq) == []                       # default: fades stay inside a clip
+    assert detector(sensitivity=3).detect(seq) == pytest.approx([47 / FPS], abs=2 / FPS)
+
+
+def test_a_long_subtle_dissolve_needs_more_sensitivity():
+    seq = frames((40, still(3)), (32, dissolve(still(3), still(4), 32)), (40, still(4)))   # 1.3 s
+    assert detector(sensitivity=3).detect(seq) == []
+    assert detector(sensitivity=2).detect(seq) == []      # nor do its edges count as hard cuts
+    assert detector(sensitivity=5).detect(seq) == pytest.approx([56 / FPS], abs=2 / FPS)
+
+
+def test_a_fade_through_black_splits_at_the_dark_point():
+    seq = frames((40, still(5)), (16, through_black(still(5), still(6), 16)), (40, still(6)))
+    assert detector(sensitivity=3).detect(seq) == pytest.approx([48 / FPS], abs=2 / FPS)
+
+
+def test_fade_detection_leaves_pans_and_flashes_alone():
+    a = pan(5, speed=2)
+    white = np.full((72, 128, 3), 255, np.uint8)
+    flash = frames((30, a), (2, lambda k: white), (30, lambda k: a(32 + k)))
+    assert detector(sensitivity=5).detect(flash) == []
+    assert detector(sensitivity=3).detect(frames((40, still(7)), (60, pan(7)))) == []    # a pan that starts
+
+
+def test_a_hard_cut_into_a_camera_move_still_counts():
+    assert detector().detect(frames((40, still(8)), (40, pan(9)))) == pytest.approx([40 / FPS])
+
+
+def test_fades_in_real_video(tmp_path):
+    a, b = "testsrc2=s=160x90:r=25:d=3", "smptebars=s=160x90:r=25:d=3"
+    for kind, at in (("fade", 2.5), ("fadeblack", 2.34)):   # FFmpeg's fadeblack is black at 2.32-2.4
+        path = make(tmp_path / f"{kind}.mp4", "-f", "lavfi", "-i", a, "-f", "lavfi", "-i", b, "-filter_complex",
+                    f"[0][1]xfade=transition={kind}:duration=0.6:offset=2.2,format=yuv420p")
+        assert detect_cuts(path, detector(sensitivity=2))[0] == []
+        assert detect_cuts(path, detector(sensitivity=3))[0] == pytest.approx([at], abs=0.15), kind
