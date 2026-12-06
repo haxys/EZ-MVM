@@ -337,6 +337,11 @@ class ClipBeatsDialog(QDialog):
         controls = flow(self.play_btn, back, fwd, self.speed, mark, delete, self.suggest_btn, clear, self.snap,
                         self.cut_btn, self.commit_btn, self.cancel_cuts_btn)  # wraps when the dialog is narrow
         self.status = QLabel()
+        # Long messages (e.g. every part's file name after a cut) wrap instead of widening the dialog.
+        self.status.setWordWrap(True)
+        policy = self.status.sizePolicy()
+        policy.setHorizontalPolicy(QSizePolicy.Policy.Ignored)
+        self.status.setSizePolicy(policy)
         help_text = QLabel("Space play/pause · B mark a beat at the playhead · ←/→ step one frame · "
                            "drag a marker to move it, double-click the strip to add, right-click to delete · "
                            ",/. nudge the selected marker one frame · PgUp/PgDn previous/next clip"

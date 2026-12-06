@@ -891,3 +891,14 @@ def test_zoom_shortcuts_like_a_browser(window):
     assert ed.canvas.pps > pps
     shortcuts[QKeySequence("Ctrl+-").toString()].activated.emit()
     assert abs(ed.canvas.pps - pps) < 1e-6
+
+
+def test_clip_beats_long_status_wraps_without_widening(window, media):
+    window.add_clip_paths([str(media / "bounce.mp4")])
+    dlg = window.open_clip_beats(0)
+    before = dlg.minimumSizeHint().width()
+    names = ", ".join(f"a_rather_long_clip_name_part{i:02d}.mp4" for i in range(40))
+    dlg.status.setText(f"Cut into 40 clips: {names}.")
+    assert dlg.status.wordWrap()
+    assert dlg.minimumSizeHint().width() == before
+    dlg.close()
