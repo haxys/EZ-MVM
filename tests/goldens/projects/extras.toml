@@ -20,6 +20,8 @@ use_clips = true
 [intro]
 path = "intro.mp4"
 duration = 1.0
+[transitions]
+unit = "seconds"
 [[overlays]]
 type = "watermark"
 path = "logo.png"

@@ -72,10 +72,12 @@ options = { bpm = 128, first_beat = 0.42 }
 |---|---|---|
 | `pool` | `["fade"]` | Transitions to use (see [Transitions](transitions.md)) |
 | `mode` | `cycle` | `cycle` through the pool, or `random` |
-| `duration` | 0.3 | Seconds |
+| `unit` | `beats` | `beats`: each transition lasts its own beats at the song's tempo (see [Transitions](transitions.md#lengths-in-time-with-the-music)); `seconds`: the durations below |
+| `beat_lengths` | | Length in beats per transition, e.g. `{ column_cascade = 4 }` |
+| `duration` | 0.3 | Seconds (with `unit = "seconds"`) |
 | `seed` | | Seed for random picks |
 | `layout_change` | automatic | Transitions to use where the layout changes; `[]` uses `pool` there too |
-| `layout_change_duration` | 0.6 | Seconds |
+| `layout_change_duration` | 0.6 | Seconds (with `unit = "seconds"`) |
 
 ## [sequencer]
 

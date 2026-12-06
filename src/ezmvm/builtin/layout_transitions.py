@@ -123,9 +123,10 @@ class CenterExpand(ColumnTransition):
     def suits(cls, change: LayoutChange) -> bool:
         return (change.panels_before, change.panels_after) == (3, 1)
     description = "New shot opens in the centre column, then widens to fill the frame. Triptych to single."
+    beats = 2  # opens on the first beat, widens on the second
 
     def composite(self, a, b, out, d, W, H, S, C, fps, ctx):
-        e1, e2 = ease(d, 0, 0.4), ease(d, 0.4, 0.6)
+        e1, e2 = ease(d, 0, 0.5), ease(d, 0.5, 0.5)
         hw = f"({C / 2}+{(W - C) / 2}*{e2})"
         hh = f"({H / 2}*{e1})"
         # White (new shot) inside the growing window, black bars outside it.
@@ -136,9 +137,10 @@ class CenterExpand(ColumnTransition):
 class CenterCollapse(ColumnTransition):
     name = "center_collapse"
     description = "Old shot narrows to the centre column, then closes, revealing the new one. Single to triptych."
+    beats = 2  # narrows on the first beat, closes on the second
 
     def composite(self, a, b, out, d, W, H, S, C, fps, ctx):
-        f1, f2 = ease(d, 0, 0.6), ease(d, 0.6, 0.4)
+        f1, f2 = ease(d, 0, 0.5), ease(d, 0.5, 0.5)
         hw = f"({W / 2}-{(W - C) / 2}*{f1})"
         hh = f"({H / 2}*(1-{f2}))"
         # Black (old shot) inside the shrinking window, white (new shot) bars outside it.
@@ -155,6 +157,7 @@ class ColumnCascade(ColumnTransition):
         return True  # any change of layout: the fallback
     description = "Each column wipes down to the new shot in turn, left to right (two or three columns)."
     reverse: ClassVar[bool] = False  # right to left
+    beats = 3  # one column per beat
 
     def composite(self, a, b, out, d, W, H, S, C, fps, ctx):
         # The new layout's columns if it has any, else the old one's, else thirds.
@@ -162,8 +165,9 @@ class ColumnCascade(ColumnTransition):
                      if sp and len(sp) > 1), None) or [(0, S), (S, C), (S + C, W - S - C)]
         if self.reverse:
             cols = cols[::-1]
-        step = 0.4 / (len(cols) - 1)
-        rects = [("white", w, H, str(x), f"-{H}+{H}*{ease(d, step * i, 0.6)}") for i, (x, w) in enumerate(cols)]
+        # Columns drop one after another, each in its own equal share, so at 3 beats each lands on a beat.
+        step = 1 / len(cols)
+        rects = [("white", w, H, str(x), f"-{H}+{H}*{ease(d, step * i, step)}") for i, (x, w) in enumerate(cols)]
         m = mask(f"{out}_m", d, W, H, fps, "black", rects)
         return self.masked(a, b, out, m, f"{out}_m")
 

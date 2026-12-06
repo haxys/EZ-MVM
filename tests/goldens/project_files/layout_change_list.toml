@@ -43,6 +43,7 @@ layout_change = [
     "center_expand",
 ]
 layout_change_duration = 0.6
+unit = "beats"
 
 [sequencer]
 name = "sequential"

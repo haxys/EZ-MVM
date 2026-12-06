@@ -61,6 +61,12 @@ class TransitionSettings:
     # automatic picks (center_expand, columns_in, squeeze_in, split_open...); set to [] to use `pool` instead.
     layout_change: list[str] | None = None
     layout_change_duration: float = 0.6
+    # "beats": every transition lasts its own length in beats (fades 1, centre expand/collapse 2,
+    # column cascades 3; docs/user/transitions.md) at the song's tempo where it happens, so it stays in time with the music.
+    # "seconds": `duration` / `layout_change_duration` above. Files written before this setting keep seconds.
+    unit: str = "beats"
+    # Per-transition lengths in beats, overriding the transition's own (e.g. {column_cascade = 4}).
+    beat_lengths: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass

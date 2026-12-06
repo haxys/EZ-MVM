@@ -6,6 +6,7 @@ every = 4
 min_shot = 0.2
 [transitions]
 pool = ["fade", "cut", "wipeleft", "slideup"]
+beat_lengths = { wipeleft = 0.5 }
 [sequencer]
 seed = 11
 [variety]

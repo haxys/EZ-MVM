@@ -16,11 +16,10 @@ subdivision = 2         # timeline grid: half beats
 
 [transitions]
 pool = ["fade", "cut"]
-duration = 0.3
+unit = "beats"   # each transition lasts its own beats at the song's tempo (fade 1, column_cascade 3)
 # Where the layout changes (single <-> triptych), a layout-aware transition is picked automatically.
 # Uncomment to choose them yourself, or set to [] to use `pool` there too.
 # layout_change = ["center_expand", "columns_in"]
-layout_change_duration = 0.6
 
 [animatic]
 width = 640

@@ -32,6 +32,7 @@ pool = [
 mode = "cycle"
 duration = 0.3
 layout_change_duration = 0.6
+unit = "beats"
 
 [sequencer]
 name = "sequential"

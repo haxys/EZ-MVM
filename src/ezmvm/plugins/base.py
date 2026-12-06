@@ -129,6 +129,9 @@ class Transition(Plugin):
     #: renderer lays the new shot's continued panels back over the transition while it runs, so any
     #: transition only animates the parts of the frame that change.
     keeps_continuity: ClassVar[bool] = False
+    #: How many beats this transition lasts when lengths follow the tempo (`[transitions] unit = "beats"`):
+    #: about 1 for an all-at-once move, more for one that runs in steps (one beat per step).
+    beats: ClassVar[float] = 1.0
 
     @classmethod
     def suits(cls, change: LayoutChange) -> bool:

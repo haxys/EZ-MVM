@@ -22,7 +22,7 @@ def test_clock():
 def test_shot_summary_says_where_how_long_and_whether_pinned():
     p = Project(base_dir=BASE)
     p.transitions.pool = ["fade"]
-    p.transitions.duration = 0.3
+    p.transitions.unit, p.transitions.duration = "seconds", 0.3
     p.sections = [SectionSpec("Verse", 0.0, bpm=120, first_beat=0.0, shots=[ShotSpec(beats=2.5)])]
     tl = build_timeline(p, np.arange(0, 8, 0.5), 8.0, default_registry(), catalog=InMemoryCatalog({}))
     assert shot_summary(tl, 0) == "Verse: 0:00 to 0:01.2 (1.25s, 2½ beats), then fade (0.30s). pinned."

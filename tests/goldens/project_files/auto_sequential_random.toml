@@ -36,6 +36,7 @@ mode = "random"
 duration = 0.3
 seed = 7
 layout_change_duration = 0.6
+unit = "seconds"
 
 [sequencer]
 name = "sequential"

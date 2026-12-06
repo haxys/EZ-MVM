@@ -87,6 +87,7 @@ def test_section_random_picks_ignore_other_sections(tmp_path):
 def test_picker_precedence_and_durations(tmp_path):
     p = Project(base_dir=tmp_path)
     p.transitions.pool, p.transitions.duration, p.transitions.layout_change_duration = ["fade"], 0.4, 0.6
+    p.transitions.unit = "seconds"
     specs = [SectionSpec("A", 0.0)]
     drafts = [draft(0, 2, transition="wipeleft"), draft(2, 4), draft(4, 6, layout="triptych"), draft(6, 6.5)]
     picker = TransitionPicker(p, specs, [VarietySettings()], ["A"], REG)
@@ -105,3 +106,30 @@ def test_unknown_mode_fails_only_when_a_pool_pick_is_needed(tmp_path):
         picker.names([draft(0, 2), draft(2, 4)])
     mixed = TransitionPicker(p, specs, [VarietySettings(transitions=True)], ["A"], REG)
     assert mixed.names([draft(0, 2), draft(2, 4)])[0] == "fade"
+
+
+def test_lengths_in_beats_follow_each_transition_and_the_local_tempo(tmp_path):
+    p = Project(base_dir=tmp_path)  # unit = "beats" by default
+    p.transitions.pool = ["fade"]
+    specs = [SectionSpec("A", 0.0)]
+    # 120 BPM (0.5 s a beat) up to 8 s, then 60 BPM (1 s a beat).
+    beats = np.concatenate([np.arange(0, 8, 0.5), np.arange(8, 20, 1.0)])
+    drafts = [draft(0, 4), draft(4, 8, layout="triptych"), draft(8, 12), draft(12, 16, layout="triptych"),
+              draft(16, 20)]
+    picker = TransitionPicker(p, specs, [VarietySettings()], ["A"], REG, beats)
+    names = ["column_cascade", "fade", "center_collapse", "fade", None]
+    lengths = [picker.duration(k, n, drafts) for k, n in enumerate(names)]
+    # cascade 3 beats at 120; fade 1 beat, collapse 2 beats, fade 1 beat at 60; nothing after the last
+    assert lengths == [1.5, 1.0, 2.0, 1.0, 0.0]
+    p.transitions.beat_lengths = {"fade": 0.5}
+    assert picker.duration(0, "fade", drafts) == 0.25
+    # Never more than half of either shot.
+    p.transitions.beat_lengths = {"fade": 16}
+    assert picker.duration(0, "fade", drafts) == 2.0
+
+
+def test_lengths_in_beats_fall_back_to_seconds_without_beats(tmp_path):
+    p = Project(base_dir=tmp_path)
+    p.transitions.duration = 0.4
+    picker = TransitionPicker(p, [SectionSpec("A", 0.0)], [VarietySettings()], ["A"], REG)
+    assert picker.duration(0, "fade", [draft(0, 2), draft(2, 4)]) == 0.4

@@ -5,6 +5,7 @@ duck = 0.5
 [beats]
 min_shot = 0.25
 [transitions]
+unit = "seconds"
 pool = ["fade"]
 layout_change_duration = 0.5
 [sequencer]
