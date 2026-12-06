@@ -46,7 +46,7 @@ steps (or claps, hits...) on the clip, then turn on **beat_warp** for the sectio
   transition). So the shot keeps roughly the part of the clip the sequencer, beat sync or you picked.
 - From there each marked beat is paired with a later music beat, in order, at a speed between `1/limit` and
   `limit` (default 1.33: 75% to 133%). A marked beat that would need more than that is skipped (it plays
-  through between two beats); a dancer stepping on every other beat lands on every other beat. It lands as
+  through between two beats); a dancer stepping on every other beat lands on every other beat, and one stepping twice per beat lands every other step. It lands as
   many beats as it can, with speeds as close to normal, and as steady from beat to beat, as possible.
 - Before the first landed beat and after the last, the clip keeps the nearest speed, slowed if the clip's
   trim runs out of footage. If nothing fits, the shot plays as beat sync left it.
