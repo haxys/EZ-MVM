@@ -861,3 +861,15 @@ def test_one_detect_beats_button_that_becomes_re_detect(window, tmp_path):
     assert window.timeline.analysis is not first and window.analyse_btn.text() == "Re-detect beats"
     window.new_project(ask=lambda: None)
     assert window.analyse_btn.text() == "Detect beats" and window.edit.bpm_label.text() == "Not analysed yet."
+
+
+def test_arrow_keys_step_through_the_lead_up(window):
+    p = window._loaded
+    p.sections, p.beats.key_beats = [], [3.0]
+    ed = window.timeline
+    ed.refresh()
+    assert len(ed.tl.lead_beats) >= 4
+    ed.canvas.grab()  # paints the faint lead-up beats and bar numbers
+    ed.seek(3.0)
+    ed.step(-1)
+    assert abs(ed.canvas.playhead - ed.tl.lead_beats[-1]) < 1e-6

@@ -65,6 +65,10 @@ class TimelineSection:
     bar_phase: int = 0         # beats before the first downbeat (the bar grid runs on from earlier sections)
     first_bar: int = 1         # song-wide number of the section's first downbeat
     keys: list[float] = field(default_factory=list)  # key beats inside the section: auto-fill cuts on them
+    # The lead-up: beats projected back from the song's first key beat at its tempo, before the song's beats
+    # start. Shown and stepped through, never cut on. `lead_bars` are their bar lines: (time, -1), (time, -2)...
+    lead_beats: np.ndarray = field(default_factory=lambda: np.array([]))
+    lead_bars: list[tuple[float, int]] = field(default_factory=list)
 
     @property
     def grid(self) -> BeatGrid:
@@ -96,6 +100,16 @@ class Timeline:
         parts = [s.downbeats for s in self.sections if len(s.beats)]
         return np.concatenate(parts) if parts else np.array([])
 
+    @property
+    def lead_beats(self) -> np.ndarray:
+        """The lead-up's projected beats (see TimelineSection.lead_beats), in order."""
+        parts = [s.lead_beats for s in self.sections if len(s.lead_beats)]
+        return np.concatenate(parts) if parts else np.array([])
+
+    @property
+    def lead_downbeats(self) -> np.ndarray:
+        return np.array([t for s in self.sections for t, _ in s.lead_bars])
+
 
 
 def _slot_text(s: Slot) -> str:
@@ -122,6 +136,9 @@ def describe(tl: Timeline) -> str:
         bpm = f"{sec.bpm:.1f} BPM" if sec.bpm else "no beat"
         lines.append(f"== {sec.name}  {sec.start:7.2f}s - {sec.end:7.2f}s  ({bpm}, {sec.meter}, "
                      f"{len(sec.beats)} beats, {len(sec.downbeats)} bars)")
+        if sec.lead_bars or len(sec.lead_beats):
+            bars = ", ".join(f"bar {n} at {t:.2f}s" for t, n in sec.lead_bars)
+            lines.append(f"   lead-up: {len(sec.lead_beats)} beats before the first beat" + (f" ({bars})" if bars else ""))
         for shot in (s for s in tl.shots if s.section == si):
             content = " | ".join(_slot_text(s) for s in shot.slots)
             trans = f"-> {shot.transition} {shot.transition_duration:.2f}s" if shot.transition else ""

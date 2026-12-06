@@ -279,3 +279,51 @@ def test_cli_keybeats_edits_the_project(media, tmp_path, capsys):
     assert "4.020  (first beat)" in capsys.readouterr().out
     assert main(["beats", "--project", str(path)]) == 0
     assert "First beat 4.020s" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------------ the lead-up (Kristen, 2026-12-06)
+# With the first key beat well into the song, the beats before it are projected back from it at the song's
+# tempo and counted in negative bars: in 4/4 the beat four beats before bar 1 is bar -1, four before that
+# bar -2 (no bar 0). They are shown and stepped through, but never cut on: the lead-up is still one shot.
+def test_beats_are_projected_back_from_the_first_key(tmp_path):
+    sec = resolve_sections(project(tmp_path, keys=[10.25]), BEATS, DUR)[1][0]
+    assert np.allclose(sec.lead_beats, np.arange(0.25, 10.25, 0.5))
+    assert sec.beats[0] == 10.25  # the song's beats still start on the key
+
+
+def test_lead_up_bars_count_back_in_negative_numbers(tmp_path):
+    sec = resolve_sections(project(tmp_path, keys=[9.75]), BEATS, DUR)[1][0]
+    bars = [(round(t, 3), n) for t, n in sec.lead_bars]
+    assert bars == [(1.75, -4), (3.75, -3), (5.75, -2), (7.75, -1)]  # 0.25-1.75 is a partial bar: no number
+
+
+def test_lead_up_uses_the_first_beats_tempo_and_meter(tmp_path):
+    beats = np.arange(6.0, DUR, 0.6)  # 100 BPM, nothing detected before the key
+    p = project(tmp_path, keys=[6.0])
+    p.beats.time_signature = "3/4"
+    sec = resolve_sections(p, beats, DUR)[1][0]
+    assert np.allclose(sec.lead_beats, np.arange(0.0, 6.0, 0.6)[-10:], atol=1e-6)
+    assert [n for _, n in sec.lead_bars] == [-3, -2, -1] and np.isclose(sec.lead_bars[-1][0], 4.2)
+
+
+def test_lead_up_lands_in_the_lead_in_section(tmp_path):
+    p = project(tmp_path, [SectionSpec("Lead-in", 0.0), SectionSpec("A1", 4.25)])
+    lead, a1 = resolve_sections(p, BEATS, DUR)[1]
+    assert len(lead.beats) == 0 and np.allclose(lead.lead_beats, np.arange(0.25, 4.25, 0.5))
+    assert [n for _, n in lead.lead_bars] == [-2, -1] and len(a1.lead_beats) == 0
+
+
+def test_no_lead_up_without_room_for_a_beat_or_without_keys(tmp_path):
+    assert len(resolve_sections(project(tmp_path, keys=[0.25]), BEATS, DUR)[1][0].lead_beats) == 0
+    assert len(resolve_sections(project(tmp_path), BEATS, DUR)[1][0].lead_beats) == 0
+
+
+def test_the_lead_up_is_never_cut_on(tmp_path):
+    assert shots(project(tmp_path, keys=[10.25]))[:2] == [0.0, 10.25]
+
+
+def test_lead_up_shows_in_the_cli_timeline(tmp_path):
+    from ezmvm.timeline.model import describe
+    tl = build_timeline(project(tmp_path, keys=[10.25]), BEATS, DUR, default_registry(), footage=False,
+                        catalog=ProbeCatalog())
+    assert "lead-up: 20 beats before the first beat" in describe(tl) and "bar -1 at 8.25s" in describe(tl)

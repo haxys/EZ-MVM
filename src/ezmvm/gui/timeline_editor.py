@@ -266,6 +266,20 @@ class TimelineCanvas(QWidget):
                 if numbered:
                     p.setPen(color)
                     p.drawText(QPointF(x + 3, y0 + 8), str(n))
+            # The lead-up: beats projected back from the first key beat, drawn faint; bars -1, -2...
+            if len(sec.lead_beats):
+                p.setPen(QPen(faint, 1))
+                for b in sec.lead_beats:
+                    x = self.x_at(float(b))
+                    p.drawLine(QPointF(x, y0 + 5), QPointF(x, y0 + BEATS - 3))
+                period = float(np.median(np.diff(sec.lead_beats))) if len(sec.lead_beats) > 1 else 0.0
+                lead_numbered = period * sec.meter.beats_per_bar * self.pps >= 28
+                for b, n in sec.lead_bars:
+                    x = self.x_at(float(b))
+                    p.setPen(QPen(faint, 2))
+                    p.drawLine(QPointF(x, y0 + 1), QPointF(x, y0 + BEATS - 1))
+                    if lead_numbered:
+                        p.drawText(QPointF(x + 3, y0 + 8), str(n))
         cuts = {round(s.start, 3) for s in self._shown.shots}
         p.setPen(QPen(QColor("#e5a400"), 2))
         for c in cuts:
@@ -1728,7 +1742,9 @@ class TimelineEditor(QWidget):
         """Arrow keys: move the playhead (and so where Play starts) to the next or previous beat, eighth or bar."""
         if self.tl is None:
             return
-        t = step_from(self.canvas.playhead, direction, unit, self.tl.beats, self.tl.downbeats)
+        beats = np.concatenate([self.tl.lead_beats, self.tl.beats])  # the lead-up counts too
+        downs = np.concatenate([self.tl.lead_downbeats, self.tl.downbeats])
+        t = step_from(self.canvas.playhead, direction, unit, beats, downs)
         self.seek(min(t, self.tl.duration))
         self._scroll_to(self.canvas.playhead)
 
